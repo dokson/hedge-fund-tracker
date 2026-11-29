@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlparse
 
 from app.scraper.sec_scraper import _FilingRequestError, _ListingError
 from scripts.regenerate_reports import (
@@ -87,7 +88,9 @@ class TestFetchFundFilings(unittest.TestCase):
                 }
             }
         }
-        mock_get.side_effect = lambda url, **_: listing if "data.sec.gov" in url else None
+        mock_get.side_effect = lambda url, **_: (
+            listing if urlparse(url).hostname == "data.sec.gov" else None
+        )
 
         with self.assertRaises(_FilingRequestError):
             fetch_fund_filings("0000000001")

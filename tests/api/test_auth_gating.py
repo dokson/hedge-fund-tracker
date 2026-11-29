@@ -174,15 +174,5 @@ class TestAiKeyResolution(_IsolatedTargetsMixin):
         mock_build.assert_called_once_with("groq", None, "m")
 
 
-class TestRateLimitMiddleware(unittest.TestCase):
-    """The default rate limits must actually be enforced by the middleware."""
-
-    def test_slowapi_middleware_registered(self):
-        """SlowAPIMiddleware is installed so `default_limits` applies to all routes."""
-        from slowapi.middleware import SlowAPIMiddleware
-
-        self.assertTrue(any(m.cls is SlowAPIMiddleware for m in app.user_middleware))
-
-
 if __name__ == "__main__":
     unittest.main()

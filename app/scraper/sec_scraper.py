@@ -133,8 +133,11 @@ FILING_SPECS: dict[str, dict[str, frozenset[str]]] = {
 }
 
 # A document in the SGML header that -index-headers.html prints: its type, then (after
-# lines such as <SEQUENCE>) its file name.
-_HEADER_DOCUMENT = re.compile(r"<TYPE>([^\r\n<]+)\s+(?:<[A-Z-]+>[^\r\n]*\s+)*?<FILENAME>([^\s<]+)")
+# lines such as <SEQUENCE>) its file name, before the next document's <TYPE>. Each piece
+# can match only one way, so a page without <FILENAME> fails in linear time.
+_HEADER_DOCUMENT = re.compile(
+    r"<TYPE>([^\r\n<]+)(?:[\r\n][^<]*)?(?:<(?!FILENAME>|TYPE>)[^<]*)*<FILENAME>([^\s<]+)"
+)
 
 
 class _PermanentHTTPError(Exception):

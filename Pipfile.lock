@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "46425a3b0c7cac0660577c85fc0f91a312670d554c16b3b612dfcb617ce80da8"
+            "sha256": "b765304b49e72771e3d8c5f5080bb8a44fff0705c14e25fdfcbfb44c2ac2f84b"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -1982,15 +1982,6 @@
             ],
             "markers": "python_version >= '2.7' and python_version not in '3.0, 3.1, 3.2'",
             "version": "==1.17.0"
-        },
-        "slowapi": {
-            "hashes": [
-                "sha256:3acb61561dc9d687e3d3669362ff6a439de9ba44e2fed3a9c165da26b4b83e28",
-                "sha256:d320d5bc04d9f171a77fb16700faf3036d85b00f420f22924c8a225f95bd14f9"
-            ],
-            "index": "pypi",
-            "markers": "python_version >= '3.7' and python_version < '4.0'",
-            "version": "==0.1.10"
         },
         "sniffio": {
             "hashes": [

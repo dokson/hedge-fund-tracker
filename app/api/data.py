@@ -12,7 +12,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from app.api.common import _df_to_json_safe_records, _require_quarter
+from app.api.common import _df_to_json_safe_records, _require_quarter, enforce_api_rate_limit
 from app.api.paths import DATABASE_DIR, _safe_db_path
 from app.auth.dependencies import require_local_or_superuser
 from app.database import STOCKS_FILE
@@ -23,6 +23,10 @@ from app.patterns import QUARTER_RE
 from app.utils.pd import atomic_write_text
 
 router = APIRouter(tags=["data"])
+
+# Applied per route: the raw file reads below feed the frontend's per-fund CSV
+# fan-out (hundreds of files per view), so only they stay outside the API limit.
+_api_rate_limited = [Depends(enforce_api_rate_limit)]
 
 # Upper bound for a single database-file upload (the largest CSVs are well under this).
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -52,7 +56,7 @@ def get_database_file(filepath: str) -> Response:
 
 @router.put(
     "/database/{filepath:path}",
-    dependencies=[Depends(require_local_or_superuser)],
+    dependencies=[Depends(require_local_or_superuser), *_api_rate_limited],
 )
 async def put_database_file(filepath: str, request: Request) -> dict[str, bool]:
     """
@@ -103,7 +107,7 @@ async def put_database_file(filepath: str, request: Request) -> dict[str, bool]:
     return {"ok": True}
 
 
-@router.get("/api/database/quarters")
+@router.get("/api/database/quarters", dependencies=_api_rate_limited)
 def list_quarters() -> list[str]:
     """
     List all available quarter folders (YYYYQ[1-4]), sorted chronologically.
@@ -113,7 +117,7 @@ def list_quarters() -> list[str]:
     return sorted(d.name for d in DATABASE_DIR.iterdir() if d.is_dir() and QUARTER_RE.match(d.name))
 
 
-@router.get("/api/database/quarters/latest")
+@router.get("/api/database/quarters/latest", dependencies=_api_rate_limited)
 def latest_quarter() -> dict[str, str | None]:
     """
     Return the newest quarter with enough filings to be analysed, or ``{"quarter": None}`` if
@@ -132,7 +136,7 @@ def latest_quarter() -> dict[str, str | None]:
     return {"quarter": last_usable_quarter(filings)}
 
 
-@router.get("/api/database/quarters/{quarter}")
+@router.get("/api/database/quarters/{quarter}", dependencies=_api_rate_limited)
 def list_quarter_funds(quarter: str) -> list[str]:
     """
     List the fund file stems present in a given quarter.
@@ -153,7 +157,7 @@ def list_quarter_funds(quarter: str) -> list[str]:
     return [f.stem for f in sorted(quarter_dir.glob("*.csv"))]
 
 
-@router.get("/api/database/quarters/{quarter}/analysis")
+@router.get("/api/database/quarters/{quarter}/analysis", dependencies=_api_rate_limited)
 def quarter_analysis_endpoint(quarter: str) -> list[dict[str, object]]:
     """
     Return the per-ticker aggregated quarter analysis.
@@ -183,7 +187,7 @@ def quarter_analysis_endpoint(quarter: str) -> list[dict[str, object]]:
     return _df_to_json_safe_records(df)
 
 
-@router.get("/api/stocks/{ticker}/history")
+@router.get("/api/stocks/{ticker}/history", dependencies=_api_rate_limited)
 def stock_price_history(ticker: str, range: str = "5y") -> dict[str, object]:
     """
     Return monthly close prices for a ticker over the requested range.

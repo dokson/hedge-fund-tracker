@@ -1,6 +1,7 @@
 import threading
 import unittest
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 from curl_cffi.requests.exceptions import HTTPError, RequestException
@@ -504,7 +505,9 @@ class TestSecScraper(unittest.TestCase):
         listing = _submissions(
             ("0000000001-26-000001", "SCHEDULE 13G", "2026-03-02", "2026-03-02T09:00:00.000Z"),
         )
-        mock_get_request.side_effect = lambda url, **_: listing if "data.sec.gov" in url else None
+        mock_get_request.side_effect = lambda url, **_: (
+            listing if urlparse(url).hostname == "data.sec.gov" else None
+        )
 
         self.assertIsNone(fetch_non_quarterly_after_date("0000000123", "2026-03-01"))
 
@@ -520,7 +523,7 @@ class TestSecScraper(unittest.TestCase):
         report_page = MagicMock()
         report_page.text = "<div>Filing Date</div><div>2026-03-02</div>"
         mock_get_request.side_effect = lambda url, **_: (
-            listing if "data.sec.gov" in url else report_page
+            listing if urlparse(url).hostname == "data.sec.gov" else report_page
         )
 
         self.assertEqual(fetch_non_quarterly_after_date("0000000123", "2026-03-01"), [])

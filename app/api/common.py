@@ -10,54 +10,92 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import limits
 from fastapi import HTTPException, Request
-from slowapi import Limiter
-from slowapi.util import get_remote_address
+from limits import RateLimitItem, parse
+from limits.storage import MemoryStorage
+from limits.strategies import FixedWindowRateLimiter
 
 from app.patterns import CUSIP_RE, QUARTER_RE, TICKER_RE
 
 if TYPE_CHECKING:
     import pandas as pd
 
-# Rate limiter, keyed by client IP for now (pre-auth). After we add user
-# accounts, switch the key_func to read the authenticated user_id from
-# request.state. Created here and registered on the app in app.server.
-limiter = Limiter(key_func=get_remote_address, default_limits=["120/minute"])
+# Counters live in the worker's memory, so each worker enforces its own budget.
+# Keyed by client IP for now (pre-auth); once accounts are the norm, key by user id.
+_storage = MemoryStorage()
+_rate_limiter = FixedWindowRateLimiter(_storage)
 
-# Credential endpoints get their own, much tighter bucket: at the site-wide
-# default a single client could try 120 passwords — or trigger 120 password
+# Every /api route. Static files (/database/*, the SPA and its assets) are not
+# counted: one page view fans out to many of them.
+API_RATE_LIMIT = parse("120/minute")
+# The AI endpoints share one bucket: each call costs a provider request.
+AI_RATE_LIMIT = parse("10/minute")
+# Credential endpoints get their own, much tighter bucket: at the API-wide
+# limit a single client could try 120 passwords — or trigger 120 password
 # reset emails to a third party — every minute.
-AUTH_RATE_LIMIT = limits.parse("10/minute")
+AUTH_RATE_LIMIT = parse("10/minute")
+
+_API_BUCKET = "api"
+_AI_BUCKET = "ai"
 _AUTH_BUCKET = "auth"
 
 
-def _auth_rate_limit_key(request: Request) -> str:
+def client_ip(request: Request) -> str:
     """
-    Bucket credential attempts per client IP, shared across every auth route so
-    rotating between login and forgot-password doesn't multiply the allowance.
+    The caller's address, the key every rate-limit bucket is counted under.
     """
-    return f"{_AUTH_BUCKET}:{get_remote_address(request)}"
+    return request.client.host if request.client else "127.0.0.1"
 
 
-def reset_auth_rate_limit(client_ip: str) -> None:
+def _enforce(limit: RateLimitItem, bucket: str, request: Request, detail: str) -> None:
     """
-    Clear one client's credential bucket.
+    Count one request against the caller's bucket; answer 429 once it is spent.
     """
-    limiter.limiter.clear(AUTH_RATE_LIMIT, f"{_AUTH_BUCKET}:{client_ip}")
+    if not _rate_limiter.hit(limit, bucket, client_ip(request)):
+        raise HTTPException(
+            status_code=429, detail=detail, headers={"Retry-After": str(limit.get_expiry())}
+        )
+
+
+async def enforce_api_rate_limit(request: Request) -> None:
+    """
+    Dependency for every /api route.
+    """
+    _enforce(API_RATE_LIMIT, _API_BUCKET, request, "Too many requests. Try again in a minute.")
+
+
+async def enforce_ai_rate_limit(request: Request) -> None:
+    """
+    Dependency for the AI endpoints, on top of the API-wide limit.
+    """
+    _enforce(AI_RATE_LIMIT, _AI_BUCKET, request, "Too many AI requests. Try again in a minute.")
 
 
 async def enforce_auth_rate_limit(request: Request) -> None:
     """
-    Dependency for the fastapi-users routers, which are mounted wholesale and so
-    can't carry a @limiter.limit decorator on individual endpoints.
+    Dependency for the fastapi-users credential routers, shared across them so
+    rotating between login and forgot-password doesn't multiply the allowance.
     """
-    if not limiter.limiter.hit(AUTH_RATE_LIMIT, _auth_rate_limit_key(request)):
-        raise HTTPException(
-            status_code=429,
-            detail="Too many authentication attempts. Try again in a minute.",
-            headers={"Retry-After": "60"},
-        )
+    _enforce(
+        AUTH_RATE_LIMIT,
+        _AUTH_BUCKET,
+        request,
+        "Too many authentication attempts. Try again in a minute.",
+    )
+
+
+def reset_auth_rate_limit(ip: str) -> None:
+    """
+    Clear one client's credential bucket.
+    """
+    _rate_limiter.clear(AUTH_RATE_LIMIT, _AUTH_BUCKET, ip)
+
+
+def reset_rate_limits() -> None:
+    """
+    Empty every bucket of every client.
+    """
+    _storage.reset()
 
 
 def _require_quarter(quarter: str | None) -> str:

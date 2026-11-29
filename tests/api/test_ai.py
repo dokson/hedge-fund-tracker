@@ -8,7 +8,6 @@ from tenacity import RetryError, retry, stop_after_attempt
 
 from app.ai.clients.base_client import InvalidAIResponseError
 from app.api.ai import _build_ai_client
-from app.api.common import limiter
 from app.server import app
 
 client = TestClient(app)
@@ -117,20 +116,7 @@ class TestPromiseScoreRateLimit(unittest.TestCase):
         self.assertIn("rate limit", resp.json()["detail"].lower())
 
 
-class _NoRateLimit(unittest.TestCase):
-    """
-    Disable the per-route limiter so request-heavy validation tests don't hit 429.
-    """
-
-    def setUp(self):
-        """
-        Switch the shared limiter off for the duration of the test.
-        """
-        limiter.enabled = False
-        self.addCleanup(setattr, limiter, "enabled", True)
-
-
-class TestTopNValidation(_NoRateLimit):
+class TestTopNValidation(unittest.TestCase):
     """top_n is coerced to an int and bounded on both promise-score endpoints."""
 
     @patch("app.ai.agent.AnalystAgent")
@@ -179,7 +165,7 @@ class TestTopNValidation(_NoRateLimit):
         mock_agent_cls.return_value.generate_scored_list.assert_called_once_with(top_n=20)
 
 
-class TestRequestBody(_NoRateLimit):
+class TestRequestBody(unittest.TestCase):
     """The shared body parser rejects payloads that are not JSON objects."""
 
     def test_non_object_body_returns_422(self):

@@ -9,19 +9,16 @@ os.environ.setdefault("COLUMNS", "80")
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
-from slowapi import _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
-from slowapi.middleware import SlowAPIMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.admin import router as admin_router
 from app.api.ai import router as ai_router
 from app.api.api_keys import router as api_keys_router
-from app.api.common import limiter
+from app.api.common import enforce_api_rate_limit
 from app.api.data import router as data_router
 from app.api.me import router as me_router
 from app.api.observability import RequestContextMiddleware
@@ -159,14 +156,6 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 app.add_middleware(SecurityHeadersMiddleware)
 
 
-# ── Rate limiting ─────────────────────────────────────────────────────────────
-# `limiter` is defined in app.api.common so routers can share the one instance.
-# The middleware is what applies `default_limits` to every route; without it
-# only routes with an explicit @limiter.limit decorator are throttled.
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
-app.add_middleware(SlowAPIMiddleware)
-
 # Added last so it is outermost: every response, including rate-limit and CORS
 # rejections, gets a request id, an access line and a metrics sample.
 app.add_middleware(RequestContextMiddleware)
@@ -175,18 +164,20 @@ app.add_middleware(RequestContextMiddleware)
 # ── Routers ─────────────────────────────────────────────────────────────────
 # Domain endpoints live in app/api/*; server.py keeps only app wiring, the
 # health probe, and SPA/static serving (whose catch-all must be registered last).
+# Every /api router counts against the API-wide rate limit; the data router
+# applies it per route, because its raw /database files must stay unthrottled.
+_api_rate_limited = [Depends(enforce_api_rate_limit)]
 include_routers_for_auth(app)
-app.include_router(me_router)
-app.include_router(api_keys_router)
-app.include_router(starred_router)
-app.include_router(ai_router)
-app.include_router(admin_router)
+app.include_router(me_router, dependencies=_api_rate_limited)
+app.include_router(api_keys_router, dependencies=_api_rate_limited)
+app.include_router(starred_router, dependencies=_api_rate_limited)
+app.include_router(ai_router, dependencies=_api_rate_limited)
+app.include_router(admin_router, dependencies=_api_rate_limited)
 app.include_router(data_router)
-app.include_router(settings_router)
+app.include_router(settings_router, dependencies=_api_rate_limited)
 
 
 @app.get("/health")
-@limiter.exempt
 async def health_check() -> dict[str, str]:
     """
     Health check endpoint for Docker and load balancers.
@@ -197,7 +188,6 @@ async def health_check() -> dict[str, str]:
 
 
 @app.get("/metrics", include_in_schema=False)
-@limiter.exempt
 async def metrics() -> Response:
     """
     Prometheus scrape endpoint.
@@ -235,10 +225,8 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
 
-# Exempt from the default rate limit: one SPA page view fans out to many asset
-# requests, which must not consume the API budget of real endpoints.
+# Not rate limited: one SPA page view fans out to many asset requests.
 @app.get("/{full_path:path}")
-@limiter.exempt
 async def serve_spa(full_path: str) -> FileResponse:
     """
     Serve a built frontend asset, or index.html for React Router routes.

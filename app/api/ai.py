@@ -21,7 +21,7 @@ from app.api.common import (
     _df_to_json_safe_records,
     _require_quarter,
     _require_ticker,
-    limiter,
+    enforce_ai_rate_limit,
 )
 from app.api.sse import (
     RATE_LIMIT_MESSAGE,
@@ -42,6 +42,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 router = APIRouter(tags=["ai"])
+
+_ai_rate_limited = [Depends(enforce_ai_rate_limit)]
 
 # Provider ids that no longer exist. A stored user config may still point at one,
 # so we degrade to the default instead of failing the request.
@@ -225,8 +227,7 @@ def _due_diligence(req: _AIRequest) -> dict[str, object]:
     return agent.run_stock_due_diligence(ticker=req.ticker)
 
 
-@router.post("/api/ai/promise-score")
-@limiter.limit("10/minute")
+@router.post("/api/ai/promise-score", dependencies=_ai_rate_limited)
 async def ai_promise_score(
     request: Request,
     user: User | None = Depends(current_optional_user),
@@ -246,8 +247,7 @@ async def ai_promise_score(
         raise
 
 
-@router.post("/api/ai/due-diligence")
-@limiter.limit("10/minute")
+@router.post("/api/ai/due-diligence", dependencies=_ai_rate_limited)
 async def ai_due_diligence(
     request: Request,
     user: User | None = Depends(current_optional_user),
@@ -268,8 +268,7 @@ async def ai_due_diligence(
         ) from exc
 
 
-@router.post("/api/ai/promise-score/stream")
-@limiter.limit("10/minute")
+@router.post("/api/ai/promise-score/stream", dependencies=_ai_rate_limited)
 async def ai_promise_score_stream(
     request: Request,
     user: User | None = Depends(current_optional_user),
@@ -281,8 +280,7 @@ async def ai_promise_score_stream(
     return _make_sse_stream(lambda: _scored_list(req))
 
 
-@router.post("/api/ai/due-diligence/stream")
-@limiter.limit("10/minute")
+@router.post("/api/ai/due-diligence/stream", dependencies=_ai_rate_limited)
 async def ai_due_diligence_stream(
     request: Request,
     user: User | None = Depends(current_optional_user),

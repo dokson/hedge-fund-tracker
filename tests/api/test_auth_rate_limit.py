@@ -18,8 +18,8 @@ from fastapi.testclient import TestClient
 from app.api.common import (
     AUTH_RATE_LIMIT,
     enforce_auth_rate_limit,
-    limiter,
     reset_auth_rate_limit,
+    reset_rate_limits,
 )
 from app.server import app
 
@@ -31,7 +31,7 @@ _TEST_CLIENT_IP = "testclient"
 
 def _request(client_ip: str) -> MagicMock:
     """
-    Build the minimal Request stand-in slowapi's key function reads.
+    Build the minimal Request stand-in the rate-limit key reads.
     """
     request = MagicMock()
     request.client.host = client_ip
@@ -53,8 +53,8 @@ class TestAuthRateLimit(unittest.TestCase):
 
     def setUp(self):
         """Start each test with an empty bucket."""
-        limiter.reset()
-        self.addCleanup(limiter.reset)
+        reset_rate_limits()
+        self.addCleanup(reset_rate_limits)
 
     def test_limit_is_stricter_than_the_site_default(self):
         """
@@ -105,8 +105,8 @@ class TestAuthRoutersAreThrottled(unittest.TestCase):
 
     def setUp(self):
         """Empty the credential bucket for the TestClient's key."""
-        limiter.reset()
-        self.addCleanup(limiter.reset)
+        reset_rate_limits()
+        self.addCleanup(reset_rate_limits)
         for _ in range(AUTH_RATE_LIMIT.amount):
             _hit(_TEST_CLIENT_IP)
 

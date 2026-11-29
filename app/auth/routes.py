@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from fastapi import Depends, FastAPI
 
-from app.api.common import enforce_auth_rate_limit
+from app.api.common import enforce_api_rate_limit, enforce_auth_rate_limit
 from app.auth.backend import auth_backend
 from app.auth.dependencies import fastapi_users
 from app.auth.schemas import UserCreate, UserRead, UserUpdate
@@ -73,4 +73,5 @@ def include_routers_for_auth(app: FastAPI) -> None:
         fastapi_users.get_users_router(UserRead, UserUpdate),
         prefix="/users",
         tags=["users"],
+        dependencies=[Depends(enforce_api_rate_limit)],
     )
