@@ -120,22 +120,21 @@ def scraper_session():
 
 atexit.register(close_session)
 
-# The EDGAR form names each filing type covers, and the position of its data document among
-# the XML links of the filing's index page.
-FILING_SPECS: dict[str, dict[str, Any]] = {
-    "13F-HR": {
-        "xml_link_index": 3,
-        "forms": frozenset({"13F-HR", "13F-HR/A"}),
-    },
-    "SCHEDULE": {
-        "xml_link_index": 1,
-        "forms": frozenset({"SCHEDULE 13D", "SCHEDULE 13D/A", "SCHEDULE 13G", "SCHEDULE 13G/A"}),
-    },
-    "4": {
-        "xml_link_index": 1,
-        "forms": frozenset({"4", "4/A"}),
-    },
+_13F_FORMS = frozenset({"13F-HR", "13F-HR/A"})
+_SCHEDULE_FORMS = frozenset({"SCHEDULE 13D", "SCHEDULE 13D/A", "SCHEDULE 13G", "SCHEDULE 13G/A"})
+_FORM_4_FORMS = frozenset({"4", "4/A"})
+
+# The EDGAR form names each filing type covers, and the EDGAR document type of its data
+# document: a 13F's information table, the form itself for a 13D/G or a Form 4.
+FILING_SPECS: dict[str, dict[str, frozenset[str]]] = {
+    "13F-HR": {"forms": _13F_FORMS, "document_types": frozenset({"INFORMATION TABLE"})},
+    "SCHEDULE": {"forms": _SCHEDULE_FORMS, "document_types": _SCHEDULE_FORMS},
+    "4": {"forms": _FORM_4_FORMS, "document_types": _FORM_4_FORMS},
 }
+
+# A document in the SGML header that -index-headers.html prints: its type, then (after
+# lines such as <SEQUENCE>) its file name.
+_HEADER_DOCUMENT = re.compile(r"<TYPE>([^\r\n<]+)\s+(?:<[A-Z-]+>[^\r\n]*\s+)*?<FILENAME>([^\s<]+)")
 
 
 class _PermanentHTTPError(Exception):
@@ -277,36 +276,53 @@ def _get_report_date(report_page_soup):
     return None
 
 
+def _documents(report_page_soup: BeautifulSoup) -> Iterator[tuple[str, str, str]]:
+    """
+    Each document of a filing as (EDGAR type, file name, link), read from the document
+    table of its index page, or from the SGML header the -index-headers.html page prints.
+    The table also lists each XML document's XSL rendering, under an .html name.
+    """
+    table = report_page_soup.find("table", class_="tableFile")
+    if table is not None:
+        for row in table.find_all("tr"):
+            cells = row.find_all("td")
+            link = cells[2].find("a") if len(cells) >= 4 else None
+            href = link.get("href") if link else None
+            if isinstance(href, str):
+                yield cells[3].get_text(strip=True), cells[2].get_text(strip=True), href
+        return
+    for match in _HEADER_DOCUMENT.finditer(report_page_soup.get_text()):
+        yield match.group(1).strip(), match.group(2), match.group(2)
+
+
+def _find_xml_document(
+    report_page_soup: BeautifulSoup, document_types: frozenset[str], page_url: str
+) -> str | None:
+    """
+    The URL of the filing's first raw XML document of one of ``document_types``, or None;
+    links resolve against ``page_url``.
+    """
+    for document_type, name, href in _documents(report_page_soup):
+        if document_type in document_types and name.lower().endswith(".xml"):
+            return urljoin(page_url, href)
+    return None
+
+
 def _get_primary_xml_url(report_page_soup, filing_type, page_url=SEC_URL):
     """
-    Finds the link to the primary XML data file from the report page's soup.
-    Uses the configuration based on filing type; links resolve against ``page_url``.
+    The URL of the filing's data document (see FILING_SPECS), or None when the filing has none.
     """
-    try:
-        config = FILING_SPECS.get(filing_type)
-        if config is None:
-            return None
-        tags = report_page_soup.find_all("a", attrs={"href": re.compile("xml", re.IGNORECASE)})
-
-        xml_link_index = int(config["xml_link_index"])
-        if len(tags) > xml_link_index:
-            return urljoin(page_url, tags[xml_link_index].get("href"))
-    except Exception:
-        logger.error("Error finding XML URL for filing type %s", filing_type, exc_info=True)
-    return None
+    config = FILING_SPECS.get(filing_type)
+    if config is None:
+        return None
+    return _find_xml_document(report_page_soup, config["document_types"], page_url)
 
 
 def _get_cover_page_url(report_page_soup: BeautifulSoup, page_url: str = SEC_URL) -> str | None:
     """
-    The raw (not XSL-rendered) 13F cover page linked from the report page, if any.
+    The raw (not XSL-rendered) 13F cover page of the filing, if any.
     """
-    for tag in report_page_soup.find_all(
-        "a", attrs={"href": re.compile(r"primary_doc\.xml$", re.I)}
-    ):
-        href = tag.get("href")
-        if isinstance(href, str) and "xsl" not in href.lower():
-            return urljoin(page_url, href)
-    return None
+    return _find_xml_document(report_page_soup, _13F_FORMS, page_url)
 
 
 def _get_header_dates(headers_page: str) -> tuple[str | None, str | None, str | None]:

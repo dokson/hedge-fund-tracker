@@ -119,6 +119,20 @@ class TestSSEContextIsolation(unittest.TestCase):
     makes the server multi-tenant safe.
     """
 
+    def setUp(self):
+        """
+        Routes prints through the SSE wrapper over the runner's stdout: `unittest -b`
+        swaps sys.stdout per test, after app.api.sse installed the wrapper at import.
+        """
+        import sys
+        from unittest.mock import patch
+
+        from app.api.sse import _ContextAwareStdout
+
+        patcher = patch("sys.stdout", _ContextAwareStdout(sys.stdout))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_two_concurrent_runners_do_not_mix_output(self):
         """
         Run two SSE-style targets concurrently from different threads. Each

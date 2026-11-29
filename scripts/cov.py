@@ -9,7 +9,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 
-_TEST_CMD = [sys.executable, "-m", "coverage", "run", "-m", "unittest", "discover"]
+_TEST_CMD = [sys.executable, "-m", "coverage", "run", "-m", "unittest", "discover", "-b"]
 _REPORT_CMD = [sys.executable, "-m", "coverage", "report"]
 
 

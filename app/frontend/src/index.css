@@ -183,6 +183,19 @@
        page. An explicit value, not `from-font`: that reads the first available font, which
        during the swap is the fallback itself. */
     font-size-adjust: 0.547;
+    /* The page draws edge to edge (`viewport-fit=cover`): keep it clear of a landscape notch. */
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+    /* A long URL or identifier wraps instead of widening the page. */
+    overflow-wrap: break-word;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p,
+  li {
+    text-wrap: pretty;
   }
 
   html {
@@ -199,6 +212,12 @@
     body {
       font-size: 0.875rem;
       line-height: 1.5;
+    }
+    /* The phone tab bar is fixed over the bottom of the document: keep focus clear of it too. */
+    html {
+      scroll-padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+      /* Tracks the scroll direction for the bars that step aside while reading (below). */
+      container-type: scroll-state;
     }
     /* iOS Safari zooms the page on focus below 16px and leaves it zoomed. */
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
@@ -338,6 +357,48 @@
     color: hsl(var(--foreground));
   }
 
+  /* Phone bars step aside while the visitor scrolls down and return on the first scroll up;
+     the top bar is back at the top of the page, the tab bar at its end. Browsers without
+     scroll-state queries keep both in place. Never while focus is inside a bar. */
+  .scroll-hide-top,
+  .scroll-hide-bottom {
+    transition: translate 200ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .scroll-hide-top,
+    .scroll-hide-bottom {
+      transition: none;
+    }
+  }
+  @container scroll-state(scrolled: bottom) and scroll-state(scrollable: top) {
+    .scroll-hide-top:not(:focus-within) {
+      translate: 0 -100%;
+    }
+  }
+  @container scroll-state(scrolled: bottom) and scroll-state(scrollable: top) and scroll-state(scrollable: bottom) {
+    .scroll-hide-bottom:not(:focus-within) {
+      translate: 0 100%;
+    }
+  }
+
+  /* A compact control keeps its look, but on a touch screen its hit area grows to 44px
+     (SC 2.5.5) through a pseudo-element; neighbours sit side by side, so only height grows
+     past them. */
+  @media (pointer: coarse) {
+    .touch-target {
+      position: relative;
+    }
+    .touch-target::after {
+      content: "";
+      position: absolute;
+      inset-block: min(0px, calc((100% - 2.75rem) / 2));
+      inset-inline: min(0px, calc((100% - 2.75rem) / 2));
+    }
+    .menu-line {
+      min-height: 2.75rem;
+    }
+  }
+
   /* A nav row: icon and label. Active is a filled, rounded row in the logo's
      gold wash, its icon in gold. */
   .menu-line {
@@ -353,21 +414,22 @@
     color: hsl(var(--foreground));
     background: hsl(var(--muted));
   }
-  /* The wash says "here" at a glance; the 2px gold edge (3.2:1 light, 8.3:1 dark) is the
-     non-colour-wash mark, and the only one left when the rail shows icons alone. */
+  /* The wash says "here" at a glance; the 1px gold ring all round (3.2:1 light, 8.3:1 dark) is
+     the mark beyond colour wash, and the only one left when the rail shows icons alone. */
   .menu-line[data-active="true"] {
     color: hsl(var(--foreground));
     background: hsl(var(--gold-bright) / 0.16);
-    box-shadow: inset 2px 0 0 hsl(var(--gold));
+    box-shadow: inset 0 0 0 1px hsl(var(--gold));
     font-weight: 500;
   }
   .menu-line[data-active="true"] svg {
     color: hsl(var(--gold-text));
   }
-  /* Forced colors drop the wash; keep an edge on the current page. */
+  /* Forced colors drop the wash and the shadow; keep a ring on the current page. */
   @media (forced-colors: active) {
     .menu-line[data-active="true"] {
-      border-inline-start: 2px solid Highlight;
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
     }
   }
 

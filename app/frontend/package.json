@@ -19,7 +19,9 @@
     "format": "cd ../.. && oxfmt",
     "format:check": "cd ../.. && oxfmt --check",
     "type-check": "tsc -b --noEmit",
-    "check": "npm run lint && npm run type-check && npm run format:check"
+    "lint:md": "cd ../.. && markdownlint-cli2",
+    "lint:md:fix": "cd ../.. && markdownlint-cli2 --fix",
+    "check": "npm run lint && npm run type-check && npm run format:check && npm run lint:md"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.0",
@@ -59,6 +61,7 @@
     "@vitest/coverage-v8": "5.1.1",
     "autoprefixer": "^10.7.0",
     "jsdom": "^31.0.1",
+    "markdownlint-cli2": "^0.24.2",
     "oxfmt": "0.80.0",
     "oxlint": "^1.95.0",
     "oxlint-tsgolint": "^7.0.2008",

@@ -29,6 +29,22 @@ from app.scraper.sec_scraper import (
 )
 
 
+def _index_page(*documents: tuple[str, str]) -> str:
+    """
+    The document table of a filing's index page, listing ``(EDGAR type, file name)``
+    documents in order; each comes as EDGAR prints it, its XSL rendering first.
+    """
+    rows = "".join(
+        f'<tr><td>1</td><td></td><td><a href="/a/xslX02/{name}">{name.rsplit(".", 1)[0]}.html</a>'
+        f"</td><td>{kind}</td><td></td></tr>"
+        f'<tr><td>1</td><td></td><td><a href="/a/{name}">{name}</a></td><td>{kind}</td>'
+        "<td>100</td></tr>"
+        for kind, name in documents
+    )
+    header = "<tr><th>Seq</th><th>Description</th><th>Document</th><th>Type</th><th>Size</th></tr>"
+    return f'<table class="tableFile" summary="Document Format Files">{header}{rows}</table>'
+
+
 class TestSecScraper(unittest.TestCase):
     def setUp(self):
         # Patch time.sleep to speed up retries
@@ -154,10 +170,16 @@ class TestSecScraper(unittest.TestCase):
             "CONFORMED SUBMISSION TYPE:\t13F-HR\n"
             "CONFORMED PERIOD OF REPORT:\t20260630\n"
             "FILED AS OF DATE:\t\t20260811\n"
-            '<a href="xslX02/primary_doc.xml">'
-            '<a href="primary_doc.xml">'
-            '<a href="xsl/infotable.xml">'
-            '<a href="infotable.xml">'
+            "&lt;DOCUMENT&gt;\n&lt;TYPE&gt;13F-HR\n&lt;SEQUENCE&gt;1\n"
+            "&lt;FILENAME&gt;primary_doc.xml\n&lt;TEXT&gt;\n"
+            '<a href="xslX02/primary_doc.xml">Document 1 - file: primary_doc.html</a><br>\n'
+            '<a href="primary_doc.xml">Document 1 - RAW XML: primary_doc.xml</a><br>\n'
+            "&lt;/DOCUMENT&gt;\n"
+            "&lt;DOCUMENT&gt;\n&lt;TYPE&gt;INFORMATION TABLE\n&lt;SEQUENCE&gt;2\n"
+            "&lt;FILENAME&gt;infotable.xml\n&lt;TEXT&gt;\n"
+            '<a href="xsl/infotable.xml">Document 2 - file: infotable.html</a><br>\n'
+            '<a href="infotable.xml">Document 2 - RAW XML: infotable.xml</a><br>\n'
+            "&lt;/DOCUMENT&gt;\n"
         )
 
         def respond(url, timeout):
@@ -207,10 +229,6 @@ class TestSecScraper(unittest.TestCase):
         <div class="info">2023-01-02</div>
         <div>Period of Report</div>
         <div class="info">2022-12-31</div>
-        <a href="/Archives/edgar/data/123/000/primary.xml">xml</a>
-        <a href="/Archives/edgar/data/123/000/xsl.xml">xml</a>
-        <a href="/Archives/edgar/data/123/000/other.xml">xml</a>
-        <a href="/Archives/edgar/data/123/000/target.xml">xml</a>
         """
         soup = BeautifulSoup(html, "html.parser")
 
@@ -218,42 +236,39 @@ class TestSecScraper(unittest.TestCase):
         self.assertEqual(_get_filing_date(soup), "2023-01-02")
         self.assertEqual(_get_report_date(soup), "2022-12-31")
 
-        # Test 13F-HR (index 3)
-        # In our mock HTML, index 3 is target.xml
-        self.assertEqual(
-            _get_primary_xml_url(soup, "13F-HR"),
-            "https://www.sec.gov/Archives/edgar/data/123/000/target.xml",
+    def test_get_primary_xml_url_picks_the_data_document_by_its_type(self):
+        """
+        The data document is the raw XML of the filing's document of the right EDGAR type,
+        wherever the filer listed it: an extra XML document ahead of the information table
+        shifted a link count onto the wrong file.
+        """
+        soup = BeautifulSoup(
+            _index_page(
+                ("13F-HR", "primary_doc.xml"),
+                ("EX-99", "exhibit.xml"),
+                ("INFORMATION TABLE", "holdings.xml"),
+                ("SCHEDULE 13G/A", "schedule.xml"),
+            ),
+            "html.parser",
         )
 
-        # Test SCHEDULE (index 1)
-        # In our mock HTML, index 1 is xsl.xml
+        self.assertEqual(_get_primary_xml_url(soup, "13F-HR"), "https://www.sec.gov/a/holdings.xml")
         self.assertEqual(
-            _get_primary_xml_url(soup, "SCHEDULE"),
-            "https://www.sec.gov/Archives/edgar/data/123/000/xsl.xml",
+            _get_primary_xml_url(soup, "SCHEDULE"), "https://www.sec.gov/a/schedule.xml"
         )
+        self.assertIsNone(_get_primary_xml_url(soup, "4"))
 
     def test_get_primary_xml_url_matches_uppercase_extension(self):
         """
-        Some filers submit the information table with an uppercase .XML
-        extension. The href regex must match case-insensitively, otherwise the
-        link is dropped, the positional index shifts and the filing looks empty.
+        Some filers submit the information table with an uppercase .XML extension: it is
+        still the raw document, not its rendering, or the filing looks empty.
         """
-        html = """
-        <div>Filing Date</div>
-        <div class="info">2023-01-02</div>
-        <div>Period of Report</div>
-        <div class="info">2022-12-31</div>
-        <a href="/Archives/edgar/data/123/000/primary.XML">xml</a>
-        <a href="/Archives/edgar/data/123/000/xsl.xml">xml</a>
-        <a href="/Archives/edgar/data/123/000/other.XML">xml</a>
-        <a href="/Archives/edgar/data/123/000/target.XML">xml</a>
-        """
-        soup = BeautifulSoup(html, "html.parser")
-
-        self.assertEqual(
-            _get_primary_xml_url(soup, "13F-HR"),
-            "https://www.sec.gov/Archives/edgar/data/123/000/target.XML",
+        soup = BeautifulSoup(
+            _index_page(("13F-HR", "primary_doc.xml"), ("INFORMATION TABLE", "TARGET.XML")),
+            "html.parser",
         )
+
+        self.assertEqual(_get_primary_xml_url(soup, "13F-HR"), "https://www.sec.gov/a/TARGET.XML")
 
     @patch("app.scraper.sec_scraper._get_request")
     def test_scrape_filing_success(self, mock_get_request):
@@ -266,11 +281,7 @@ class TestSecScraper(unittest.TestCase):
         <div class="info">2023-01-02</div>
         <div>Period of Report</div>
         <div class="info">2022-12-31</div>
-        <a href="/xml_link">xml</a>
-        <a href="/xml_link">xml</a>
-        <a href="/xml_link">xml</a>
-        <a href="/target_xml">xml</a>
-        """
+        """ + _index_page(("13F-HR", "primary_doc.xml"), ("INFORMATION TABLE", "infotable.xml"))
         mock_report_response = MagicMock()
         mock_report_response.text = report_html
 
@@ -303,11 +314,7 @@ class TestSecScraper(unittest.TestCase):
         <div>Form 13F-HR/A</div>
         <div>Filing Date</div><div class="info">2025-04-09</div>
         <div>Period of Report</div><div class="info">2024-12-31</div>
-        <a href="/a/xslForm13F_X02/primary_doc.xml">xml</a>
-        <a href="/a/primary_doc.xml">xml</a>
-        <a href="/a/xslForm13F_X02/table.xml">xml</a>
-        <a href="/a/table.xml">xml</a>
-        """
+        """ + _index_page(("13F-HR/A", "primary_doc.xml"), ("INFORMATION TABLE", "table.xml"))
         report, table, cover = MagicMock(), MagicMock(), MagicMock()
         report.text = report_html
         table.content = b"<informationTable/>"

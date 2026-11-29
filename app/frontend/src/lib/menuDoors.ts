@@ -29,6 +29,8 @@ export interface MenuDoor {
   tone?: "ai" | "local";
   /** One line shown under the door on the landing menu. */
   blurb?: string;
+  /** Short label of the door's tab in the phone tab bar; doors without one live in its Menu. */
+  tab?: string;
 }
 
 export interface MenuSection {
@@ -65,6 +67,7 @@ export const MENU_SECTIONS: readonly MenuSection[] = [
         code: "LF",
         icon: FileText,
         url: ROUTES.latest,
+        tab: "Filings",
         blurb:
           "Recent disclosures by publication date, with position dates and changes vs each fund’s latest 13F.",
       },
@@ -73,6 +76,7 @@ export const MENU_SECTIONS: readonly MenuSection[] = [
         code: "QT",
         icon: BarChart3,
         url: ROUTES.quarterly,
+        tab: "Trends",
         blurb: "Cross-fund consensus: who is accumulating, the new names, the biggest bets.",
       },
       {
@@ -87,6 +91,7 @@ export const MENU_SECTIONS: readonly MenuSection[] = [
         code: "FP",
         icon: Wallet,
         url: ROUTES.funds,
+        tab: "Funds",
         blurb: "Managers selected by track record, and the positions they report.",
       },
       {
@@ -102,6 +107,7 @@ export const MENU_SECTIONS: readonly MenuSection[] = [
         code: "ST",
         icon: CandlestickChart,
         url: ROUTES.stocks,
+        tab: "Stocks",
         blurb: "For any ticker: who owns it and how conviction is shifting.",
       },
     ],
@@ -152,3 +158,19 @@ export const MENU_SECTIONS: readonly MenuSection[] = [
 
 /** Every door of every section, flattened in menu order. */
 export const MENU_DOORS: readonly MenuDoor[] = MENU_SECTIONS.flatMap((s) => s.doors);
+
+/** Id of the phone menu dialog, which the tab bar's Menu button controls. */
+export const MOBILE_NAV_ID = "mobile-nav";
+
+/** The doors the phone tab bar shows, in menu order. */
+export const MOBILE_TAB_DOORS: readonly MenuDoor[] = MENU_DOORS.filter((d) => d.tab);
+
+/**
+ * Whether `pathname` belongs to the door at `url`: the page itself or one of its
+ * detail pages. A stock page (`/stock/X`) belongs to the Stocks list.
+ */
+export function isActiveUrl(pathname: string, url: string): boolean {
+  if (url === ROUTES.stocks)
+    return pathname === ROUTES.stocks || pathname.startsWith(`${ROUTES.stock}/`);
+  return pathname === url || pathname.startsWith(`${url}/`);
+}

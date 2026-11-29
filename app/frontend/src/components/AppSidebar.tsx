@@ -2,18 +2,12 @@ import { Link, useLocation } from "react-router";
 
 import { NavLink } from "@/components/NavLink";
 import { BuildInfo } from "@/components/BuildInfo";
-import { MENU_SECTIONS } from "@/lib/menuDoors";
+import { isActiveUrl, MENU_SECTIONS } from "@/lib/menuDoors";
 import { cn } from "@/lib/utils";
 import { ROUTES } from "@/lib/routes";
 import { Sidebar, SidebarContent, SidebarFooter, useSidebar } from "@/components/ui/sidebar";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-
-function isActiveUrl(pathname: string, url: string): boolean {
-  if (url === ROUTES.stocks)
-    return pathname === ROUTES.stocks || pathname.startsWith(`${ROUTES.stock}/`);
-  return pathname === url || pathname.startsWith(`${url}/`);
-}
 
 function SidebarNav({
   onNavigate,

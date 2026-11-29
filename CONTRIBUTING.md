@@ -21,7 +21,7 @@ pipenv run pre-commit install         # auto-runs lint on commit
 git checkout -b feat/short-imperative-name
 
 # 4. Code (a test first, when the change needs a permanent one)
-pipenv run python -m unittest discover                    # Python tests
+pipenv run test                                            # Python tests
 cd app/frontend && npm test                                # frontend tests
 
 # 5. Lint clean
@@ -39,17 +39,18 @@ gh pr create
 
 ### Tests earn their place
 
-A test belongs in the repo only if it would catch a bug someone could plausibly hit: a behavior, a boundary, an error path, a regression that already happened. Coverage for its own sake slows every later change and proves nothing. Don't add tests that pin wording or incidental details, check that a mock was called, restate the implementation, or only assert "doesn't raise" / "is non-empty". The full rule is in [`AGENTS.md`](./AGENTS.md) § *Tests earn their place*.
+A test belongs in the repo only if it would catch a bug someone could plausibly hit: a behavior, a boundary, an error path, a regression that already happened. Coverage for its own sake slows every later change and proves nothing. Don't add tests that pin wording or incidental details, check that a mock was called, restate the implementation, or only assert "doesn't raise" / "is non-empty". The full rule is in [`AGENTS.md`](./AGENTS.md) § _Tests earn their place_.
 
 When a change does deserve a permanent test, write it first:
 
 1. Write the failing test
-2. Run it; verify it fails for the *expected* reason (not a typo, not an import error)
+2. Run it; verify it fails for the _expected_ reason (not a typo, not an import error)
 3. Write the minimum code to pass
 4. Run all tests; nothing else broke
 5. Refactor while green
 
 **Red flags** (your reviewer will catch these):
+
 - A new test that passes the moment you write it (it tests existing behavior, not your change)
 - You can't articulate why the test failed initially
 - A test whose only job is to raise coverage
@@ -85,6 +86,7 @@ pipenv run format                               # Ruff format
 cd app/frontend && npm run lint                 # oxlint --deny-warnings
 cd app/frontend && npm run type-check           # tsc --noEmit
 cd app/frontend && npm run format:check         # oxfmt
+cd app/frontend && npm run lint:md              # markdownlint (lint:md:fix fixes what it can)
 ```
 
 If you hit a rule that genuinely doesn't fit your case, **prefer rewriting the code over disabling the rule**. If you must disable, do it inline with a one-line reason (`# noqa: PTH119 — CodeQL sanitizer pattern`), never via blanket config.
@@ -93,9 +95,9 @@ If you hit a rule that genuinely doesn't fit your case, **prefer rewriting the c
 
 - **Don't push to `master`.** Open a PR.
 - **Branch naming**: short imperative, prefix with type — `feat/portfolio-tracker`, `fix/sse-stream-leak`, `docs/agents-md-refresh`, `chore/bump-deps`.
-- **Commit messages**: [Conventional Commits](https://www.conventionalcommits.org/) preferred. Subject line ≤ 70 chars; body explains *why*, not *what*. Example:
+- **Commit messages**: [Conventional Commits](https://www.conventionalcommits.org/) preferred. Subject line ≤ 70 chars; body explains _why_, not _what_. Example:
 
-  ```
+  ```text
   fix(server): drop sys.stdout redirection on client disconnect
 
   Previously a disconnected SSE client kept the redirection thread alive

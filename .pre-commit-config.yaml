@@ -41,6 +41,17 @@ repos:
         language: system
         files: \.(ts|tsx|js|jsx|mjs|cjs|json|jsonc|css|ya?ml|toml)$|(^|/)Pipfile$
 
+  # Markdown: markdownlint-cli2, configured in .markdownlint-cli2.jsonc (rules, globs, ignores).
+  # It fixes what it can; what is left fails the commit, as `npm run lint:md` fails CI.
+  - repo: local
+    hooks:
+      - id: markdownlint
+        name: markdownlint
+        entry: npm exec --prefix app/frontend -- markdownlint-cli2 --fix
+        language: system
+        pass_filenames: false
+        files: \.md$
+
   # Agent configs under .claude/.codex/.gemini/.cursor are generated from .agents/.
   - repo: local
     hooks:

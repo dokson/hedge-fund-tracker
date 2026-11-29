@@ -89,3 +89,6 @@ jobs:
 
       - name: TypeScript type check
         run: npm run type-check
+
+      - name: markdownlint
+        run: npm run lint:md

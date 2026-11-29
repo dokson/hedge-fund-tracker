@@ -1,8 +1,10 @@
 import asyncio
 import io
 import queue
+import sys
 import time
 import unittest
+from unittest.mock import patch
 
 from tenacity import retry, stop_after_attempt
 
@@ -51,6 +53,15 @@ class TestRetryErrorMessage(unittest.TestCase):
 
 
 class TestMakeSseStream(unittest.TestCase):
+    def setUp(self):
+        """
+        Routes prints through the SSE wrapper over the runner's stdout: `unittest -b`
+        swaps sys.stdout per test, after app.api.sse installed the wrapper at import.
+        """
+        patcher = patch("sys.stdout", _ContextAwareStdout(sys.stdout))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _collect(self, response):
         """
         Drains the StreamingResponse body iterator into a list of SSE lines.

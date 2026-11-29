@@ -6,23 +6,18 @@ import GlobalSearch from "@/components/GlobalSearch";
 import { NavLink } from "@/components/NavLink";
 import { BuildInfo } from "@/components/BuildInfo";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { MENU_SECTIONS } from "@/lib/menuDoors";
+import { isActiveUrl, MENU_SECTIONS, MOBILE_NAV_ID } from "@/lib/menuDoors";
 import { ROUTES } from "@/lib/routes";
 import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { DIALOG_AUTOFOCUS } from "@/lib/dialog";
 
-function isActiveUrl(pathname: string, url: string): boolean {
-  if (url === ROUTES.stocks)
-    return pathname === ROUTES.stocks || pathname.startsWith(`${ROUTES.stock}/`);
-  return pathname === url || pathname.startsWith(`${url}/`);
-}
-
 /**
- * Phone navigation: a full-screen overlay, not an off-canvas drawer. A 288px
- * drawer left the board visible behind it and gave the rows a desktop-sized
- * hit area; the overlay owns the viewport and the rows are 44px touch targets.
+ * Phone menu: every section, opened by the Menu tab of `MobileTabBar`. A
+ * full-screen overlay, not an off-canvas drawer: a 288px drawer left the board
+ * visible behind it and gave the rows a desktop-sized hit area; the overlay owns
+ * the viewport and the rows are 44px touch targets.
  *
  * The native modal handles focus, Escape, and the inert background. Route
  * changes and viewport changes close it when navigation moves elsewhere.
@@ -47,9 +42,12 @@ export function MobileNav() {
   return (
     <Dialog open={openMobile} onOpenChange={setOpenMobile}>
       <DialogContent
+        id={MOBILE_NAV_ID}
         showCloseButton={false}
         className={cn(
           "fixed inset-0 z-50 m-0 h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 text-foreground shadow-none open:flex",
+          // Full screen, edge to edge: keep the rows and the close button clear of notch and home bar.
+          "pt-[env(safe-area-inset-top,0px)] pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)]",
           "duration-[120ms] motion-reduce:duration-0",
         )}
       >
@@ -82,7 +80,9 @@ export function MobileNav() {
         <nav aria-label="Main menu" className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
           {MENU_SECTIONS.map((section, sIdx) => (
             <div key={section.label} className={sIdx > 0 ? "mt-5" : ""}>
-              <div className="px-3 pb-1 text-[11px] text-muted-foreground">{section.label}</div>
+              <div className="px-3 pb-1.5 text-xs font-medium text-muted-foreground">
+                {section.label}
+              </div>
               <ul>
                 {section.doors.map((item) => {
                   const active = isActiveUrl(location.pathname, item.url);

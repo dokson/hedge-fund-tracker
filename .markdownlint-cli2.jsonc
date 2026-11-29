@@ -1,0 +1,27 @@
+// markdownlint-cli2: the pre-commit hook fixes what it can, CI (`npm run lint:md`) fails on the rest.
+{
+  "config": {
+    "default": true,
+    // Paragraphs stay on one line: wrapping prose would only churn diffs.
+    "MD013": false,
+    // README opens on its banner, CLAUDE.md is a one-line pointer, the PR template on a section.
+    "MD041": false,
+    "MD033": { "allowed_elements": ["details", "summary"] },
+    "MD049": { "style": "underscore" },
+    "MD060": { "style": "compact" },
+  },
+  "globs": ["**/*.md"],
+  "ignores": [
+    "**/node_modules/**",
+    "app/frontend/dist/**",
+    ".venv/**",
+    "__llmcache__/**",
+    "__reports__/**",
+    // Generated from .agents/ by scripts/sync_agent_configs.py: fix the source instead.
+    ".claude/**",
+    ".codex/**",
+    ".gemini/**",
+    ".cursor/**",
+    ".github/skills/**",
+  ],
+}

@@ -47,7 +47,7 @@ jobs:
           pipenv install --dev
 
       - name: Run Python tests with coverage
-        run: pipenv run coverage run -m unittest discover
+        run: pipenv run coverage run -m unittest discover -b
 
       - name: Coverage report
         if: always()

@@ -72,7 +72,7 @@ jobs:
       # validate the freshly written filings. A partial/corrupt fetch (SEC
       # down mid-run, malformed XML) fails here and is never committed.
       - name: Validate fetched data
-        run: pipenv run python -m unittest discover
+        run: pipenv run python -m unittest discover -b
 
       - name: Get filings date
         id: date

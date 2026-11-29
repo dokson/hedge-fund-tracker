@@ -71,7 +71,7 @@ def _pipenv_candidates(pipfile: Path = _PIPFILE) -> list[list[str]]:
 # Mirrors the commands in .github/workflows/lint.yml and run-tests.yml.
 _CHECKS: list[tuple[str, list[str]]] = [
     ("pyright", ["run", "pyright"]),
-    ("unittest", ["run", "python", "-m", "unittest", "discover"]),
+    ("unittest", ["run", "python", "-m", "unittest", "discover", "-b"]),
 ]
 
 
@@ -87,7 +87,7 @@ def _resolve_pipenv() -> list[str] | None:
                 check=False,
                 env=_ENV,
             )
-        except (FileNotFoundError, OSError):
+        except OSError:
             continue
         if result.returncode == 0:
             return base

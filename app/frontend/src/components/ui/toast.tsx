@@ -155,7 +155,7 @@ function Toaster() {
       popover="manual"
       role="region"
       aria-label="Notifications"
-      className="fixed inset-auto right-4 bottom-4 m-0 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto border-0 bg-transparent p-0"
+      className="fixed inset-auto right-[max(1rem,env(safe-area-inset-right,0px))] bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] m-0 max-h-[calc(100dvh-6rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto border-0 bg-transparent p-0 md:bottom-[max(1rem,env(safe-area-inset-bottom,0px))] md:max-h-[calc(100dvh-2rem)]"
       style={typeof HTMLElement !== "undefined" && !("popover" in HTMLElement.prototype) && !toasts.length ? { display: "none" } : undefined}
     >
       <div className="flex flex-col gap-2">

@@ -30,7 +30,6 @@
 [![TanStack Query](https://img.shields.io/github/package-json/dependency-version/dokson/hedge-fund-tracker/%40tanstack%2Freact-query?filename=app%2Ffrontend%2Fpackage.json&style=for-the-badge&logo=reactquery&logoColor=white&label=TanStack%20Query&color=FF4154)](https://tanstack.com/query/latest)
 [![React Router](https://img.shields.io/github/package-json/dependency-version/dokson/hedge-fund-tracker/react-router?filename=app%2Ffrontend%2Fpackage.json&style=for-the-badge&logo=reactrouter&logoColor=white&label=React%20Router&color=CA4245)](https://reactrouter.com/)
 
-
 **If this tool is helping you, please ⭐ the repo!** It really helps discoverability.
 
 > **SEC 13F Filing Tracker | Institutional Portfolio Analysis | AI-Powered Stock Research**
@@ -224,14 +223,14 @@ The tool can utilize API keys for enhanced functionality, but all are optional:
 >
 > 1. **[yfinance](https://github.com/ranaroussi/yfinance)** — free, no key, covers the majority of US-listed equities.
 > 2. **[OpenFIGI](https://www.openfigi.com/)** — Bloomberg's free identifier-mapping endpoint. Works without `OPENFIGI_API_KEY` at 25 req/min; with a key the limit is raised to 250 req/min.
-> 3. **[TradingView](https://www.tradingview.com/)** — public symbol-search endpoint, queried by ISIN (US-listings only). When ISIN returns only non-US listings (typical for recently-renamed issuers), it retries by company name using the description TradingView itself reports — which carries the **current** name even if the SEC filing still lists the old one (e.g. *Ekso Bionics → ChronoScale*).
+> 3. **[TradingView](https://www.tradingview.com/)** — public symbol-search endpoint, queried by ISIN (US-listings only). When ISIN returns only non-US listings (typical for recently-renamed issuers), it retries by company name using the description TradingView itself reports — which carries the **current** name even if the SEC filing still lists the old one (e.g. _Ekso Bionics → ChronoScale_).
 >
 > **Reverse path (ticker → CUSIP)** for Form 4 filings goes through [Financial Modeling Prep](https://site.financialmodelingprep.com/). The free `FMP_API_KEY` is **required** (250 req/day); without it, unresolved tickers open a GitHub issue and the CUSIP stays null until the next 13F cycle exposes it.
 >
 > **💡 Note:** You don't need to use all the APIs. For the generative AI models ([OpenRouter](https://openrouter.ai/), [Google AI Studio](https://aistudio.google.com/), [Groq AI](https://console.groq.com/), [Ollama Cloud](https://ollama.com/), and [Z.AI](https://z.ai/)), you only need the API keys for the services you plan to use.
 > The default provider is [Google AI Studio](https://aistudio.google.com/), so a single free [AI Studio key](https://aistudio.google.com/app/apikey) is enough to get started. Experimenting with different models is encouraged, as the quality of AI-generated analysis, both for identifying promising stocks and for conducting due diligence, can vary. However, top-performing stocks are typically identified consistently across all tested models. **Every model in the bundled `database/models.csv` runs within its provider's free tier.**
 >
-> **Using other providers' models:** OpenRouter can call a provider with *your* key (BYOK, configured in your [OpenRouter integrations](https://openrouter.ai/integrations)); add the model to `database/models.csv` with `Client` set to `OpenRouter` and no code change is needed. OpenRouter bills 5% of the model's list price on top, from your OpenRouter credits.
+> **Using other providers' models:** OpenRouter can call a provider with _your_ key (BYOK, configured in your [OpenRouter integrations](https://openrouter.ai/integrations)); add the model to `database/models.csv` with `Client` set to `OpenRouter` and no code change is needed. OpenRouter bills 5% of the model's list price on top, from your OpenRouter credits.
 
 ## 📁 Project Structure
 
@@ -461,7 +460,6 @@ To add a new model, open `database/models.csv` and add a new row with the follow
 
 Here are the official model lists for each provider:
 
-
 - [OpenRouter Free Models](https://openrouter.ai/models?order=newest&output_modalities=text)
 - [Google Gemini Models](https://ai.google.dev/gemini-api/docs/models)
 - [Groq Models](https://console.groq.com/docs/models)
@@ -614,14 +612,13 @@ This tool is in active development, and your input is valuable. For questions or
 
 ## 🙏🏼 Acknowledgments
 
-This project began as a fork of [sec-web-scraper-13f](https://github.com/CodeWritingCow/sec-web-scraper-13f) by [Gary Pang](https://github.com/CodeWritingCow). The original tool provided a solid foundation for scraping 13F filings from the [SEC](http://sec.gov/)'s [EDGAR](https://www.sec.gov/edgar/searchedgar/companysearch.html) database. It has since been significantly re-architected and expanded into a comprehensive analysis platform, incorporating multiple filing types, AI-driven insights, and automated data management.
+This project began as a fork of [sec-web-scraper-13f](https://github.com/CodeWritingCow/sec-web-scraper-13f) by [Gary Pang](https://github.com/CodeWritingCow), a script that pointed the way to scraping 13F filings from the [SEC](http://sec.gov/)'s [EDGAR](https://www.sec.gov/edgar/searchedgar/companysearch.html) database. None of its code remains: the tracker has since been rewritten into a full analysis platform, with multiple filing types, AI-driven insights and automated data management. The original script stays in this repository's git history under its own MIT License.
 
 ## 📄 License
 
-This repository is licensed in parts, with documentation and data carved out separately:
+This repository is licensed in three parts:
 
-- **Original work** (Gary Pang's [sec-web-scraper-13f](https://github.com/CodeWritingCow/sec-web-scraper-13f)): MIT License.
-- **All new code** (everything added by Alessandro Colace): Copyright © 2025 Alessandro Colace — All Rights Reserved. Personal and educational use is permitted; redistribution and commercial use require written permission.
+- **Source code**: Copyright © 2025-2026 Alessandro Colace — All Rights Reserved. Personal and educational use is permitted; redistribution and commercial use require written permission.
 - **Markdown documentation** (`*.md` files): [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) — reuse with attribution to Alessandro Colace ([github.com/dokson/hedge-fund-tracker](https://github.com/dokson/hedge-fund-tracker)). Each `.md` file carries an `SPDX-License-Identifier: CC-BY-4.0` header.
 - **Data** (the files under `database/`, also served by the site under `/database/`): [Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/) — non-commercial reuse with attribution to Hedge Fund Tracker; commercial use requires written permission. The underlying SEC filings remain public records.
 

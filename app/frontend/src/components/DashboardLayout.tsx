@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { House, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useTheme } from "next-themes";
 
 import { AppSidebar } from "@/components/AppSidebar";
 import { MobileNav } from "@/components/MobileNav";
+import { MobileTabBar } from "@/components/MobileTabBar";
 import GlobalSearch from "@/components/GlobalSearch";
 import { GitHubLink } from "@/components/GitHubLink";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { CoalesceCIcon } from "@/components/CoalesceCIcon";
-import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useResearchScrollRestoration } from "@/hooks/useResearchScrollRestoration";
 import { ROUTES } from "@/lib/routes";
@@ -26,20 +27,16 @@ function readSidebarOpen(): boolean {
   return match ? match[1] !== "false" : true;
 }
 
-/** On phones the mark opens the nav drawer; there is no hamburger. */
+/** On phones the mark goes home, as everywhere else; the sections live in `MobileTabBar`. */
 function HeaderLogo() {
-  const { toggleSidebar, openMobile } = useSidebar();
   return (
-    <button
-      type="button"
-      onClick={toggleSidebar}
-      aria-label="Open navigation"
-      aria-haspopup="dialog"
-      aria-expanded={openMobile}
-      className="shrink-0 grid place-items-center h-10 w-10 rounded-md transition-colors duration-[120ms] hover:bg-muted"
+    <Link
+      to={ROUTES.home}
+      aria-label="Home"
+      className="touch-target grid h-10 w-10 shrink-0 place-items-center rounded-md transition-colors duration-[120ms] hover:bg-muted"
     >
       <BrandLogo size={32} className="h-8 w-8" />
-    </button>
+    </Link>
   );
 }
 
@@ -48,25 +45,16 @@ function IconAction({
   title,
   onClick,
   href,
-  to,
   children,
 }: {
   label: string;
   title?: string;
   onClick?: () => void;
   href?: string;
-  to?: string;
   children: React.ReactNode;
 }) {
   const cls =
-    "flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors duration-[120ms] hover:text-foreground hover:bg-muted";
-  if (to) {
-    return (
-      <Link to={to} className={cls} aria-label={label} title={title}>
-        {children}
-      </Link>
-    );
-  }
+    "touch-target flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors duration-[120ms] hover:text-foreground hover:bg-muted";
   if (href) {
     return (
       <a
@@ -154,7 +142,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             aria-label="Top bar"
             // 56px: the bar carries the brand beside it, so it gets the room the mark needs;
             // `scroll-padding-top: 3.5rem` in index.css matches it.
-            className="sticky top-0 h-14 flex items-center gap-3 border-b border-border px-3 sm:px-4 shrink-0 bg-background z-10"
+            className="scroll-hide-top sticky top-0 box-content h-14 flex items-center gap-3 border-b border-border px-3 pt-[env(safe-area-inset-top,0px)] sm:px-4 shrink-0 bg-background z-10"
           >
             <div className="md:hidden">
               <HeaderLogo />
@@ -164,17 +152,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
             <div className="flex items-center shrink-0 ml-auto">
               <span className="md:hidden">
-                <IconAction label="Home" to={ROUTES.home}>
-                  <House className="h-4 w-4" />
-                </IconAction>
-              </span>
-              <span className="md:hidden">
                 <IconAction label="Search" onClick={() => setMobileSearchOpen(true)}>
                   <Search className="h-4 w-4" />
                 </IconAction>
               </span>
-              <ThemeSwitch isDark={isDark} onToggle={toggleTheme} className="mx-1" />
-              <GitHubLink className="mx-1 hidden sm:inline-flex" enabled={showHeaderStars} />
+              <ThemeSwitch isDark={isDark} onToggle={toggleTheme} className="touch-target mx-1" />
+              <GitHubLink
+                className="touch-target mx-1 hidden sm:inline-flex"
+                enabled={showHeaderStars}
+              />
               <IconAction
                 label="COalesCE website"
                 title="COalesCE"
@@ -207,8 +193,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           >
             {children}
           </main>
+          {/* Room for the phone tab bar, so the end of every page scrolls clear of it. */}
+          <div
+            aria-hidden="true"
+            className="h-[calc(3.5rem+env(safe-area-inset-bottom,0px))] shrink-0 md:hidden"
+          />
         </div>
       </div>
+      <MobileTabBar />
     </SidebarProvider>
   );
 }
