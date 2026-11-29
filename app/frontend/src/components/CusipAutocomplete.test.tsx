@@ -55,19 +55,17 @@ describe("CusipAutocomplete — inline-callback stability", () => {
     const validChangeCalls = { count: 0 };
 
     function Parent() {
-      const [_touched, setTouched] = useState(0);
-      void _touched;
+      const [, setTouched] = useState(0);
       return (
         <div>
           <button onClick={() => setTouched((n) => n + 1)}>force-render</button>
           <CusipAutocomplete
             value=""
             onChange={() => {}}
-            onValidChange={(v) => {
+            onValidChange={() => {
               validChangeCalls.count += 1;
               // Don't setState here — we're isolating whether the autocomplete
               // alone fires more often than necessary.
-              void v;
             }}
           />
         </div>
