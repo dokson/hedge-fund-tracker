@@ -34,6 +34,8 @@ MANIFESTS = {
     "funds/logos/": DATA / "curatedFundLogos.json",
     "stocks/logos/": DATA / "curatedLogos.json",
 }
+# Mirrors printWidth in the root .oxfmtrc.json, which formats these manifests.
+PRINT_WIDTH = 100
 
 
 def list_png_names(folder: str, auth: tuple[str, str]) -> list[str]:
@@ -60,6 +62,17 @@ def list_png_names(folder: str, auth: tuple[str, str]) -> list[str]:
             return sorted(names)
 
 
+def format_manifest(names: list[str]) -> str:
+    """
+    The manifest as oxfmt lays it out: on one line when it fits the print width, one name per
+    line otherwise, so a regenerated manifest passes `npm run format:check` as written.
+    """
+    inline = json.dumps(names, ensure_ascii=False)
+    if len(inline) <= PRINT_WIDTH:
+        return inline + "\n"
+    return json.dumps(names, ensure_ascii=False, indent=2) + "\n"
+
+
 def main() -> None:
     """
     Write one manifest per Cloudinary folder of curated logos.
@@ -69,7 +82,7 @@ def main() -> None:
         sys.exit("CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET are required (see .env).")
     for folder, manifest in MANIFESTS.items():
         names = list_png_names(folder, (key, secret))
-        manifest.write_text(json.dumps(names, indent=2) + "\n", encoding="utf-8", newline="\n")
+        manifest.write_text(format_manifest(names), encoding="utf-8", newline="\n")
         logger.success("%d curated logos in %s: wrote %s", len(names), folder, manifest.name)
 
 
