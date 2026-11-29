@@ -110,14 +110,14 @@ export default function GlobalSearch({
             : cikScore;
       if (bestFundScore >= 0) {
         fundHits.push({
-          hit: { kind: "fund", fund: f.fund, manager: f.manager, url: f.url },
+          hit: { kind: "fund", fund: f.fund, manager: f.manager, cik: f.cik, url: f.url },
           rank: bestFundScore,
         });
       }
       const managerScore = f.manager ? score(q, f.manager) : -1;
       if (managerScore >= 0) {
         managerHits.push({
-          hit: { kind: "manager", fund: f.fund, manager: f.manager, url: f.url },
+          hit: { kind: "manager", fund: f.fund, manager: f.manager, cik: f.cik, url: f.url },
           rank: managerScore,
         });
       }
@@ -450,7 +450,7 @@ function Row({
         <CompanyLogo ticker={hit.ticker} size={20} />
       )}
       {(hit.kind === "fund" || hit.kind === "manager") && (
-        <FundLogo fundName={hit.fund} url={hit.url} size={20} />
+        <FundLogo fundName={hit.fund} fund={hit} size={20} />
       )}
       <div className="min-w-0 flex-1 flex items-baseline gap-3">
         <span className="truncate font-medium">{primary}</span>

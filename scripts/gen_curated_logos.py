@@ -1,6 +1,8 @@
 """
 Generate the manifests of the logos uploaded to Cloudinary by hand, read by the frontend:
 - app/frontend/src/data/curatedFavicons.json: fund hosts with a favicon in funds/favicons/
+- app/frontend/src/data/curatedFundLogos.json: fund CIKs with a logo in funds/logos/ (for funds
+  with no website to take a favicon from)
 - app/frontend/src/data/curatedLogos.json: tickers with a company logo in stocks/logos/
 
 The frontend only requests a curated asset its manifest lists: requesting one that does not
@@ -29,6 +31,7 @@ CLOUDINARY_CLOUD_NAME = "dskksi2dd"
 # Cloudinary folder → the manifest listing the names (file name without extension) it holds.
 MANIFESTS = {
     "funds/favicons/": DATA / "curatedFavicons.json",
+    "funds/logos/": DATA / "curatedFundLogos.json",
     "stocks/logos/": DATA / "curatedLogos.json",
 }
 

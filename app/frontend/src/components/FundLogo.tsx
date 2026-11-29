@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
 
-import { buildFaviconUrls } from "@/components/faviconUrl";
+import { buildFundLogoUrls } from "@/components/faviconUrl";
 import { useFallbackSrc } from "@/hooks/useFallbackSrc";
 import { LOGO_PLATE_BACKGROUND, type LogoPlate } from "@/components/logoPresentation";
+import type { HedgeFund } from "@/lib/data/types";
 import { imageNeedsDarkPlate, isBlankImage } from "@/lib/imageInk";
 
 interface FundLogoProps {
   /** Short canonical fund name (CSV `Fund` column) — used for the fallback avatar. */
   fundName: string;
-  /** Fund website URL — passed to the favicon URL builders. Falls back if missing/unparseable. */
-  url?: string | null;
+  /** The fund's CIK and website: the keys of its uploaded logo and of its favicon. */
+  fund?: Partial<Pick<HedgeFund, "cik" | "url">> | null;
   size?: number;
   className?: string;
   /**
@@ -33,21 +34,23 @@ function fundInitials(name: string): string {
 }
 
 /**
- * Renders the favicon of a hedge fund's website, trying each source in turn (the curated
- * Cloudinary asset, then icon.horse through the CDN, then icon.horse direct), and finally a
- * monogram tile on the neutral chip surface when all fail. The tile is a token surface, not
- * an invented hue: a per-fund colour was a hue outside the token set, and a bare white square
- * read as a broken image.
+ * Renders a hedge fund's logo, trying each source in turn (the logo uploaded for its CIK,
+ * the favicon uploaded for its website, then icon.horse through the CDN, then icon.horse
+ * direct), and finally a monogram tile on the neutral chip surface when all fail. The tile
+ * is a token surface, not an invented hue: a per-fund colour was a hue outside the token set,
+ * and a bare white square read as a broken image.
  */
 export function FundLogo({
   fundName,
-  url,
+  fund,
   size = 32,
   className = "",
   decorative = true,
   eager = false,
 }: FundLogoProps) {
-  const candidates = useMemo(() => buildFaviconUrls(url, size), [url, size]);
+  const cik = fund?.cik;
+  const url = fund?.url;
+  const candidates = useMemo(() => buildFundLogoUrls({ cik, url }, size), [cik, url, size]);
 
   const { src, next } = useFallbackSrc(candidates);
   const [plate, setPlate] = useState<LogoPlate>("pending");

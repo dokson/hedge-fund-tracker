@@ -48,7 +48,7 @@ const RESEARCH_CONTEXT = [
 /** The newest filings on the wire, real data. */
 function Wire({ funds }: { funds: readonly HedgeFund[] }) {
   const { data: filings = [], isLoading, isError, error } = useEnrichedNQFilings();
-  const urlByFund = new Map(funds.map((f) => [f.fund, f.url]));
+  const fundByName = new Map(funds.map((f) => [f.fund, f]));
   const rows = filings
     .toSorted((a, b) => (b.filingDate > a.filingDate ? 1 : b.filingDate < a.filingDate ? -1 : 0))
     .slice(0, WIRE_ROWS);
@@ -103,7 +103,7 @@ function Wire({ funds }: { funds: readonly HedgeFund[] }) {
             <span className="flex min-w-0 flex-col sm:contents">
               <TickerLink ticker={f.ticker} className="min-w-0" />
               <span className="flex min-w-0 items-center gap-2">
-                <FundLogo fundName={f.fund} url={urlByFund.get(f.fund)} size={16} />
+                <FundLogo fundName={f.fund} fund={fundByName.get(f.fund)} size={16} />
                 <Link to={fundPath(f.fund)} className="fund-link truncate">
                   {f.fund}
                 </Link>
@@ -122,7 +122,7 @@ const TOP_FUNDS = 5;
 /** The ranking's leaders by return per year, real data; quiet on failure (the wire reports errors). */
 function TopFunds({ funds }: { funds: readonly HedgeFund[] }) {
   const { data, isLoading } = useFundRanking();
-  const urlByFund = new Map(funds.map((f) => [f.fund, f.url]));
+  const fundByName = new Map(funds.map((f) => [f.fund, f]));
   const leaders = (data?.funds ?? []).filter((f) => f.annualReturn !== null).slice(0, TOP_FUNDS);
   return (
     <Panel
@@ -156,7 +156,7 @@ function TopFunds({ funds }: { funds: readonly HedgeFund[] }) {
           >
             <span className="text-right text-xs text-muted-foreground tabular-nums">{i + 1}</span>
             <span className="flex min-w-0 items-center gap-2">
-              <FundLogo fundName={f.fund} url={urlByFund.get(f.fund)} size={16} />
+              <FundLogo fundName={f.fund} fund={fundByName.get(f.fund)} size={16} />
               <Link to={fundPath(f.fund)} className="fund-link truncate">
                 {f.fund}
               </Link>

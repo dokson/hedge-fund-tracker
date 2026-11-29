@@ -170,7 +170,7 @@ function FundList({
                 className="border-b border-border/60 py-3 grid grid-cols-[2rem_minmax(0,1fr)_2rem] items-start gap-x-3 gap-y-1"
               >
                 <LogoPlate>
-                  <FundLogo fundName={fund.fund} url={fund.url} size={24} />
+                  <FundLogo fundName={fund.fund} fund={fund} size={24} />
                 </LogoPlate>
                 <div className="min-w-0">
                   <div className="flex items-start gap-2">
@@ -265,7 +265,7 @@ function FundList({
                   <td className="px-3 py-1">
                     <span className="inline-flex items-center gap-3 min-w-0 max-w-full">
                       <LogoPlate>
-                        <FundLogo fundName={fund.fund} url={fund.url} size={24} />
+                        <FundLogo fundName={fund.fund} fund={fund} size={24} />
                       </LogoPlate>
                       <Link to={fundPath(fund.fund)} className="fund-link truncate">
                         {fund.denomination}
@@ -880,7 +880,7 @@ function FundDetail({ fundName }: { fundName: string }) {
                 <ArrowLeft className="h-4 w-4" />
               </Button>
               <LogoPlate size="md">
-                <FundLogo fundName={fundName} url={fund?.url} size={28} eager />
+                <FundLogo fundName={fundName} fund={fund} size={28} eager />
               </LogoPlate>
             </>
           }
@@ -926,7 +926,7 @@ function FundDetail({ fundName }: { fundName: string }) {
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <LogoPlate size="md">
-              <FundLogo fundName={fundName} url={fund?.url} size={28} eager />
+              <FundLogo fundName={fundName} fund={fund} size={28} eager />
             </LogoPlate>
           </>
         }

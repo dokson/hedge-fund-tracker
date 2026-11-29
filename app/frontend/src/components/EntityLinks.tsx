@@ -150,7 +150,7 @@ export function FundCell({ fundName, className = "" }: { fundName: string; class
       onClick={(e) => e.stopPropagation()}
     >
       <LogoPlate>
-        <FundLogo fundName={fundName} url={fund?.url} size={24} />
+        <FundLogo fundName={fundName} fund={fund} size={24} />
       </LogoPlate>
       <span className="flex flex-col min-w-0 leading-tight">
         <span className="font-semibold text-foreground group-hover:text-primary-text group-focus-visible:text-primary-text transition-colors truncate">

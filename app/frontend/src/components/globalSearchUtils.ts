@@ -1,8 +1,8 @@
 export type SearchHit =
   | { kind: "ticker"; ticker: string; company: string }
   | { kind: "company"; ticker: string; company: string }
-  | { kind: "fund"; fund: string; manager: string; url?: string }
-  | { kind: "manager"; fund: string; manager: string; url?: string };
+  | { kind: "fund"; fund: string; manager: string; cik: string; url?: string }
+  | { kind: "manager"; fund: string; manager: string; cik: string; url?: string };
 
 export const MAX_PER_GROUP = 5;
 

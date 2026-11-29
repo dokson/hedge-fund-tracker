@@ -18,7 +18,7 @@ vi.mock("@/data/curatedLogos.json", () => ({ default: ["IRLA"] }));
 import { CompanyLogo } from "./CompanyLogo";
 import { FundLogo } from "./FundLogo";
 import { buildLogoUrls } from "./companyLogoUrl";
-import { buildFaviconUrls } from "./faviconUrl";
+import { buildFundLogoUrls } from "./faviconUrl";
 
 const FMP_NAK = "https://images.financialmodelingprep.com/symbol/NAK.png";
 
@@ -28,7 +28,7 @@ describe("logo sources on GH Pages", () => {
     expect(cdn).toContain("res.cloudinary.com/demo/image/fetch/");
     expect(direct).toBe(FMP_NAK);
 
-    const fund = buildFaviconUrls("https://kopernikglobal.com", 28);
+    const fund = buildFundLogoUrls({ url: "https://kopernikglobal.com" }, 28);
     expect(fund).toHaveLength(3);
     expect(fund[1]).toContain("res.cloudinary.com/demo/image/fetch/");
     expect(fund[2]).toBe("https://icon.horse/icon/kopernikglobal.com");
@@ -42,7 +42,7 @@ describe("logo sources on GH Pages", () => {
   });
 
   it("never asks Cloudinary for a curated favicon the manifest does not list", () => {
-    const fund = buildFaviconUrls("https://www.uncurated.example", 28);
+    const fund = buildFundLogoUrls({ url: "https://www.uncurated.example" }, 28);
     expect(fund).toHaveLength(2);
     expect(fund.some((url) => url.includes("/image/upload/"))).toBe(false);
     expect(fund[1]).toBe("https://icon.horse/icon/uncurated.example");
@@ -65,7 +65,7 @@ describe("logo sources on GH Pages", () => {
 
   it("tries icon.horse directly when its CDN copy fails", () => {
     const { container } = render(
-      <FundLogo fundName="Kopernik" url="https://kopernikglobal.com" size={28} eager />,
+      <FundLogo fundName="Kopernik" fund={{ url: "https://kopernikglobal.com" }} size={28} eager />,
     );
     fireEvent.error(container.querySelector("img")!); // curated asset missing
     fireEvent.error(container.querySelector("img")!); // CDN refuses
