@@ -61,16 +61,31 @@ const PERF = parseFundPerformance(
   "Alpha",
 );
 
+/**
+ * The panel's KPI figures by label. The lazily loaded chart prints the same figures as end
+ * labels once it mounts, so a text query over the whole panel finds two of each.
+ */
+function kpis(): Map<string, string> {
+  const grid = document.querySelector("dl");
+  return new Map(
+    Array.from(grid?.querySelectorAll("dt") ?? [], (term) => [
+      term.textContent ?? "",
+      term.nextElementSibling?.textContent ?? "",
+    ]),
+  );
+}
+
 describe("FundPerformancePanel", () => {
   it("summarises the fund's cumulative return against the S&P 500", async () => {
     getFundPerformance.mockResolvedValue(PERF);
     renderPanel();
 
     expect(await screen.findByRole("heading", { name: "Estimated return" })).toBeTruthy();
-    expect(screen.getByText("+7.8%")).toBeTruthy();
-    expect(screen.getByText("+6.1%")).toBeTruthy();
-    expect(screen.getByText("+1.7 pp")).toBeTruthy();
-    expect(screen.getByText("1 of 2")).toBeTruthy();
+    const figures = kpis();
+    expect(figures.get("Fund")).toBe("+7.8%");
+    expect(figures.get("S&P 500")).toBe("+6.1%");
+    expect(figures.get("Excess vs S&P 500")).toBe("+1.7 pp");
+    expect(figures.get("Quarters beating")).toBe("1 of 2");
   });
 
   it("flags a quarter where over 5% of the book could not be priced", async () => {
