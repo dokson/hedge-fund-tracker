@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -14,7 +14,7 @@ describe("InfoTooltip", () => {
     );
 
     const trigger = screen.getByRole("button", { name: "More information" });
-    trigger.focus();
+    act(() => trigger.focus());
 
     const tip = await screen.findByRole("tooltip");
     expect(tip.textContent).toContain("Percentile rank of how many funds hold the stock");

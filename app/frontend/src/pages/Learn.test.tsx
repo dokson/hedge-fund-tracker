@@ -52,7 +52,7 @@ describe("Learn page", () => {
       return new DOMRect(0, this === section ? 10 : 2000, 0, 0);
     });
 
-    window.dispatchEvent(new Event("scroll"));
+    fireEvent.scroll(window);
 
     await waitFor(() => {
       const current = document.querySelector('[aria-current="location"]');

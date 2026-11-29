@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PortalContainerContext } from "@/lib/portalContainer";
 import { DIALOG_STATUS_ATTR } from "@/lib/announce";
+import { DIALOG_AUTOFOCUS_ATTR } from "@/lib/dialog";
 
 type DialogContextValue = {
   open: boolean;
@@ -156,7 +157,10 @@ const DialogContent = React.forwardRef<HTMLDialogElement, DialogContentProps>(
     React.useLayoutEffect(() => {
       const dialog = ref.current;
       if (!dialog) return;
-      if (open && !dialog.open) dialog.showModal();
+      if (open && !dialog.open) {
+        dialog.querySelector(`[${DIALOG_AUTOFOCUS_ATTR}]`)?.setAttribute("autofocus", "");
+        dialog.showModal();
+      }
       else if (!open && dialog.open) dialog.close();
     }, [open]);
     return (
