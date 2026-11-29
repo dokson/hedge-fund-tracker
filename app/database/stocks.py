@@ -329,8 +329,9 @@ def sort_stocks(filepath: str | None = None) -> None:
 
         with stocks_lock():
             df = pd.read_csv(filepath, dtype=str, keep_default_na=False).fillna("")
-            df.drop_duplicates(subset=["CUSIP"], keep="first", inplace=True)
-            df.sort_values(by=["Ticker", "CUSIP"], inplace=True)
+            df = df.drop_duplicates(subset=["CUSIP"], keep="first").sort_values(
+                by=["Ticker", "CUSIP"]
+            )
             atomic_to_csv(df, filepath, index=False, quoting=csv.QUOTE_ALL)
     except Exception:
         logger.error("An error occurred while processing file '%s'", filepath, exc_info=True)

@@ -130,10 +130,10 @@ class TickerResolver:
             if cusip in stocks.index:
                 ticker = stocks.loc[cusip, "Ticker"]
 
-            df.at[index, "Ticker"] = _scalar(ticker)
+            df.loc[index, "Ticker"] = _scalar(ticker)
 
             if company == "" and cusip in stocks.index:
-                df.at[index, "Company"] = _scalar(stocks.loc[cusip, "Company"])
+                df.loc[index, "Company"] = _scalar(stocks.loc[cusip, "Company"])
 
         return df
 

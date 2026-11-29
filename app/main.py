@@ -59,13 +59,18 @@ def run_view_nq_filings():
     latest_quarter_data = [
         aggregate_quarter_by_fund(get_quarter_data(quarter)) for quarter in get_all_quarters()[:2]
     ]
-    latest_quarter_data_per_fund = pd.concat(latest_quarter_data).drop_duplicates(
-        subset=["Fund", "Ticker"], keep="first"
+    latest_quarter_data_per_fund = (
+        pd.concat(latest_quarter_data)
+        .drop_duplicates(subset=["Fund", "Ticker"], keep="first")
+        .set_index(["Fund", "Ticker"])
     )
-    latest_quarter_data_per_fund.set_index(["Fund", "Ticker"], inplace=True)
 
-    nq_filings_df = non_quarterly_filings_df.join(
-        latest_quarter_data_per_fund, how="inner", rsuffix="_quarter"
+    nq_filings_df = non_quarterly_filings_df.merge(
+        latest_quarter_data_per_fund,
+        how="inner",
+        left_index=True,
+        right_index=True,
+        suffixes=("", "_quarter"),
     ).reset_index()
     nq_filings_df = nq_filings_df[nq_filings_df["Delta_Shares"] != 0]
 

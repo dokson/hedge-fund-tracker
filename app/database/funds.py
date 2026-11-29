@@ -35,7 +35,7 @@ def sort_hedge_funds(filepath: str | None = None) -> None:
         from app.utils.pd import atomic_to_csv
 
         df = pd.read_csv(filepath, dtype=str, keep_default_na=False).fillna("")
-        df.sort_values(by="Fund", key=lambda s: s.str.lower(), inplace=True, kind="stable")
+        df = df.sort_values(by="Fund", key=lambda s: s.str.lower(), kind="stable")
         atomic_to_csv(df, filepath, index=False, quoting=csv.QUOTE_ALL)
     except Exception:
         logger.error("An error occurred while processing file '%s'", filepath, exc_info=True)

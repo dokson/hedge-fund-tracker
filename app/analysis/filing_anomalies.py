@@ -569,7 +569,7 @@ def rows_from_quarter_file(quarter: str, fund: str, df: pd.DataFrame) -> list[Fi
     shares = pd.to_numeric(holdings["Shares"], errors="coerce")
     extra = holdings.reindex(columns=["Delta_Shares", "Delta"])
     deltas = pd.to_numeric(extra["Delta_Shares"], errors="coerce")
-    labels = extra["Delta"].fillna("")
+    labels = extra["Delta"].astype(object).fillna("")
     rows: list[FiledRow] = []
     for cusip, company, value, count, delta, label in zip(
         holdings["CUSIP"], holdings["Company"], values, shares, deltas, labels, strict=True

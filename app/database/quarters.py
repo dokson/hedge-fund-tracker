@@ -401,10 +401,9 @@ def write_non_quarterly_filings(schedule_filings: list, filepath: str) -> None:
     from app.utils.pd import atomic_to_csv, escape_csv_text_columns
 
     combined_schedules_df = pd.concat(schedule_filings, ignore_index=True)
-    combined_schedules_df.sort_values(
+    combined_schedules_df = combined_schedules_df.sort_values(
         by=["Date", "Filing_Date", "Fund", "Ticker"],
         ascending=[False, False, True, True],
-        inplace=True,
     )
     atomic_to_csv(
         escape_csv_text_columns(combined_schedules_df),
