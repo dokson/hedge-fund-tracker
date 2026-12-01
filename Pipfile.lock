@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "569d9cb691906c446d932783184681cb6e2ed2fcd040a101b1784236a6a0406e"
+            "sha256": "b8085cabae373d2e1b7688440e09a5b403843aded380a6b2ed984cacb80d85a6"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -565,11 +565,11 @@
         },
         "click": {
             "hashes": [
-                "sha256:255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360",
-                "sha256:ba0d2089de75ea0310e2dde03160e6ca10009947fb95a182f9b54021bb272e34"
+                "sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+                "sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4"
             ],
             "markers": "python_version >= '3.10'",
-            "version": "==8.5.0"
+            "version": "==8.5.1"
         },
         "cryptography": {
             "hashes": [
@@ -2081,12 +2081,12 @@
         },
         "uvicorn": {
             "hashes": [
-                "sha256:505bdb0f318731d45f1f712071fc781a8981f6847a31c902c9f5e652d4f67faf",
-                "sha256:a2e33cbfaa0306f8e6b0c13e0cb89d7d7a2da3e62b90c66e18c33d9807b28620"
+                "sha256:b65ae5f0f30cdcbc26a104b93d7d19723aa5f46fec3915a6c247d5795449331c",
+                "sha256:bee604c5af6e15fb0584913c632b222c09db1048c26fc05053203207c4b9e37d"
             ],
             "index": "pypi",
-            "markers": "python_version >= '3.10'",
-            "version": "==0.54.0"
+            "markers": "python_version >= '3.11'",
+            "version": "==0.55.0"
         },
         "uvloop": {
             "hashes": [
@@ -2633,11 +2633,11 @@
         },
         "filelock": {
             "hashes": [
-                "sha256:4c5ee627c401f1863ac6a0de9a14a28d3bb5f8c730b45e2fd6e5dbc79cf34b9e",
-                "sha256:79e43df8e9fe509cd83a3899a7c186c8077cbbe4d200a1ed3705c2f3bb6bc487"
+                "sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b",
+                "sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3"
             ],
             "markers": "python_version >= '3.11'",
-            "version": "==4.3.1"
+            "version": "==4.3.2"
         },
         "h11": {
             "hashes": [
@@ -2779,11 +2779,11 @@
         },
         "platformdirs": {
             "hashes": [
-                "sha256:1e34af590de4d978631b751eb2202f2fee4497537a17c1720b12fcf57b331392",
-                "sha256:96893d686e84e9e6f358a9ea41a8de544df66dbf2ba6cda250e7dc73acf85b9b"
+                "sha256:c6b188e03ffd4dfe1bf8c4bcb47cd94711af244a9852dbff60297bd753684d5d",
+                "sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea"
             ],
             "markers": "python_version >= '3.11'",
-            "version": "==4.14.8"
+            "version": "==4.14.9"
         },
         "pre-commit": {
             "hashes": [
@@ -2805,11 +2805,11 @@
         },
         "python-discovery": {
             "hashes": [
-                "sha256:3add4a4dfc794f8e4a8c0fa0d9d6563172196d68709071a627e89fc36af39177",
-                "sha256:cea89e8a8b86e19731c67f8393f34eb1a2f96c9f97f3e406929a99c646a2358d"
+                "sha256:6dfa5a9d3bb478eaf4f4e6afe55dc8367ec4bcca61715c7f5542d3c5b2df51e8",
+                "sha256:a69460fe821973cbe7586c6ddb6ccf2261debf2c05691b82c5c31a847615c309"
             ],
             "markers": "python_version >= '3.9'",
-            "version": "==1.9.7"
+            "version": "==1.9.9"
         },
         "pyyaml": {
             "hashes": [
@@ -2942,12 +2942,12 @@
         },
         "virtualenv": {
             "hashes": [
-                "sha256:2744de3b2ba59027ed7eb87c773d4907f56287f4db23b459e8172dcdb41c208d",
-                "sha256:f3ad23551343034e613f9c4d8279f282958a19729f5fc2bcb758afcf95fe3a01"
+                "sha256:6c6e7aaf88064767c75c32a9df92eaa425cee5db4cc21caf031a78d89375d57f",
+                "sha256:816503d7826a2269abc03f7f0dd48ffd3b63db1958a7a3cbeea5a70dd7fe0ff1"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.9'",
-            "version": "==21.15.13"
+            "version": "==21.15.14"
         }
     }
 }
