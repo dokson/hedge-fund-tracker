@@ -30,7 +30,7 @@ sqlalchemy = "~=2.0"
 tabulate = "~=0.10"
 toon-format = "==1.2.0"
 tradingview-datafeed = "~=2.1"
-uvicorn = "~=0.54"
+uvicorn = "~=0.55"
 uvloop = { version = "==0.23.0", markers = "sys_platform != 'win32'" }
 watchfiles = "~=1.2"
 websockets = "~=17.3"
@@ -44,7 +44,7 @@ pre-commit = "~=4.7"
 pyright = "~=1.1"
 ruff = "~=0.17"
 types-tabulate = "~=0.10"
-virtualenv = "~=21.15.13"
+virtualenv = "~=21.15.14"
 
 [pipenv]
 allow_prereleases = false
