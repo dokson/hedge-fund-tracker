@@ -19,7 +19,7 @@ google-genai = "~=3.7"
 httptools = { version = "==0.9.0", markers = "sys_platform != 'win32' or platform_machine == 'AMD64'" }
 limits = "~=5.8"
 lxml = "~=6.2"
-openai = "~=3.63"
+openai = "~=3.65"
 pandas = "~=3.1"
 prometheus-client = "==0.26.0"
 psutil = "~=7.2"
@@ -44,7 +44,7 @@ pre-commit = "~=4.7"
 pyright = "~=1.1"
 ruff = "~=0.17"
 types-tabulate = "~=0.10"
-virtualenv = "~=21.15.14"
+virtualenv = "~=21.16.0"
 
 [pipenv]
 allow_prereleases = false
