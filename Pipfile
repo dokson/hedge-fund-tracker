@@ -15,7 +15,7 @@ curl-cffi = "~=0.17.0"
 fastapi = "~=0.165"
 fastapi-users = { extras = ["sqlalchemy"], version = "~=15.0" }
 fastapi-users-db-sqlalchemy = "~=7.0"
-google-genai = "~=3.7"
+google-genai = "~=3.8"
 httptools = { version = "==0.9.0", markers = "sys_platform != 'win32' or platform_machine == 'AMD64'" }
 limits = "~=5.8"
 lxml = "~=6.2"

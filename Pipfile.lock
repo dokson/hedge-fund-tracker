@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "a09767b504124b6f37a7f6aeceb2912bf0283de5ab40722d3e26cfb385f05855"
+            "sha256": "a82b59f68aa6bb9b49bf5e6882fc255885ac6e053af4f50c0c4b2930033ec2b5"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -744,20 +744,20 @@
                 "requests"
             ],
             "hashes": [
-                "sha256:20de3285321a509e1497a5bc7e75f35f0bce0fe47f751345b1d2a929d79ea6f0",
-                "sha256:88963208be0f9c55f54dd7901cbad9c99665be28ef8876a943a8fbaa4e540a4c"
+                "sha256:bfe8f0e09f8e58e8e4c84cb05852a6ec7cfc41f843700b5ff79f3fd77e06914f",
+                "sha256:f3f9ca7647419e331d8e3683f4347afc0ef55e7d1f7e7d350de3291fa8dfaf42"
             ],
             "markers": "python_version >= '3.10'",
-            "version": "==2.63.3"
+            "version": "==2.63.5"
         },
         "google-genai": {
             "hashes": [
-                "sha256:8f445472589610ee47dbb59f8dc27b43a5dcb14940053f3d393662c8f2d0ea09",
-                "sha256:a376900506b6482b25ef9c30b83106c3bdb89bdeaea27f580af635b310df4319"
+                "sha256:4dcf2b04489dd6ca44f5fad56adc0596400e64dfe9ee3350cb659573ec1e1e90",
+                "sha256:64ec53a556dfb0640c426385a69dfbe9d4b2a23910e1e93a4c98eac57959de46"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.11'",
-            "version": "==3.7.0"
+            "version": "==3.8.0"
         },
         "greenlet": {
             "hashes": [
@@ -1011,11 +1011,11 @@
         },
         "idna": {
             "hashes": [
-                "sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb",
-                "sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7"
+                "sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed",
+                "sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4"
             ],
             "markers": "python_version >= '3.10'",
-            "version": "==3.21"
+            "version": "==3.22"
         },
         "jiter": {
             "hashes": [
