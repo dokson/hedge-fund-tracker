@@ -17,6 +17,13 @@ export function assertQuarter(value: string): Quarter {
   return value;
 }
 
+const QUARTER_END_DAY = ["03-31", "06-30", "09-30", "12-31"] as const;
+
+/** The "YYYY-MM-DD" day a "YYYYQN" quarter ends on (Python `get_quarter_date`). */
+export function quarterEndDate(quarter: string): string {
+  return `${quarter.slice(0, 4)}-${QUARTER_END_DAY[Number(quarter[5]) - 1]}`;
+}
+
 /**
  * Filter and sort a list of untyped strings into valid Quarters.
  */

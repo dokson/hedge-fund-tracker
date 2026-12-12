@@ -6,6 +6,7 @@ import pandas as pd
 from yfinance.exceptions import YFRateLimitError
 
 from app.ai.agent import AnalystAgent
+from app.analysis.non_quarterly import drop_superseded_filings
 from app.analysis.performance_evaluator import PerformanceEvaluator
 from app.analysis.stocks import (
     aggregate_quarter_by_fund,
@@ -53,7 +54,9 @@ def run_view_nq_filings():
     """
     1. View latest filings activity from Schedules 13D/G and Form 4 filings.
     """
-    non_quarterly_filings_df = load_non_quarterly_data().set_index(["Fund", "Ticker"])
+    non_quarterly_filings_df = drop_superseded_filings(load_non_quarterly_data()).set_index(
+        ["Fund", "Ticker"]
+    )
 
     # Load the last two quarters is sufficient to find the most recent 13F for each fund
     latest_quarter_data = [

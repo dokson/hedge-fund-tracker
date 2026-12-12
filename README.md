@@ -556,7 +556,7 @@ This repository includes a [GitHub Actions](https://github.com/features/actions)
 
 ### How It Works
 
-- **Scheduled Runs**: The workflow runs automatically to check for **new 13F, 13D/G, and Form 4 filings** from the funds you are tracking (`hedge_funds.csv`). It runs once a day from Monday to Friday (at 08:30 UTC) and once on Saturday (at 04:00 UTC).
+- **Scheduled Runs**: The workflow runs automatically to check for **new 13F, 13D/G, and Form 4 filings** from the funds you are tracking (`hedge_funds.csv`). It runs from Tuesday to Saturday at 00:00 UTC (01:00 Italian time, 02:00 under summer time), the night after each US business day.
 - **Safe Branching Strategy**: Instead of committing directly to your main branch, the workflow pushes all new data to a dedicated branch named `automated/filings-fetch`.
 - **GitHub Pages Deploy**: A separate workflow (`.github/workflows/deploy-pages.yml`) automatically rebuilds and deploys the static frontend to GitHub Pages whenever frontend or database files change on `master`.
 - **User-Controlled Merging**: This approach gives you full control. You can review the changes committed by the bot and then merge them into your main branch whenever you're ready. This prevents unexpected changes and allows you to manage updates at your own pace.

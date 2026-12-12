@@ -3,8 +3,7 @@ name: Scheduled Filings Fetch
 on:
   workflow_dispatch: # Allows manual triggering
   schedule:
-    - cron: "30 8 * * 1-5" # Once a day (Mon-Fri, at 8:30 UTC)
-    - cron: "0 4 * * 6" # Once on Saturday (at 4:00 UTC)
+    - cron: "0 0 * * 2-6" # Tue-Sat at 00:00 UTC
 
 jobs:
   filings-fetch:

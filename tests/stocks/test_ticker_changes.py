@@ -396,6 +396,34 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
         self.assertEqual(len(result["skipped"]), 1)
         self.assertIn("OpenFIGI", result["skipped"][0]["reason"])
 
+    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.Nasdaq")
+    def test_skips_nasdaq_placeholder_for_a_deleted_line(self, mock_nasdaq, mock_find, mock_figi):
+        """
+        NASDAQ renames a deleted line to a digits-plus-D placeholder (an ETF
+        moved into another trust keeps its ticker under a new CUSIP): never a
+        real ticker, so the change is skipped even though the names match.
+        """
+        mock_figi.get_ticker.return_value = None
+        mock_nasdaq.get_symbol_changes.return_value = [
+            {
+                "oldSymbol": "TACK",
+                "newSymbol": "2703355D",
+                "companyName": "Fairlead Tactical Sector Fund",
+            },
+        ]
+        mock_find.side_effect = lambda sym: (
+            [{"CUSIP": "C1", "Ticker": "TACK", "Company": "Fairlead Tactical Sector Fund"}]
+            if sym == "TACK"
+            else []
+        )
+
+        result = detect_applicable_ticker_changes()
+
+        self.assertEqual(result["applicable"], [])
+        self.assertEqual(len(result["skipped"]), 1)
+        self.assertIn("placeholder", result["skipped"][0]["reason"])
+
 
 @patch(f"{_MODULE}.OpenFIGI")
 class TestApplyTickerChanges(unittest.TestCase):

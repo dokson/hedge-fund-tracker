@@ -289,6 +289,29 @@ class TestUpdateQuarterWithNqFilings(unittest.TestCase):
         self.assertIn("CUSIP0001", set(result["CUSIP"]))
         self.assertNotIn("CUSIP0002", set(result["CUSIP"]))
 
+    def test_filing_dated_on_or_before_the_funds_latest_13f_is_ignored(self):
+        """
+        A 13D/G or Form 4 dated on or before the end of the quarter of the fund's
+        latest 13F is older than that 13F: the 13F's share count stands. A filing
+        dated after it replaces the count.
+        """
+        cases = [("2026-05-04", 100), ("2026-06-30", 100), ("2026-07-01", 150)]
+        for date, shares in cases:
+            with self.subTest(date=date):
+                nq = self._nq_df([("Fund A", "CUSIP0001", "TICK0001", "Alpha Co", 150, "1.5K")])
+                nq["Date"] = date
+                with (
+                    patch("app.analysis.non_quarterly.load_non_quarterly_data", return_value=nq),
+                    patch(
+                        "app.analysis.non_quarterly.get_last_quarter_for_fund",
+                        return_value="2026Q2",
+                    ),
+                ):
+                    result = update_quarter_with_nq_filings(self._quarter_df(), ["Fund A"])
+
+                row = result[(result["Fund"] == "Fund A") & (result["CUSIP"] == "CUSIP0001")]
+                self.assertEqual(row.iloc[0]["Shares"], shares)
+
 
 if __name__ == "__main__":
     unittest.main()

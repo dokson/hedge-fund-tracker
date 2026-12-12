@@ -1,7 +1,7 @@
 import pandas as pd
 
 from app.analysis.depositary import listed_units
-from app.database import load_non_quarterly_data, nq_position_key
+from app.database import get_last_quarter_for_fund, load_non_quarterly_data, nq_position_key
 from app.scraper.xml_processor import xml_to_dataframe_4, xml_to_dataframe_schedule
 from app.stocks.libraries.yfinance import YFinance
 from app.stocks.price_fetcher import PriceFetcher
@@ -9,7 +9,7 @@ from app.stocks.ticker_resolver import TickerResolver
 from app.utils.github import open_issue
 from app.utils.logger import get_logger, log_safe
 from app.utils.pd import coalesce, format_value_series, get_numeric_series
-from app.utils.strings import format_percentage
+from app.utils.strings import format_percentage, get_quarter_date
 
 logger = get_logger(__name__)
 
@@ -144,6 +144,25 @@ def get_non_quarterly_filings_dataframe(
     ]
 
 
+def drop_superseded_filings(filings: pd.DataFrame) -> pd.DataFrame:
+    """
+    Keeps the filings dated after the quarter end of their fund's latest 13F.
+
+    A 13D/G or Form 4 dated on or before that day is older than the 13F (a
+    13G can be filed months after its event date) and would replace a newer
+    share count with a stale one; a fund with no 13F on file keeps them all.
+    """
+    if filings.empty:
+        return filings
+    cutoffs = {
+        fund: pd.Timestamp(get_quarter_date(quarter))
+        for fund in filings["Fund"].unique()
+        if (quarter := get_last_quarter_for_fund(fund))
+    }
+    cutoff = pd.to_datetime(filings["Fund"].map(cutoffs))
+    return filings[~(pd.to_datetime(filings["Date"]) <= cutoff)]
+
+
 def update_quarter_with_nq_filings(
     quarter_df: pd.DataFrame, funds_to_update: list[str], idx_13f_funds: list[str] | None = None
 ) -> pd.DataFrame:
@@ -158,7 +177,7 @@ def update_quarter_with_nq_filings(
         funds_to_update (list[str]): The list of fund whose data should be updated with non quarterly filings.
         idx_13f_funds (list[str], optional): The list of funds that have officially filed a 13F for this quarter.
     """
-    schedule_df = load_non_quarterly_data()
+    schedule_df = drop_superseded_filings(load_non_quarterly_data())
     schedule_df = schedule_df[schedule_df["Fund"].isin(funds_to_update)].set_index(
         ["Fund", "CUSIP"]
     )

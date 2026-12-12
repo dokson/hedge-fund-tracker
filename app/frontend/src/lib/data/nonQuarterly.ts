@@ -6,6 +6,7 @@
 import { cachedFetch, fetchCSV } from "./fetch";
 import { parseValueString } from "./format";
 import { getFundAvailableQuarters, getFundQuarterlyHoldings } from "./quarterData";
+import { quarterEndDate } from "../quarters";
 import { getStocks } from "./stocks";
 import type {
   EnrichedNQFiling,
@@ -160,6 +161,8 @@ export async function getEnrichedNQFilings(
       totalValue: 0,
     });
     const fundQuarterlyMap = new Map<string, FundQuarterSnapshot>();
+    // Quarter-end date of each fund's latest 13F (Python `drop_superseded_filings`).
+    const fundAsOf = new Map<string, string>();
     const batchSize = 10;
 
     for (let i = 0; i < uniqueFunds.length; i += batchSize) {
@@ -171,7 +174,7 @@ export async function getEnrichedNQFilings(
           const fundQuarters = await getFundAvailableQuarters(fundName);
           const fundLatest = fundQuarters[fundQuarters.length - 1];
           if (!fundLatest) {
-            return { fundName, snapshot: emptySnapshot() };
+            return { fundName, snapshot: emptySnapshot(), asOf: null };
           }
           const holdings = await getFundQuarterlyHoldings(fundLatest, fundName);
           const snapshot = emptySnapshot();
@@ -191,11 +194,12 @@ export async function getEnrichedNQFilings(
               }
             }
           }
-          return { fundName, snapshot };
+          return { fundName, snapshot, asOf: quarterEndDate(fundLatest) };
         }),
       );
-      for (const { fundName, snapshot } of results) {
+      for (const { fundName, snapshot, asOf } of results) {
         fundQuarterlyMap.set(fundName, snapshot);
+        if (asOf) fundAsOf.set(fundName, asOf);
       }
       const pct = Math.round(15 + (i / uniqueFunds.length) * 80);
       onProgress?.(
@@ -209,6 +213,10 @@ export async function getEnrichedNQFilings(
     // Enrich each filing, filtering out NO CHANGE (delta = 0%)
     const enriched: EnrichedNQFiling[] = [];
     for (const f of filings) {
+      // Dated on or before the fund's latest 13F: older than it, so it must not
+      // replace the 13F's share count (a 13G can be filed months after its event).
+      const asOf = fundAsOf.get(f.fund);
+      if (asOf && f.date <= asOf) continue;
       const entry = enrichNQFiling(f, fundQuarterlyMap.get(f.fund));
       if (entry.deltaType !== "NO CHANGE") {
         enriched.push(entry);

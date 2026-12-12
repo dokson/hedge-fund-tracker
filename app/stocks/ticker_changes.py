@@ -26,6 +26,10 @@ logger = get_logger(__name__)
 # filings-fetch job runs several times a day, so genuine changes are seen fresh.
 _MAX_CHANGE_AGE_DAYS = 90
 
+# NASDAQ renames a deleted line to digits plus "D" (e.g. 2703355D): never a
+# tradable ticker, even when the security lives on under a new CUSIP.
+_DELETED_LINE_SYMBOL = re.compile(r"\d+D")
+
 
 class TickerChange(TypedDict):
     """
@@ -190,10 +194,11 @@ def _effective_age_days(effective: str, today: date) -> int | None:
 
 def _verify_change(entry: TickerChange, matching: list[dict], age_days: int | None) -> str | None:
     """
-    Verifies a candidate ticker change against OpenFIGI (CUSIP identity), then
-    the change's age, the company-name guard, and finally whether the
-    destination symbol is free. Returns None when the change is verified,
-    otherwise the reason it must be skipped.
+    Verifies a candidate ticker change: a placeholder destination symbol is
+    rejected outright, then OpenFIGI (CUSIP identity), the change's age, the
+    company-name guard, and finally whether the destination symbol is free.
+    Returns None when the change is verified, otherwise the reason it must be
+    skipped.
 
     OpenFIGI mapping the tracked CUSIP to the new symbol confirms the change
     even when the company was renamed; a mapping to any third symbol rejects
@@ -204,6 +209,8 @@ def _verify_change(entry: TickerChange, matching: list[dict], age_days: int | No
     wrong company), and a destination symbol already tracked under a different
     CUSIP means applying it would collide with a distinct security.
     """
+    if _DELETED_LINE_SYMBOL.fullmatch(entry["newSymbol"].strip().upper()):
+        return "new symbol is NASDAQ's placeholder for a deleted line, not a ticker"
     old_norm, new_norm = _norm_symbol(entry["oldSymbol"]), _norm_symbol(entry["newSymbol"])
     figi_symbols = {
         _norm_symbol(ticker)
