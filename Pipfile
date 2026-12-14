@@ -11,15 +11,15 @@ alembic = "~=1.20"
 asyncpg = "~=0.32"
 beautifulsoup4 = "~=4.15"
 cryptography = "~=51.0"
-curl-cffi = "~=0.17.0"
-fastapi = "~=0.165"
+curl-cffi = "~=0.17.1"
+fastapi = "~=0.167"
 fastapi-users = { extras = ["sqlalchemy"], version = "~=15.0" }
 fastapi-users-db-sqlalchemy = "~=7.0"
-google-genai = "~=3.8"
+google-genai = "~=3.9"
 httptools = { version = "==0.9.0", markers = "sys_platform != 'win32' or platform_machine == 'AMD64'" }
 limits = "~=5.8"
 lxml = "~=6.2"
-openai = "~=3.66"
+openai = "~=3.67"
 pandas = "~=3.1"
 prometheus-client = "==0.26.0"
 psutil = "~=7.2"
@@ -31,7 +31,7 @@ tabulate = "~=0.10"
 toon-format = "==1.2.0"
 tradingview-datafeed = "~=2.1"
 uvicorn = "~=0.56"
-uvloop = { version = "==0.23.0", markers = "sys_platform != 'win32'" }
+uvloop = { version = "==0.24.0", markers = "sys_platform != 'win32'" }
 watchfiles = "~=1.2"
 websockets = "~=17.3"
 yfinance = "~=1.8"
@@ -44,7 +44,7 @@ pre-commit = "~=4.7"
 pyright = "~=1.1"
 ruff = "~=0.17"
 types-tabulate = "~=0.10"
-virtualenv = "~=21.16.0"
+virtualenv = "~=21.17.4"
 
 [pipenv]
 allow_prereleases = false
