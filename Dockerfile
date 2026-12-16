@@ -4,7 +4,7 @@
 # references, bumping tag and digest together.
 
 # ── Stage 1: React frontend ────────────────────────────────────────────────
-FROM node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend-build
+FROM node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS frontend-build
 WORKDIR /app/frontend
 RUN --mount=type=bind,source=app/frontend/package.json,target=package.json \
     --mount=type=bind,source=app/frontend/package-lock.json,target=package-lock.json \
@@ -15,7 +15,7 @@ RUN npm run build
 
 # ── Stage 2: Python dependencies ───────────────────────────────────────────
 # Toolchain stays in this stage, out of the runtime image.
-FROM python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS python-deps
+FROM python:3.14.11-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS python-deps
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIPENV_VENV_IN_PROJECT=1 \
     PIPENV_NOSPIN=1
@@ -32,7 +32,7 @@ RUN --mount=type=bind,source=Pipfile,target=Pipfile \
     pipenv sync
 
 # ── Stage 3: runtime ───────────────────────────────────────────────────────
-FROM python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime
+FROM python:3.14.11-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS runtime
 
 LABEL org.opencontainers.image.title="Hedge Fund Tracker" \
       org.opencontainers.image.description="SEC 13F, 13D/G and Form 4 tracker with AI-assisted stock analysis" \
