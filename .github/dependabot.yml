@@ -12,6 +12,11 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+    # Dependabot's relock replaces the Pipfile platform markers of these, and `pipenv sync`
+    # then builds them on Windows (tests/test_pipfile_lock.py): bump them with a local `pipenv lock`.
+    ignore:
+      - dependency-name: "uvloop"
+      - dependency-name: "httptools"
     commit-message:
       prefix: "chore(deps)"
       include: "scope"

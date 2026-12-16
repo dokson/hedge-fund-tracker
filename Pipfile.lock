@@ -2207,7 +2207,7 @@
                 "sha256:fb7915b4a8cc198c5b52c04e48be9d8a11c30721f0e3700f7dd07ed1e5b78f70"
             ],
             "index": "pypi",
-            "markers": "python_version >= '3.9'",
+            "markers": "sys_platform != 'win32'",
             "version": "==0.24.0"
         },
         "watchfiles": {
