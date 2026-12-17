@@ -19,7 +19,7 @@ google-genai = "~=3.9"
 httptools = { version = "==0.9.0", markers = "sys_platform != 'win32' or platform_machine == 'AMD64'" }
 limits = "~=5.8"
 lxml = "~=6.2"
-openai = "~=3.68"
+openai = "~=3.69"
 pandas = "~=3.1"
 prometheus-client = "==0.26.0"
 psutil = "~=7.2"
@@ -30,7 +30,7 @@ sqlalchemy = "~=2.0"
 tabulate = "~=0.10"
 toon-format = "==1.2.0"
 tradingview-datafeed = "~=2.1"
-uvicorn = "~=0.56"
+uvicorn = "~=0.57"
 uvloop = { version = "==0.24.0", markers = "sys_platform != 'win32'" }
 watchfiles = "~=1.2"
 websockets = "~=17.3"
@@ -44,7 +44,7 @@ pre-commit = "~=4.7"
 pyright = "~=1.1"
 ruff = "~=0.17"
 types-tabulate = "~=0.10"
-virtualenv = "~=21.17.5"
+virtualenv = "~=21.18.0"
 
 [pipenv]
 allow_prereleases = false
