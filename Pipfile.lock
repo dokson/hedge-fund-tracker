@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "c2956d05a088a77709a4bd372e1ab8543e705ec8fc56166e7025fb5b25191dd0"
+            "sha256": "1abba6cd7075f77fdf986efece618bb52441b7212b0d4bc6e59335cd8ca2acef"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -1957,15 +1957,6 @@
             "markers": "python_version >= '3.10'",
             "version": "==2.34.2"
         },
-        "setuptools": {
-            "hashes": [
-                "sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc",
-                "sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"
-            ],
-            "index": "pypi",
-            "markers": "python_version >= '3.10'",
-            "version": "==84.2.1"
-        },
         "six": {
             "hashes": [
                 "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
@@ -2090,14 +2081,6 @@
             "index": "pypi",
             "markers": "python_version >= '3.10'",
             "version": "==1.2.0"
-        },
-        "tradingview-datafeed": {
-            "hashes": [
-                "sha256:2d008dbccc2e98778c7f9825046243873e37e933be7c3f061db66efc0dba83d7",
-                "sha256:875b8e537d7846f910a57eda754fa1192b94b6e75d0f7676ff34f84cbe2bfc8b"
-            ],
-            "index": "pypi",
-            "version": "==2.1.1"
         },
         "truststore": {
             "hashes": [
@@ -2249,14 +2232,6 @@
             "index": "pypi",
             "markers": "python_version >= '3.10'",
             "version": "==1.3.0"
-        },
-        "websocket-client": {
-            "hashes": [
-                "sha256:0fcb57545848be86992e128218fd96dd87a6769ffdb1a968dff79632b85604d0",
-                "sha256:e1a673830a9c7bfa47b1cd3d5e4178f4c9651d80a4eab02c9c23a1c3ec6250ce"
-            ],
-            "markers": "python_version >= '3.10'",
-            "version": "==1.9.2"
         },
         "websockets": {
             "hashes": [

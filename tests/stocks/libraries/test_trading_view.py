@@ -2,96 +2,59 @@ import unittest
 from datetime import date
 from unittest.mock import MagicMock, patch
 
-import pandas as pd
-
 from app.stocks.libraries.trading_view import TradingView
+from app.stocks.utils.tradingview_ws import Bar
 
 
-def _make_hist_df(close=152.5, high=155.0, low=145.0, date_str="2023-12-25"):
+def _bar(day, open_=10.0, high=12.0, low=8.0, close=11.0):
     """
-    Creates a minimal DataFrame mimicking tvDatafeed output.
+    Builds a price bar for an ISO date.
     """
-    return pd.DataFrame(
-        {"close": [close], "high": [high], "low": [low]}, index=pd.to_datetime([date_str])
-    )
+    return Bar(date.fromisoformat(day), open_, high, low, close)
 
 
-class TestTradingViewGetCurrentPrice(unittest.TestCase):
-    @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_returns_price_from_first_successful_exchange(self, mock_tv_class):
+@patch("app.stocks.libraries.trading_view.fetch_bars")
+class TestTradingViewPrices(unittest.TestCase):
+    def test_current_price_is_the_last_close(self, mock_bars):
         """
-        Returns the last close price from the first exchange that returns data.
+        The newest of the two bars wins; an unlisted symbol has no price.
         """
-        mock_tv_class.return_value.get_hist.return_value = _make_hist_df(close=152.5)
-
-        price = TradingView.get_current_price("AAPL")
-
-        self.assertEqual(price, 152.5)
-        self.assertIsInstance(price, float)
-
-    @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_falls_back_when_first_exchange_has_no_price(self, mock_tv_class):
-        for failure in (None, Exception("Exchange unavailable")):
-            with self.subTest(failure=failure):
-
-                def get_hist(*, exchange, failure=failure, **kwargs):
-                    if exchange != TradingView.EXCHANGES[0]:
-                        return _make_hist_df(close=149.99)
-                    if failure is not None:
-                        raise failure
-                    return None
-
-                mock_tv_class.return_value.get_hist.side_effect = get_hist
-                self.assertEqual(TradingView.get_current_price("AAPL"), 149.99)
-
-    @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_returns_none_when_no_exchange_has_data(self, mock_tv_class):
-        """
-        Returns None (not an exception) when every exchange returns None, an
-        empty DataFrame, or raises.
-        """
-        get_hist = mock_tv_class.return_value.get_hist
-        for label, configure in (
-            ("none", lambda: setattr(get_hist, "return_value", None)),
-            ("empty", lambda: setattr(get_hist, "return_value", pd.DataFrame())),
-            ("raises", lambda: setattr(get_hist, "side_effect", Exception("Network error"))),
+        for bars, expected in (
+            ([_bar("2026-12-18", close=1.98), _bar("2026-12-21", close=2.0)], 2.0),
+            ([], None),
         ):
-            with self.subTest(case=label):
-                configure()
+            with self.subTest(expected=expected):
+                mock_bars.return_value = bars
+                self.assertEqual(TradingView.get_current_price("PYYX"), expected)
 
-                self.assertIsNone(TradingView.get_current_price("AAPL"))
-
-
-class TestTradingViewGetAvgPrice(unittest.TestCase):
-    @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_averages_the_latest_bar_at_or_before_the_requested_date(self, mock_tv_class):
-        exact = _make_hist_df(high=160.0, low=140.0, date_str="2023-12-25")
-        surrounding = pd.DataFrame(
-            {"close": [10.0, 20.0, 30.0], "high": [12.0, 22.0, 32.0], "low": [8.0, 18.0, 28.0]},
-            index=pd.to_datetime(["2023-12-20", "2023-12-22", "2023-12-27"]),
-        )
-        for name, first, fallback, expected in (
-            ("exact date", exact, exact, 150.0),
-            ("prior trading day", surrounding, surrounding, 20.0),
-            ("second exchange", None, exact, 150.0),
+    def test_averages_the_latest_bar_at_or_before_the_requested_date(self, mock_bars):
+        """
+        A holiday resolves to the trading day before it, never to a later one.
+        """
+        friday, wednesday = _bar("2023-12-22", high=22.0, low=18.0), _bar("2023-12-27")
+        for name, bars, expected in (
+            ("exact date", [friday, _bar("2023-12-25", high=160.0, low=140.0)], 150.0),
+            ("prior trading day", [friday, wednesday], 20.0),
+            ("future bars only", [wednesday], None),
+            ("no data", [], None),
         ):
             with self.subTest(name):
-
-                def get_hist(*, exchange, first=first, fallback=fallback, **kwargs):
-                    return first if exchange == TradingView.EXCHANGES[0] else fallback
-
-                mock_tv_class.return_value.get_hist.side_effect = get_hist
+                mock_bars.return_value = bars
                 self.assertEqual(TradingView.get_avg_price("AAPL", date(2023, 12, 25)), expected)
 
-    @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_no_average_without_an_eligible_bar(self, mock_tv_class):
-        for name, data in (
-            ("future bars only", _make_hist_df(date_str="2023-12-27")),
-            ("no data", None),
-        ):
-            with self.subTest(name):
-                mock_tv_class.return_value.get_hist.return_value = data
-                self.assertIsNone(TradingView.get_avg_price("AAPL", date(2023, 12, 25)))
+    def test_year_to_date_history_leaves_out_last_year(self, mock_bars):
+        """
+        The bars fetched for the year to date reach into the previous one.
+        """
+        year = date.today().year
+        mock_bars.return_value = [_bar(f"{year - 1}-12-31"), _bar(f"{year}-01-01", open_=1.23456)]
+
+        history = TradingView.get_history("AAPL", "ytd")
+
+        self.assertEqual(
+            history,
+            [{"date": f"{year}-01-01", "open": 1.2346, "high": 12.0, "low": 8.0, "close": 11.0}],
+        )
 
 
 def _symbol_search_response(symbols):

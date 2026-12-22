@@ -1,15 +1,13 @@
-import logging
 import re
 from datetime import date
+from typing import ClassVar
 
-import pandas as pd
 from curl_cffi.requests.exceptions import RequestException
-from tvDatafeed import Interval as TvInterval
-from tvDatafeed import TvDatafeed
 
 from app.stocks.libraries.base_library import FinanceLibrary
 from app.stocks.utils.browser_http import browser_get
 from app.stocks.utils.identifiers import cusip_to_isin, normalize_ticker
+from app.stocks.utils.tradingview_ws import fetch_bars
 from app.utils.logger import get_logger, log_safe
 from app.utils.strings import format_string
 
@@ -19,16 +17,14 @@ _EM_TAGS = re.compile(r"</?em>")
 
 logger = get_logger(__name__)
 
-# Silence tvDatafeed related loggers if any
-logging.getLogger("tvDatafeed").setLevel(logging.CRITICAL)
-
 
 class TradingView(FinanceLibrary):
     """
     Client for searching stock information using TradingView.
 
     For CUSIP→ticker/company lookups, calls the public symbol_search endpoint with the
-    derived US ISIN. For price/history data, uses the tvDatafeed library.
+    derived US ISIN. Prices come from the chart WebSocket; a failed connection raises,
+    so that PriceFetcher does not take it for a symbol without prices.
     """
 
     EXCHANGES = ["NASDAQ", "NYSE", "AMEX", "ARCA", "BATS", "OTC", "TSX", "TSXV"]
@@ -40,6 +36,17 @@ class TradingView(FinanceLibrary):
         "Accept": "application/json",
     }
     SYMBOL_SEARCH_TIMEOUT = 8
+
+    # Period -> (bar interval, number of bars).
+    PERIOD_TO_BARS: ClassVar[dict[str, tuple[str, int]]] = {
+        "ytd": ("1D", 260),
+        "1y": ("1D", 260),
+        "2y": ("1D", 520),
+        "3y": ("1W", 160),
+        "5y": ("1W", 260),
+        "10y": ("1M", 120),
+        "max": ("1M", 240),
+    }
 
     @staticmethod
     def _search_by_text(query: str) -> list[dict]:
@@ -155,144 +162,52 @@ class TradingView(FinanceLibrary):
     @staticmethod
     def get_current_price(ticker: str, **kwargs) -> float | None:
         """
-        Gets the current (or latest closing) market price for a ticker using tvDatafeed.
+        Gets the current (or latest closing) market price for a ticker.
         """
-        tv = TvDatafeed()
-
-        try:
-            for exchange in TradingView.EXCHANGES:
-                try:
-                    hist = tv.get_hist(
-                        symbol=ticker, exchange=exchange, interval=TvInterval.in_daily, n_bars=2
-                    )
-                    if hist is not None and not hist.empty:
-                        return float(hist["close"].iloc[-1])
-                except Exception:
-                    continue
-
-            return None
-
-        except Exception:
-            logger.error("TradingView fallback failed for %s", log_safe(ticker), exc_info=True)
-            return None
+        bars = fetch_bars(ticker, "1D", 2, TradingView.EXCHANGES)
+        return bars[-1].close if bars else None
 
     @staticmethod
     def get_history(ticker: str, period: str = "5y", **kwargs) -> list[dict] | None:
         """
-        Gets monthly close prices for a ticker over the requested period via tvDatafeed.
+        Gets OHLC price history for a ticker over the requested period, oldest first.
 
         Args:
             ticker (str): The stock ticker.
-            period (str): A period string ("1y", "3y", "5y", "10y", "max").
+            period (str): A period string ("ytd", "1y", "3y", "5y", "10y", "max").
 
         Returns:
-            list[dict] | None: List of {"date": "YYYY-MM-DD", "close": float}, or None on failure.
+            list[dict] | None: One dict per bar with its ISO date and prices, or None without data.
         """
-        period_to_cfg = {
-            "ytd": (TvInterval.in_daily, 260),
-            "1y": (TvInterval.in_daily, 260),
-            "2y": (TvInterval.in_daily, 520),
-            "3y": (TvInterval.in_weekly, 160),
-            "5y": (TvInterval.in_weekly, 260),
-            "10y": (TvInterval.in_monthly, 120),
-            "max": (TvInterval.in_monthly, 240),
-        }
-        tv_interval, n_bars = period_to_cfg.get(period, (TvInterval.in_monthly, 60))
-        tv = TvDatafeed()
-
-        try:
-            for exchange in TradingView.EXCHANGES:
-                try:
-                    hist = tv.get_hist(
-                        symbol=ticker, exchange=exchange, interval=tv_interval, n_bars=n_bars
-                    )
-                    if hist is not None and not hist.empty:
-                        hist.index = pd.to_datetime(hist.index)
-                        if period == "ytd":
-                            year_start = pd.Timestamp(date.today().year, 1, 1)
-                            hist = hist[hist.index >= year_start]
-                        points = []
-                        for idx, row in hist.iterrows():
-                            o, h, low, c = (
-                                row.get("open"),
-                                row.get("high"),
-                                row.get("low"),
-                                row.get("close"),
-                            )
-                            if any(v is None or v != v for v in (o, h, low, c)):
-                                continue
-                            assert (
-                                o is not None
-                                and h is not None
-                                and low is not None
-                                and c is not None
-                            )
-                            if not isinstance(idx, pd.Timestamp):
-                                continue
-                            date_str = idx.strftime("%Y-%m-%d")
-                            points.append(
-                                {
-                                    "date": date_str,
-                                    "open": round(float(o), 4),
-                                    "high": round(float(h), 4),
-                                    "low": round(float(low), 4),
-                                    "close": round(float(c), 4),
-                                }
-                            )
-                        if points:
-                            return points
-                except Exception:
-                    continue
-            return None
-        except Exception:
-            logger.error("TradingView get_history failed for %s", log_safe(ticker), exc_info=True)
-            return None
+        interval, count = TradingView.PERIOD_TO_BARS.get(period, ("1M", 60))
+        bars = fetch_bars(ticker, interval, count, TradingView.EXCHANGES)
+        if period == "ytd":
+            year_start = date.today().replace(month=1, day=1)
+            bars = [bar for bar in bars if bar.day >= year_start]
+        return [
+            {
+                "date": bar.day.isoformat(),
+                "open": round(bar.open, 4),
+                "high": round(bar.high, 4),
+                "low": round(bar.low, 4),
+                "close": round(bar.close, 4),
+            }
+            for bar in bars
+        ] or None
 
     @staticmethod
     def get_avg_price(ticker: str, date_obj: date, **kwargs) -> float | None:
         """
-        Gets the average daily price for a ticker on a specific date using tvdatafeed.
-        The average price is calculated as (High + Low) / 2.
+        Gets the average daily price, (High + Low) / 2, for a ticker on a specific date.
+        A non-trading day resolves to the last trading day before it. The 120 bars
+        fetched cover the last quarter.
         """
-        tv = TvDatafeed()
-
-        try:
-            df = None
-            for exchange in TradingView.EXCHANGES:
-                try:
-                    # Fetching 120 daily bars to cover the last quarter data
-                    hist = tv.get_hist(
-                        symbol=ticker,
-                        exchange=exchange,
-                        interval=TvInterval.in_daily,
-                        n_bars=120,
-                    )
-                    if hist is not None and not hist.empty:
-                        df = hist
-                        break
-                except Exception:
-                    continue
-
-            if df is None:
-                return None
-
-            # Filter by date
-            bar_dates = pd.DatetimeIndex(pd.to_datetime(df.index))
-            target_date = pd.Timestamp(date_obj)
-
-            # Pick the most recent bar at or before the requested date, so non-trading
-            # dates (weekends/holidays) resolve to the last trading day.
-            on_or_before = df[bar_dates.normalize() <= target_date]
-
-            if not on_or_before.empty:
-                last_bar = on_or_before.iloc[-1]
-                return round((last_bar["high"] + last_bar["low"]) / 2, 2)
-
+        bars = fetch_bars(ticker, "1D", 120, TradingView.EXCHANGES)
+        for bar in reversed(bars):
+            if bar.day <= date_obj:
+                return round((bar.high + bar.low) / 2, 2)
+        if bars:
             logger.warning(
                 "TradingView: No data for %s at or before %s.", log_safe(ticker), date_obj
             )
-            return None
-
-        except Exception:
-            logger.error("TradingView get_avg_price failed for %s", log_safe(ticker), exc_info=True)
-            return None
+        return None
