@@ -15,9 +15,9 @@ from curl_cffi.requests import exceptions as curl_exc
 from tenacity import retry, retry_if_result, stop_after_attempt, wait_exponential, wait_random
 
 from app.scraper.amendments import NEW_HOLDINGS, amendment_type, consolidate_period
-from app.scraper.rate_limiter import RateLimiter
 from app.utils.logger import get_logger, log_safe
 from app.utils.metrics import SEC_REQUESTS
+from app.utils.rate_limiter import RateLimiter
 
 logger = get_logger(__name__)
 

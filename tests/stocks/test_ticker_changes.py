@@ -72,23 +72,23 @@ class TestDetectStaleTickers(unittest.TestCase):
 
     def test_ignores_cosmetic_symbol_differences(self, mock_load, mock_figi):
         """
-        Bond descriptors and share-class separators normalize to the tracked
-        symbol and are not candidates.
+        Bond descriptors, share-class separators, X-wrapped fund aliases
+        and W/WS warrant suffixes do not identify a different security.
         """
-        mock_load.return_value = _stocks_df(
-            [
-                ("C1", "TKR", "Northwind Maritime Group Ltd"),
-                ("C2", "STEM.A", "Acme Logistics Inc"),
-            ]
+        cases = (
+            (("TKR", "TKR 2.5 03/01/27", "Northwind Maritime Group Ltd"), ("STEM.A", "STEM/A")),
+            (("ABC", "XABCX", "Nuveen Example Municipal Fund"), ("DEFWS", "DEFW")),
         )
-        mock_figi.map_cusips.return_value = {
-            "C1": {"ticker": "TKR 2.5 03/01/27", "name": "NORTHWIND MARITIME GROUP LTD"},
-            "C2": {"ticker": "STEM/A", "name": "ACME LOGISTICS INC"},
-        }
-
-        result = detect_stale_tickers()
-
-        self.assertEqual(result["candidates"], [])
+        for (tracked, listed, company), (acme, acme_listing) in cases:
+            with self.subTest(tracked=tracked, acme=acme):
+                mock_load.return_value = _stocks_df(
+                    [("C1", tracked, company), ("C2", acme, "Acme Logistics Inc")]
+                )
+                mock_figi.map_cusips.return_value = {
+                    "C1": {"ticker": listed, "name": company.upper()},
+                    "C2": {"ticker": acme_listing, "name": "ACME LOGISTICS INC"},
+                }
+                self.assertEqual(detect_stale_tickers()["candidates"], [])
 
     def test_ignores_unresolved_cusips(self, mock_load, mock_figi):
         """
@@ -101,26 +101,6 @@ class TestDetectStaleTickers(unittest.TestCase):
 
         self.assertEqual(result["checked"], 1)
         self.assertEqual(result["resolved"], 0)
-        self.assertEqual(result["candidates"], [])
-
-    def test_ignores_fund_alias_and_warrant_suffix_variants(self, mock_load, mock_figi):
-        """
-        FIGI's X-wrapped aliases for listed funds and W/WS warrant-suffix
-        conventions are the same security, not ticker changes.
-        """
-        mock_load.return_value = _stocks_df(
-            [
-                ("C1", "ABC", "Nuveen Example Municipal Fund"),
-                ("C2", "DEFWS", "Acme Logistics Inc"),
-            ]
-        )
-        mock_figi.map_cusips.return_value = {
-            "C1": {"ticker": "XABCX", "name": "NUVEEN EXAMPLE MUNICIPAL FUND"},
-            "C2": {"ticker": "DEFW", "name": "ACME LOGISTICS INC"},
-        }
-
-        result = detect_stale_tickers()
-
         self.assertEqual(result["candidates"], [])
 
 
@@ -224,13 +204,12 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
 
     @patch(f"{_MODULE}.find_cusips_for_ticker")
     @patch(f"{_MODULE}.Nasdaq")
-    def test_accepts_renamed_company_when_new_symbol_is_untracked(
+    def test_accepts_rename_without_a_different_destination_cusip(
         self, mock_nasdaq, mock_find, mock_figi
     ):
         """
-        A genuine rebrand looks exactly like a collision by name alone, so a
-        name mismatch is not enough to skip: when the destination symbol is not
-        tracked under any other CUSIP, the change is applicable.
+        A rebrand looks like a collision by name alone. An untracked destination
+        or one already assigned to the same CUSIP is safe.
         """
         mock_figi.get_ticker.return_value = "OLD1"
         mock_nasdaq.get_symbol_changes.return_value = [
@@ -240,15 +219,14 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
                 "companyName": "Ridgeline Compute Holdings Inc",
             },
         ]
-        mock_find.side_effect = lambda symbol: {
-            "OLD1": [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Cutter Lane Capital Inc"}],
-        }.get(symbol, [])
-
-        result = detect_applicable_ticker_changes()
-
-        self.assertEqual(result["skipped"], [])
-        self.assertEqual(len(result["applicable"]), 1)
-        self.assertEqual(result["applicable"][0]["newSymbol"], "NEW1")
+        original = {"CUSIP": "C1", "Ticker": "OLD1", "Company": "Cutter Lane Capital Inc"}
+        for destination in ([], [{**original, "Ticker": "NEW1"}]):
+            with self.subTest(destination=destination):
+                mock_find.side_effect = {"OLD1": [original], "NEW1": destination}.get
+                result = detect_applicable_ticker_changes()
+                self.assertEqual(result["skipped"], [])
+                self.assertEqual(len(result["applicable"]), 1)
+                self.assertEqual(result["applicable"][0]["newSymbol"], "NEW1")
 
     @patch(f"{_MODULE}.find_cusips_for_ticker")
     @patch(f"{_MODULE}.Nasdaq")
@@ -305,57 +283,6 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
 
         self.assertEqual(result["skipped"], [])
         self.assertEqual(len(result["applicable"]), 2)
-
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
-    @patch(f"{_MODULE}.Nasdaq")
-    def test_accepts_rename_when_new_symbol_resolves_to_the_tracked_cusip(
-        self, mock_nasdaq, mock_find, mock_figi
-    ):
-        """
-        The destination symbol already resolving to the SAME CUSIP is the
-        change having landed in stocks.csv already, not a collision.
-        """
-        mock_figi.get_ticker.return_value = "OLD1"
-        mock_nasdaq.get_symbol_changes.return_value = [
-            {
-                "oldSymbol": "OLD1",
-                "newSymbol": "NEW1",
-                "companyName": "Ridgeline Compute Holdings Inc",
-            },
-        ]
-        mock_find.side_effect = lambda symbol: {
-            "OLD1": [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Cutter Lane Capital Inc"}],
-            "NEW1": [{"CUSIP": "C1", "Ticker": "NEW1", "Company": "Cutter Lane Capital Inc"}],
-        }.get(symbol, [])
-
-        result = detect_applicable_ticker_changes()
-
-        self.assertEqual(result["skipped"], [])
-        self.assertEqual(len(result["applicable"]), 1)
-
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
-    @patch(f"{_MODULE}.Nasdaq")
-    def test_accepts_share_class_suffix_variant(self, mock_nasdaq, mock_find, mock_figi):
-        """
-        A NASDAQ name that is the tracked company plus share-class boilerplate
-        is still applicable when OpenFIGI is unavailable.
-        """
-        mock_figi.get_ticker.return_value = None
-        mock_nasdaq.get_symbol_changes.return_value = [
-            {
-                "oldSymbol": "OLD1",
-                "newSymbol": "NEW1",
-                "companyName": "Northwind Maritime Group Ltd Class A Ordinary Shares",
-            },
-        ]
-        mock_find.return_value = [
-            {"CUSIP": "C1", "Ticker": "OLD1", "Company": "Northwind Maritime Group Ltd"}
-        ]
-
-        result = detect_applicable_ticker_changes()
-
-        self.assertEqual(len(result["applicable"]), 1)
-        self.assertEqual(result["skipped"], [])
 
     @patch(f"{_MODULE}.find_cusips_for_ticker")
     @patch(f"{_MODULE}.Nasdaq")
@@ -448,7 +375,7 @@ class TestApplyTickerChanges(unittest.TestCase):
         """
         mock_figi.get_ticker.return_value = None
         mock_nasdaq.get_symbol_changes.return_value = [
-            {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "Stale Co"},
+            {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "FRESH CO. Common Stock"},
         ]
         mock_find.return_value = [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Stale Co"}]
         mock_yf.get_company.return_value = "Fresh Co"
@@ -477,7 +404,7 @@ class TestApplyTickerChanges(unittest.TestCase):
         """
         mock_figi.get_ticker.return_value = None
         mock_nasdaq.get_symbol_changes.return_value = [
-            {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "Stale Co"},
+            {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "FRESH CO. Common Stock"},
         ]
         mock_find.return_value = [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Stale Co"}]
         mock_yf.get_company.return_value = "Fresh Co"
@@ -490,30 +417,42 @@ class TestApplyTickerChanges(unittest.TestCase):
             "OLD1", "NEW1", new_company="Fresh Co", new_industry="Aerospace & Defense"
         )
 
-    @patch(f"{_MODULE}.resolve_industry")
+    @patch(f"{_MODULE}.resolve_industry", return_value="ETF")
     @patch(f"{_MODULE}.update_ticker")
     @patch(f"{_MODULE}.YFinance")
     @patch(f"{_MODULE}.find_cusips_for_ticker")
     @patch(f"{_MODULE}.Nasdaq")
-    def test_keeps_the_stored_industry_when_it_cannot_be_resolved(
-        self, mock_nasdaq, mock_find, mock_yf, mock_update, mock_industry, mock_figi
+    def test_yahoo_naming_the_symbols_previous_occupant_is_ignored(
+        self, mock_nasdaq, mock_find, mock_yf, mock_update, _mock_industry, mock_figi
     ):
         """
-        An unresolvable industry must not blank the existing one.
+        Yahoo kept serving a delisted ETN under a reassigned symbol, which stored
+        both its name and the ETF industry on an operating company.
         """
         mock_figi.get_ticker.return_value = None
-        mock_nasdaq.get_symbol_changes.return_value = [
-            {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "Stale Co"},
-        ]
-        mock_find.return_value = [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Stale Co"}]
-        mock_yf.get_company.return_value = "Fresh Co"
-        mock_industry.return_value = ""
-
-        apply_ticker_changes()
-
-        mock_update.assert_called_once_with(
-            "OLD1", "NEW1", new_company="Fresh Co", new_industry=None
+        mock_find.side_effect = lambda symbol: (
+            [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Before Ltd"}] if symbol == "OLD1" else []
         )
+        cases = (
+            ("Nexpu Ltd. Class A Ordinary Shares", "DB Commodity Long ETN", "Nexpu Ltd"),
+            (
+                "Vivmark Residential Common Shares of Beneficial Interest",
+                "AvalonBay Communities Inc",
+                "Vivmark Residential",
+            ),
+        )
+        for nasdaq_name, yahoo_name, expected in cases:
+            with self.subTest(expected):
+                mock_nasdaq.get_symbol_changes.return_value = [
+                    {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": nasdaq_name}
+                ]
+                mock_yf.get_company.return_value = yahoo_name
+
+                apply_ticker_changes()
+
+                mock_update.assert_called_with(
+                    "OLD1", "NEW1", new_company=expected, new_industry=None
+                )
 
     @patch(f"{_MODULE}.resolve_industry", return_value="")
     @patch(f"{_MODULE}.update_ticker")

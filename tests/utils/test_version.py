@@ -31,56 +31,24 @@ class TestVersion(unittest.TestCase):
             expected = json.load(f)["version"]
         self.assertEqual(get_version(), expected)
 
-    def test_returns_fallback_when_package_json_missing(self):
+    def test_falls_back_when_package_version_is_unavailable(self):
         """
-        Degrades to "0.0.0" when the package.json cannot be located (e.g. a
-        stripped-down deployment without frontend artefacts).
+        A missing file, malformed JSON, absent version or blank version uses the fallback.
         """
-        with patch("app.utils.version._PACKAGE_JSON", Path("/nonexistent/package.json")):
-            self.assertEqual(get_version(), "0.0.0")
-
-    def _write_tmp_json(self, content: str) -> Path:
-        """
-        Writes the given raw string to a temp file and returns its Path.
-        """
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".json", delete=False, encoding="utf-8"
-        ) as tmp:
-            tmp.write(content)
-            return Path(tmp.name)
-
-    def test_returns_fallback_when_package_json_is_malformed(self):
-        """
-        Degrades to "0.0.0" when the package.json is not valid JSON.
-        """
-        tmp_path = self._write_tmp_json("{ not json")
-        try:
-            with patch("app.utils.version._PACKAGE_JSON", tmp_path):
-                self.assertEqual(get_version(), "0.0.0")
-        finally:
-            tmp_path.unlink(missing_ok=True)
-
-    def test_returns_fallback_when_version_field_missing(self):
-        """
-        Degrades to "0.0.0" when the JSON is valid but lacks a `version` key.
-        """
-        tmp_path = self._write_tmp_json(json.dumps({"name": "hedge-fund-tracker"}))
-        try:
-            with patch("app.utils.version._PACKAGE_JSON", tmp_path):
-                self.assertEqual(get_version(), "0.0.0")
-        finally:
-            tmp_path.unlink(missing_ok=True)
-
-    def test_returns_fallback_when_version_is_empty_string(self):
-        """
-        Degrades to "0.0.0" when the version field is present but empty.
-        """
-        tmp_path = self._write_tmp_json(json.dumps({"version": "   "}))
-        try:
-            with patch("app.utils.version._PACKAGE_JSON", tmp_path):
-                self.assertEqual(get_version(), "0.0.0")
-        finally:
-            tmp_path.unlink(missing_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "package.json"
+            with patch("app.utils.version._PACKAGE_JSON", package):
+                for content in (
+                    None,
+                    "{ not json",
+                    '{"name":"hedge-fund-tracker"}',
+                    '{"version":"   "}',
+                ):
+                    with self.subTest(content=content):
+                        get_version.cache_clear()
+                        if content is not None:
+                            package.write_text(content, encoding="utf-8")
+                        self.assertEqual(get_version(), "0.0.0")
 
 
 if __name__ == "__main__":

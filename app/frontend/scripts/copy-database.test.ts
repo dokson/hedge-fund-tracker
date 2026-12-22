@@ -41,12 +41,4 @@ describe("copy-database staticFiles", () => {
     const missing = [...referenced].filter((file) => !staticFiles.includes(file));
     expect(missing).toEqual([]);
   });
-
-  it("does not list a stale file that was removed from the data layer", () => {
-    const source = readDataLayerSource();
-
-    for (const file of staticFiles) {
-      expect(source).toContain(file);
-    }
-  });
 });

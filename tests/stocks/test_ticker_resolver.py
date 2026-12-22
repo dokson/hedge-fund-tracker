@@ -37,44 +37,22 @@ class TestTickerResolverResolveTicker(unittest.TestCase):
 
         self.assertEqual(result.loc[0, "Ticker"], "AAPL")
 
-    @patch("app.stocks.ticker_resolver.resolve_industry")
-    @patch("app.stocks.ticker_resolver.save_stock")
-    @patch("app.stocks.ticker_resolver.YFinance.get_company")
-    @patch("app.stocks.ticker_resolver.YFinance.get_ticker")
-    @patch("app.stocks.ticker_resolver.load_stocks")
-    def test_resolve_ticker_passes_industry_to_save_stock(
-        self,
-        mock_load,
-        mock_get_ticker,
-        mock_get_company,
-        mock_save,
-        mock_resolve_industry,
-    ):
-        """
-        After CUSIP→ticker resolution, the chain must classify the resulting
-        ticker via resolve_industry and forward the result as the `industry`
-        kwarg to save_stock — otherwise stocks.csv ends up with empty Industry
-        for every newly added row.
-        """
-        mock_load.return_value = _empty_stocks()
-        mock_get_ticker.return_value = "AAPL"
-        mock_get_company.return_value = "Apple Inc"
-        mock_resolve_industry.return_value = "Consumer Electronics"
-        df = pd.DataFrame({"CUSIP": ["037833100"], "Company": ["Apple Inc"]})
-
-        TickerResolver.resolve_ticker(df)
-
-        mock_resolve_industry.assert_called_once_with("AAPL", "Apple Inc", "037833100")
-        call_kwargs = mock_save.call_args.kwargs
-        self.assertEqual(call_kwargs["industry"], "Consumer Electronics")
-
+    @patch("app.stocks.ticker_resolver.resolve_industry", return_value="")
+    @patch("app.stocks.ticker_resolver.YFinance.get_company", return_value=None)
     @patch("app.stocks.ticker_resolver.save_stock")
     @patch("app.stocks.ticker_resolver.OpenFIGI.get_company")
     @patch("app.stocks.ticker_resolver.OpenFIGI.get_ticker")
     @patch("app.stocks.ticker_resolver.YFinance.get_ticker")
     @patch("app.stocks.ticker_resolver.load_stocks")
     def test_falls_back_to_second_library_when_first_returns_none(
-        self, mock_load, mock_yf_ticker, mock_of_ticker, mock_of_company, mock_save
+        self,
+        mock_load,
+        mock_yf_ticker,
+        mock_of_ticker,
+        mock_of_company,
+        mock_save,
+        _yf_company,
+        _industry,
     ):
         """
         Falls back to OpenFIGI when YFinance cannot resolve the CUSIP.
@@ -196,33 +174,17 @@ class TestTickerResolverResolveTicker(unittest.TestCase):
         self.assertIn("Company not found", subject)
 
     @patch("app.stocks.ticker_resolver.load_stocks")
-    def test_fills_empty_company_from_database(self, mock_load):
+    def test_fills_empty_company_from_single_or_duplicate_cached_rows(self, mock_load):
         """
-        Fills an empty company field in the input DataFrame from the cached database value.
+        Even a duplicated CUSIP must supply a scalar company name.
         """
-        mock_load.return_value = _cached_stocks("037833100", "AAPL", "Apple Inc")
-        df = pd.DataFrame({"CUSIP": ["037833100"], "Company": [""], "Ticker": ["AAPL"]})
-
-        result = TickerResolver.resolve_ticker(df)
-
-        self.assertEqual(result.loc[0, "Company"], "Apple Inc")
-
-    @patch("app.stocks.ticker_resolver.load_stocks")
-    def test_fills_empty_company_when_cusip_is_duplicated_in_database(self, mock_load):
-        """
-        Fills an empty company field with a scalar when the cached CUSIP appears on several rows.
-        """
-        stocks = pd.DataFrame(
-            {"Ticker": ["AAPL", "AAPL"], "Company": ["Apple Inc", "Apple Inc"]},
-            index=["037833100", "037833100"],
-        )
-        stocks.index.name = "CUSIP"
-        mock_load.return_value = stocks
-        df = pd.DataFrame({"CUSIP": ["037833100"], "Company": [""], "Ticker": ["AAPL"]})
-
-        result = TickerResolver.resolve_ticker(df)
-
-        self.assertEqual(result.loc[0, "Company"], "Apple Inc")
+        stocks = _cached_stocks("037833100", "AAPL", "Apple Inc")
+        for count in (1, 2):
+            with self.subTest(count=count):
+                mock_load.return_value = stocks if count == 1 else pd.concat([stocks, stocks])
+                df = pd.DataFrame({"CUSIP": ["037833100"], "Company": [""], "Ticker": ["AAPL"]})
+                result = TickerResolver.resolve_ticker(df)
+                self.assertEqual(result.loc[0, "Company"], "Apple Inc")
 
     @patch("app.stocks.ticker_resolver.save_stock")
     @patch("app.stocks.ticker_resolver.YFinance.get_company")
@@ -264,49 +226,27 @@ class TestTickerResolverResolveTicker(unittest.TestCase):
         """
         A new CUSIP resolving to a known ticker inherits the existing Company
         and Industry instead of re-resolving them (ticker→company uniqueness).
+        Missing industry is saved as an empty string, not NaN.
         """
-        stocks = pd.DataFrame(
-            {"Ticker": ["ACME"], "Company": ["Acme Corp"], "Industry": ["Widgets"]},
-            index=["111111111"],
-        )
-        stocks.index.name = "CUSIP"
-        mock_load.return_value = stocks
         mock_get_ticker.return_value = "ACME"
         mock_get_company.return_value = "ACME CORPORATION"
-        df = pd.DataFrame({"CUSIP": ["222222222"], "Company": ["Acme Corporation"]})
+        for industry in ("Widgets", ""):
+            with self.subTest(industry=industry):
+                mock_save.reset_mock()
+                stocks = _cached_stocks("111111111", "ACME", "Acme Corp")
+                if industry:
+                    stocks["Industry"] = industry
+                mock_load.return_value = stocks
+                df = pd.DataFrame({"CUSIP": ["222222222"], "Company": ["Acme Corporation"]})
 
-        result = TickerResolver.resolve_ticker(df)
+                result = TickerResolver.resolve_ticker(df)
 
-        self.assertEqual(result.loc[0, "Ticker"], "ACME")
-        mock_save.assert_called_once_with("222222222", "ACME", "Acme Corp", industry="Widgets")
-        mock_get_company.assert_not_called()
-        mock_resolve_industry.assert_not_called()
-
-    @patch("app.stocks.ticker_resolver.resolve_industry")
-    @patch("app.stocks.ticker_resolver.save_stock")
-    @patch("app.stocks.ticker_resolver.YFinance.get_company")
-    @patch("app.stocks.ticker_resolver.YFinance.get_ticker")
-    @patch("app.stocks.ticker_resolver.load_stocks")
-    def test_new_cusip_for_known_ticker_defaults_missing_industry_to_empty(
-        self,
-        mock_load,
-        mock_get_ticker,
-        mock_get_company,
-        mock_save,
-        mock_resolve_industry,
-    ):
-        """
-        Inheriting from a row without an Industry saves an empty string, not NaN.
-        """
-        mock_load.return_value = _cached_stocks("111111111", "ACME", "Acme Corp")
-        mock_get_ticker.return_value = "ACME"
-        mock_get_company.return_value = "ACME CORPORATION"
-        df = pd.DataFrame({"CUSIP": ["222222222"], "Company": ["Acme Corporation"]})
-
-        TickerResolver.resolve_ticker(df)
-
-        mock_save.assert_called_once_with("222222222", "ACME", "Acme Corp", industry="")
-        mock_resolve_industry.assert_not_called()
+                self.assertEqual(result.loc[0, "Ticker"], "ACME")
+                mock_save.assert_called_once_with(
+                    "222222222", "ACME", "Acme Corp", industry=industry
+                )
+                mock_get_company.assert_not_called()
+                mock_resolve_industry.assert_not_called()
 
     @patch("app.stocks.ticker_resolver.open_issue")
     @patch("app.stocks.ticker_resolver.save_stock")

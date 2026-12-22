@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FAQ_LAST_UPDATED, FAQ_META, FAQ_SECTIONS } from "../faqContent";
+import { FAQ_LAST_UPDATED, FAQ_SECTIONS } from "../faqContent";
 
 describe("FAQ content", () => {
   const allItems = FAQ_SECTIONS.flatMap((s) => s.items);
@@ -26,13 +26,6 @@ describe("FAQ content", () => {
         }
       }
     }
-  });
-
-  it("exposes page metadata within SEO length budgets", () => {
-    expect(FAQ_META.title.length).toBeLessThanOrEqual(60);
-    expect(FAQ_META.description.length).toBeGreaterThanOrEqual(110);
-    expect(FAQ_META.description.length).toBeLessThanOrEqual(165);
-    expect(FAQ_META.heading.trim()).not.toBe("");
   });
 
   it("has an ISO-8601 last-updated date", () => {

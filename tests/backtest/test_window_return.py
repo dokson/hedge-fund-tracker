@@ -82,24 +82,16 @@ class WindowReturnTest(unittest.TestCase):
         self.assertAlmostEqual(conviction, 0.5 * 0.10 + 0.5 * -0.60)
         self.assertEqual(priced, {"UP", "GONE"})
 
-    def test_delisted_name_costs_a_single_range_lookup(self):
-        """
-        A name without an exit price is resolved by one range lookup, never by probing.
-        """
-        prices = _Prices({"GONE": {ENTRY: 100.0, date(2025, 6, 20): 40.0}})
-        self._run(prices, {"GONE": 1.0})
-
-        self.assertEqual(prices.range_calls, [("GONE", ENTRY, EXIT)])
-        self.assertEqual(prices.day_calls, [("GONE", ENTRY), ("GONE", EXIT)])
-
-    def test_exit_price_skips_the_range_lookup(self):
-        """
-        A name priced on the exit date never triggers a range lookup.
-        """
-        prices = _Prices({"UP": {ENTRY: 100.0, EXIT: 110.0}})
-        self._run(prices, {"UP": 1.0})
-
-        self.assertEqual(prices.range_calls, [])
+    def test_range_lookup_only_for_a_missing_exit_price(self):
+        for ticker, last_day, last_price, ranges in (
+            ("GONE", date(2025, 6, 20), 40.0, [("GONE", ENTRY, EXIT)]),
+            ("UP", EXIT, 110.0, []),
+        ):
+            with self.subTest(ticker=ticker):
+                prices = _Prices({ticker: {ENTRY: 100.0, last_day: last_price}})
+                self._run(prices, {ticker: 1.0})
+                self.assertEqual(prices.range_calls, ranges)
+                self.assertEqual(prices.day_calls, [(ticker, ENTRY), (ticker, EXIT)])
 
     def test_name_without_any_later_bar_is_flat(self):
         """

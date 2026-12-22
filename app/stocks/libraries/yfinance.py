@@ -4,12 +4,12 @@ from datetime import date, timedelta
 
 import pandas as pd
 import yfinance as yf
-from curl_cffi import requests
 from curl_cffi.requests.exceptions import RequestException
 from tenacity import retry, stop_after_attempt, wait_exponential
 from yfinance.exceptions import YFRateLimitError
 
 from app.stocks.libraries.base_library import FinanceLibrary
+from app.stocks.utils.browser_http import browser_get
 from app.utils.logger import get_logger, log_safe
 from app.utils.metrics import PRICE_RATE_LIMITED
 
@@ -134,9 +134,8 @@ class YFinance(FinanceLibrary):
             str | None: The ticker symbol if found, otherwise None.
         """
         url = f"https://query1.finance.yahoo.com/v1/finance/search?q={cusip}"
-        headers = {"User-Agent": "Mozilla/5.0"}
         try:
-            response = requests.get(url, headers=headers, timeout=10)
+            response = browser_get(url)
             response.raise_for_status()
             data = response.json()
 

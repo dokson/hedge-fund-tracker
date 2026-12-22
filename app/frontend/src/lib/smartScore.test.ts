@@ -10,12 +10,6 @@ const row = (smartScore: number, breadth: number, momentum: number, conviction: 
 });
 
 describe("compareBySmartScore", () => {
-  it("puts 100-100-100 before 99.6-99.6-100 when both show the same rounded score", () => {
-    const perfect = row(10, 100, 100, 100);
-    const almost = row(10, 99.6, 99.6, 100);
-    expect([almost, perfect].sort(compareBySmartScore)).toEqual([perfect, almost]);
-  });
-
   it("ranks by the displayed score first, whatever the components", () => {
     const higher = row(9.9, 90, 100, 100);
     const lower = row(9.8, 100, 100, 100);

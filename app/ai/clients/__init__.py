@@ -9,7 +9,7 @@ from app.ai.clients.base_client import AIClient
 from app.ai.clients.base_openai_client import OpenAIClient
 from app.ai.clients.google_client import GoogleAIClient
 from app.ai.clients.groq_client import GroqClient
-from app.ai.clients.ollama_client import OllamaClient
+from app.ai.clients.nvidia_client import NvidiaClient
 from app.ai.clients.openrouter_client import OpenRouterClient
 from app.ai.clients.zai_client import ZaiClient
 
@@ -19,7 +19,7 @@ __all__ = [
     "OpenAIClient",
     "GoogleAIClient",
     "GroqClient",
-    "OllamaClient",
+    "NvidiaClient",
     "OpenRouterClient",
     "ZaiClient",
 ]

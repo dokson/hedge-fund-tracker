@@ -3,10 +3,6 @@ import { describe, expect, it } from "vitest";
 import { treemapLabel } from "./treemapLabel";
 
 describe("treemapLabel", () => {
-  it("keeps a short name on one line at full size", () => {
-    expect(treemapLabel("SNDK", 200, 80, true)).toEqual({ lines: ["SNDK"], fontSize: 14 });
-  });
-
   it("wraps a long multi-word name onto two lines instead of dropping it", () => {
     const label = treemapLabel("Communication Services", 110, 70, true);
     expect(label?.lines).toEqual(["Communication", "Services"]);

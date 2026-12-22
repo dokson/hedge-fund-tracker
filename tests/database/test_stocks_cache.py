@@ -45,39 +45,25 @@ class TestLoadStocksCache(unittest.TestCase):
 
         self.assertEqual(second.loc["000000001", "Ticker"], "AAA")
 
-    def test_file_change_invalidates_cache(self):
+    def test_append_invalidates_cache_even_with_same_mtime(self):
         """
-        A newer modification time forces a re-read.
-        """
-        import os
-
-        load_stocks(str(self.path))
-        self.path.write_text(_CSV + '"000000002","BBB","Beta Co","Health"\n', encoding="utf-8")
-        # Force a strictly newer mtime regardless of filesystem resolution.
-        stat = self.path.stat()
-        os.utime(self.path, (stat.st_atime, stat.st_mtime + 10))
-
-        result = load_stocks(str(self.path))
-
-        self.assertIn("000000002", result.index)
-
-    def test_size_change_invalidates_even_with_same_mtime(self):
-        """
-        Rapid successive writes can share an mtime tick (coarse filesystem
-        resolution). A changed byte count must still force a re-read, or a
-        concurrent append would be served stale.
+        An append is visible with a newer mtime or within the same filesystem tick.
         """
         import os
 
-        load_stocks(str(self.path))
-        original_mtime = self.path.stat().st_mtime_ns
-        self.path.write_text(_CSV + '"000000002","BBB","Beta Co","Health"\n', encoding="utf-8")
-        # Pin the mtime back to the pre-write value to isolate size-based invalidation.
-        os.utime(self.path, ns=(original_mtime, original_mtime))
+        for advance_ns in (10_000_000_000, 0):
+            with self.subTest(advance_ns=advance_ns):
+                self.path.write_text(_CSV, encoding="utf-8")
+                load_stocks(str(self.path))
+                before = self.path.stat()
+                self.path.write_text(
+                    _CSV + '"000000002","BBB","Beta Co","Health"\n', encoding="utf-8"
+                )
+                os.utime(self.path, ns=(before.st_atime_ns, before.st_mtime_ns + advance_ns))
 
-        result = load_stocks(str(self.path))
+                result = load_stocks(str(self.path))
 
-        self.assertIn("000000002", result.index)
+                self.assertIn("000000002", result.index)
 
 
 if __name__ == "__main__":

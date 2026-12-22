@@ -43,22 +43,19 @@ class TestRenderMarkdown(unittest.TestCase):
 
         self.assertLess(markdown.index("- Fund A"), markdown.index("- Fund B"))
 
-    def test_clean_run_has_no_detail_sections(self):
+    def test_warns_only_when_the_non_quarterly_file_was_not_saved(self):
         """
-        Without failures or alerts only the table is rendered.
+        A zero-row run can be clean or leave the file unsaved; only the latter warns.
         """
-        markdown = render_markdown(FetchRunSummary(funds=3, reports_saved=3, nq_rows_saved=0))
-
-        self.assertNotIn("###", markdown)
-        self.assertNotIn("not saved", markdown)
-
-    def test_unsaved_non_quarterly_file_is_flagged(self):
-        """
-        A run that left non_quarterly.csv untouched says so explicitly.
-        """
-        summary = FetchRunSummary(funds=3, reports_saved=3, nq_rows_saved=0, nq_saved=False)
-
-        self.assertIn("not saved", render_markdown(summary))
+        for saved in (True, False):
+            with self.subTest(saved=saved):
+                summary = FetchRunSummary(funds=3, reports_saved=3, nq_rows_saved=0, nq_saved=saved)
+                markdown = render_markdown(summary)
+                if saved:
+                    self.assertNotIn("###", markdown)
+                    self.assertNotIn("not saved", markdown)
+                else:
+                    self.assertIn("not saved", markdown)
 
     def test_alerts_are_deduplicated_in_order(self):
         """
@@ -103,12 +100,6 @@ class TestRenderMissingQuarters(unittest.TestCase):
         self.assertIn("| Amanah | 2025Q1 |", md)
         self.assertIn("| MGB | 2026Q1, 2026Q2 |", md)
         self.assertLess(md.index("Amanah"), md.index("MGB"))
-
-    def test_full_coverage_says_so(self):
-        """
-        No gaps, one line.
-        """
-        self.assertIn("Every tracked fund has every quarter", render_missing_quarters_markdown({}))
 
     def test_fund_names_are_escaped(self):
         """

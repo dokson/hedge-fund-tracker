@@ -9,7 +9,7 @@ class OpenRouterClient(OpenAIClient):
     ``:free`` tier suffix.
     """
 
-    DEFAULT_MODEL = "xiaomi/mimo-v2-flash:free"
+    DEFAULT_MODEL = "z-ai/glm-5.3:free"
     CONFIG = OpenAIProviderConfig(
         base_url="https://openrouter.ai/api/v1",
         api_key_env="OPENROUTER_API_KEY",

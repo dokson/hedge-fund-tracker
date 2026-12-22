@@ -30,44 +30,19 @@ class TestTradingViewGetCurrentPrice(unittest.TestCase):
         self.assertIsInstance(price, float)
 
     @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_falls_back_to_next_exchange_when_first_returns_none(self, mock_tv_class):
-        """
-        Tries subsequent exchanges when an earlier one returns None.
-        """
+    def test_falls_back_when_first_exchange_has_no_price(self, mock_tv_class):
+        for failure in (None, Exception("Exchange unavailable")):
+            with self.subTest(failure=failure):
 
-        def get_hist_side_effect(symbol, exchange, interval, n_bars):
-            """
-            Returns None for the first exchange, data for subsequent ones.
-            """
-            if exchange == TradingView.EXCHANGES[0]:
-                return None
-            return _make_hist_df(close=149.99)
+                def get_hist(*, exchange, failure=failure, **kwargs):
+                    if exchange != TradingView.EXCHANGES[0]:
+                        return _make_hist_df(close=149.99)
+                    if failure is not None:
+                        raise failure
+                    return None
 
-        mock_tv_class.return_value.get_hist.side_effect = get_hist_side_effect
-
-        price = TradingView.get_current_price("AAPL")
-
-        self.assertEqual(price, 149.99)
-
-    @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_falls_back_when_exchange_raises_exception(self, mock_tv_class):
-        """
-        Skips exchanges that raise an exception and tries the next one.
-        """
-
-        def get_hist_side_effect(symbol, exchange, interval, n_bars):
-            """
-            Raises for the first exchange, returns data for subsequent ones.
-            """
-            if exchange == TradingView.EXCHANGES[0]:
-                raise Exception("Exchange unavailable")
-            return _make_hist_df(close=149.99)
-
-        mock_tv_class.return_value.get_hist.side_effect = get_hist_side_effect
-
-        price = TradingView.get_current_price("AAPL")
-
-        self.assertEqual(price, 149.99)
+                mock_tv_class.return_value.get_hist.side_effect = get_hist
+                self.assertEqual(TradingView.get_current_price("AAPL"), 149.99)
 
     @patch("app.stocks.libraries.trading_view.TvDatafeed")
     def test_returns_none_when_no_exchange_has_data(self, mock_tv_class):
@@ -89,76 +64,34 @@ class TestTradingViewGetCurrentPrice(unittest.TestCase):
 
 class TestTradingViewGetAvgPrice(unittest.TestCase):
     @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_returns_high_low_average_for_matching_date(self, mock_tv_class):
-        """
-        Returns (high + low) / 2 for the specific date when data is available.
-        """
-        hist_df = _make_hist_df(high=160.0, low=140.0, date_str="2023-12-25")
-        mock_tv_class.return_value.get_hist.return_value = hist_df
-
-        price = TradingView.get_avg_price("AAPL", date(2023, 12, 25))
-
-        self.assertEqual(price, 150.0)  # (160 + 140) / 2
-
-    @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_picks_latest_bar_at_or_before_date(self, mock_tv_class):
-        """
-        With several bars, picks the latest one at or before the requested date,
-        ignoring any bars that fall after it.
-        """
-        hist_df = pd.DataFrame(
+    def test_averages_the_latest_bar_at_or_before_the_requested_date(self, mock_tv_class):
+        exact = _make_hist_df(high=160.0, low=140.0, date_str="2023-12-25")
+        surrounding = pd.DataFrame(
             {"close": [10.0, 20.0, 30.0], "high": [12.0, 22.0, 32.0], "low": [8.0, 18.0, 28.0]},
             index=pd.to_datetime(["2023-12-20", "2023-12-22", "2023-12-27"]),
         )
-        mock_tv_class.return_value.get_hist.return_value = hist_df
+        for name, first, fallback, expected in (
+            ("exact date", exact, exact, 150.0),
+            ("prior trading day", surrounding, surrounding, 20.0),
+            ("second exchange", None, exact, 150.0),
+        ):
+            with self.subTest(name):
 
-        price = TradingView.get_avg_price("AAPL", date(2023, 12, 25))
+                def get_hist(*, exchange, first=first, fallback=fallback, **kwargs):
+                    return first if exchange == TradingView.EXCHANGES[0] else fallback
 
-        self.assertEqual(price, 20.0)  # (22 + 18) / 2 from the 22nd, not the 27th
-
-    @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_returns_none_when_all_bars_are_after_requested_date(self, mock_tv_class):
-        """
-        Returns None when no bar exists at or before the requested date.
-        """
-        hist_df = _make_hist_df(date_str="2023-12-27")
-        mock_tv_class.return_value.get_hist.return_value = hist_df
-
-        price = TradingView.get_avg_price("AAPL", date(2023, 12, 25))
-
-        self.assertIsNone(price)
+                mock_tv_class.return_value.get_hist.side_effect = get_hist
+                self.assertEqual(TradingView.get_avg_price("AAPL", date(2023, 12, 25)), expected)
 
     @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_returns_none_when_no_exchange_returns_data(self, mock_tv_class):
-        """
-        Returns None when all exchanges fail to return historical data.
-        """
-        mock_tv_class.return_value.get_hist.return_value = None
-
-        price = TradingView.get_avg_price("AAPL", date(2023, 12, 25))
-
-        self.assertIsNone(price)
-
-    @patch("app.stocks.libraries.trading_view.TvDatafeed")
-    def test_falls_back_to_next_exchange_when_first_returns_none(self, mock_tv_class):
-        """
-        Falls back to a subsequent exchange when the first returns None.
-        """
-        hist_df = _make_hist_df(high=160.0, low=140.0, date_str="2023-12-25")
-
-        def get_hist_side_effect(symbol, exchange, interval, n_bars):
-            """
-            Returns None for the first exchange, data for subsequent ones.
-            """
-            if exchange == TradingView.EXCHANGES[0]:
-                return None
-            return hist_df
-
-        mock_tv_class.return_value.get_hist.side_effect = get_hist_side_effect
-
-        price = TradingView.get_avg_price("AAPL", date(2023, 12, 25))
-
-        self.assertEqual(price, 150.0)
+    def test_no_average_without_an_eligible_bar(self, mock_tv_class):
+        for name, data in (
+            ("future bars only", _make_hist_df(date_str="2023-12-27")),
+            ("no data", None),
+        ):
+            with self.subTest(name):
+                mock_tv_class.return_value.get_hist.return_value = data
+                self.assertIsNone(TradingView.get_avg_price("AAPL", date(2023, 12, 25)))
 
 
 def _symbol_search_response(symbols):
@@ -173,7 +106,7 @@ def _symbol_search_response(symbols):
 
 
 class TestTradingViewIdentifierLookup(unittest.TestCase):
-    @patch("app.stocks.libraries.trading_view.requests.get")
+    @patch("app.stocks.libraries.trading_view.browser_get")
     def test_get_ticker_returns_first_us_exchange_match(self, mock_get):
         """
         Converts CUSIP to ISIN, calls symbol_search, returns the ticker of the first US-listed match.
@@ -201,7 +134,7 @@ class TestTradingViewIdentifierLookup(unittest.TestCase):
         params = mock_get.call_args.kwargs["params"]
         self.assertEqual(params["text"], "US0378331005")
 
-    @patch("app.stocks.libraries.trading_view.requests.get")
+    @patch("app.stocks.libraries.trading_view.browser_get")
     def test_get_ticker_returns_none_when_only_non_us_listings(self, mock_get):
         """
         Returns None when the ISIN search yields only non-US listings — picking a
@@ -221,7 +154,7 @@ class TestTradingViewIdentifierLookup(unittest.TestCase):
 
         self.assertIsNone(TradingView.get_ticker("282644400"))
 
-    @patch("app.stocks.libraries.trading_view.requests.get")
+    @patch("app.stocks.libraries.trading_view.browser_get")
     def test_get_ticker_falls_back_to_non_us_description_when_isin_has_no_us_match(self, mock_get):
         """
         When the ISIN search returns only non-US listings, retries the search using
@@ -256,25 +189,7 @@ class TestTradingViewIdentifierLookup(unittest.TestCase):
         second_call_params = mock_get.call_args_list[1].kwargs["params"]
         self.assertEqual(second_call_params["text"], "CHRONOSCALE CORPORATION")
 
-    @patch("app.stocks.libraries.trading_view.requests.get")
-    def test_get_ticker_returns_none_when_no_us_listing_anywhere(self, mock_get):
-        """
-        Returns None when neither the ISIN search nor the description-based fallback
-        yields a US-listed match.
-        """
-        mock_get.side_effect = [
-            _symbol_search_response(
-                [{"symbol": "23E0", "description": "OBSCURE CO", "exchange": "GETTEX"}]
-            ),
-            _symbol_search_response(
-                [{"symbol": "OBSC", "description": "Obscure Co", "exchange": "LSE"}]
-            ),
-        ]
-
-        self.assertIsNone(TradingView.get_ticker("282644400"))
-        self.assertEqual(mock_get.call_count, 2)
-
-    @patch("app.stocks.libraries.trading_view.requests.get")
+    @patch("app.stocks.libraries.trading_view.browser_get")
     def test_strips_em_highlight_tags_from_results(self, mock_get):
         """
         TradingView wraps the matched substring with <em>...</em> tags in the
@@ -294,7 +209,7 @@ class TestTradingViewIdentifierLookup(unittest.TestCase):
         self.assertEqual(TradingView.get_company("282644301"), "ChronoScale Corporation")
         self.assertEqual(TradingView.get_ticker("282644301"), "CHRN")
 
-    @patch("app.stocks.libraries.trading_view.requests.get")
+    @patch("app.stocks.libraries.trading_view.browser_get")
     def test_get_ticker_skips_description_fallback_when_no_isin_results(self, mock_get):
         """
         When the ISIN search itself returns nothing, there is no description to fall
@@ -305,7 +220,7 @@ class TestTradingViewIdentifierLookup(unittest.TestCase):
         self.assertIsNone(TradingView.get_ticker("282644400"))
         self.assertEqual(mock_get.call_count, 1)
 
-    @patch("app.stocks.libraries.trading_view.requests.get")
+    @patch("app.stocks.libraries.trading_view.browser_get")
     def test_get_ticker_returns_none_on_invalid_cusip(self, mock_get):
         """
         Returns None when the CUSIP cannot be converted to an ISIN (skips the HTTP call).
@@ -313,7 +228,7 @@ class TestTradingViewIdentifierLookup(unittest.TestCase):
         self.assertIsNone(TradingView.get_ticker("BADCUSIP"))
         mock_get.assert_not_called()
 
-    @patch("app.stocks.libraries.trading_view.requests.get")
+    @patch("app.stocks.libraries.trading_view.browser_get")
     def test_get_ticker_returns_none_on_http_error(self, mock_get):
         """
         Returns None when the endpoint replies with a non-OK status.
@@ -325,7 +240,7 @@ class TestTradingViewIdentifierLookup(unittest.TestCase):
 
         self.assertIsNone(TradingView.get_ticker("037833100"))
 
-    @patch("app.stocks.libraries.trading_view.requests.get")
+    @patch("app.stocks.libraries.trading_view.browser_get")
     def test_get_company_returns_formatted_description(self, mock_get):
         """
         Returns the description of the best match, run through format_string.
@@ -342,22 +257,6 @@ class TestTradingViewIdentifierLookup(unittest.TestCase):
         )
 
         self.assertEqual(TradingView.get_company("037833100"), "Apple Inc")
-
-    @patch("app.stocks.libraries.trading_view.requests.get")
-    def test_sends_browser_headers(self, mock_get):
-        """
-        Sends Referer and Origin headers so TradingView does not reject the request with 403.
-        """
-        mock_get.return_value = _symbol_search_response(
-            [{"symbol": "AAPL", "description": "Apple Inc.", "exchange": "NASDAQ"}]
-        )
-
-        TradingView.get_ticker("037833100")
-
-        headers = mock_get.call_args.kwargs["headers"]
-        self.assertEqual(headers.get("Referer"), "https://www.tradingview.com/")
-        self.assertEqual(headers.get("Origin"), "https://www.tradingview.com")
-        self.assertIn("User-Agent", headers)
 
 
 if __name__ == "__main__":

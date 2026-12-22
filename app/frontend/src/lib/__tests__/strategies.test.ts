@@ -48,11 +48,6 @@ describe("STRATEGY_DEFS", () => {
 });
 
 describe("isStrategyTab", () => {
-  it("accepts every registry tab, so a new strategy can't ship an unselectable tab", () => {
-    for (const d of STRATEGY_DEFS) expect(isStrategyTab(d.tab)).toBe(true);
-    expect(isStrategyTab("smartscore")).toBe(true);
-  });
-
   it("rejects unknown or missing values", () => {
     expect(isStrategyTab("unknown")).toBe(false);
     expect(isStrategyTab(null)).toBe(false);

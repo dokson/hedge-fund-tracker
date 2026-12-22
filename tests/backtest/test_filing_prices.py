@@ -55,31 +55,20 @@ class LatestFilingPriceTest(unittest.TestCase):
     PRICES = {"2025Q1": {"AAA": 10.0, "BBB": 7.0}, "2025Q2": {"AAA": 12.0}, "2025Q3": {}}
     QUARTERS = ["2025Q1", "2025Q2", "2025Q3"]
 
-    def _price(self, ticker: str, quarter: str) -> float | None:
-        """
-        Resolve a price over the canned per-quarter maps.
-        """
-        return latest_filing_price(ticker, quarter, self.QUARTERS, self.PRICES.__getitem__)
-
-    def test_uses_the_screen_quarter_first(self):
-        """
-        A name held in the screen quarter takes that quarter's price.
-        """
-        self.assertEqual(self._price("AAA", "2025Q2"), 12.0)
-
-    def test_closed_position_falls_back_to_the_last_quarter_it_was_held(self):
-        """
-        A position closed in the screen quarter takes the most recent earlier filing price.
-        """
-        self.assertEqual(self._price("AAA", "2025Q3"), 12.0)
-        self.assertEqual(self._price("BBB", "2025Q3"), 7.0)
-
-    def test_never_looks_forward(self):
-        """
-        A later quarter's price is never used, and an unknown name has no price.
-        """
-        self.assertIsNone(self._price("AAA", "2024Q4"))
-        self.assertIsNone(self._price("ZZZ", "2025Q3"))
+    def test_uses_the_most_recent_price_at_or_before_the_screen_quarter(self):
+        for ticker, quarter, expected in (
+            ("AAA", "2025Q2", 12.0),
+            ("AAA", "2025Q3", 12.0),
+            ("BBB", "2025Q3", 7.0),
+            ("AAA", "2024Q4", None),
+            ("ZZZ", "2025Q3", None),
+        ):
+            with self.subTest(ticker=ticker, quarter=quarter):
+                price = latest_filing_price(ticker, quarter, self.QUARTERS, self.PRICES.__getitem__)
+                if expected is None:
+                    self.assertIsNone(price)
+                else:
+                    self.assertEqual(price, expected)
 
 
 if __name__ == "__main__":

@@ -208,13 +208,6 @@ def _weights_response(weights: dict) -> dict:
     return {"weights": [{"metric": m, "weight": w} for m, w in weights.items()]}
 
 
-def _scores_response(scores: dict) -> dict:
-    """
-    Wraps a ticker->fields mapping in the JSON shape the scores schema asks for.
-    """
-    return {"stocks": [{"ticker": t, **fields} for t, fields in scores.items()]}
-
-
 def _stock_scores(ticker: str, **overrides: object) -> dict:
     """
     One valid stock entry of a scores response, with optional overrides.
@@ -226,96 +219,6 @@ def _stock_scores(ticker: str, **overrides: object) -> dict:
     }
     entry.update(overrides)
     return entry
-
-
-class TestGetPromiseScoreWeights(unittest.TestCase):
-    def setUp(self):
-        """
-        Patches time.sleep, the prompt and the parser, and builds an AnalystAgent.
-        """
-        for patcher in (
-            patch("time.sleep"),
-            patch("app.ai.agent.quarter_analysis", return_value=pd.DataFrame()),
-            patch("app.ai.agent.get_quarter_date", return_value="2023-12-31"),
-            patch("app.ai.agent.promise_score_weights_prompt"),
-        ):
-            self.addCleanup(patcher.stop)
-            patcher.start()
-        parse_patcher = patch("app.ai.agent.ResponseParser.parse_json")
-        self.addCleanup(parse_patcher.stop)
-        self.mock_parse = parse_patcher.start()
-        self.mock_ai_client = MagicMock()
-        self.mock_ai_client.generate_content.return_value = "mock_response"
-        self.agent = AnalystAgent("2023Q4", ai_client=self.mock_ai_client)
-
-    def test_accepts_weights_whose_sum_is_not_one(self):
-        """
-        The sum no longer matters: totals of 0.8, 1.1 and 3.0 are all accepted.
-        """
-        for total in (0.8, 1.1, 3.0):
-            weights = {k: v * total for k, v in _six_weights().items()}
-            self.mock_parse.return_value = _weights_response(weights)
-
-            self.assertEqual(self.agent._get_promise_score_weights(), weights)
-
-    def test_raises_when_metrics_unrecognized(self):
-        """
-        Any metric key outside the recognized set triggers a retry.
-        """
-        self.mock_parse.return_value = _weights_response(_six_weights(UnknownMetric=1.0))
-
-        with self.assertRaises(RetryError):
-            self.agent._get_promise_score_weights()
-
-    def test_coerces_string_numeric_weights_to_float(self):
-        """
-        String values that look like numbers are coerced to float.
-        """
-        self.mock_parse.return_value = _weights_response(_six_weights(High_Conviction_Count="0.2"))
-
-        result = self.agent._get_promise_score_weights()
-
-        self.assertEqual(result["High_Conviction_Count"], 0.2)
-        for v in result.values():
-            self.assertIsInstance(v, float)
-
-    def test_wrongly_signed_weights_trigger_retry(self):
-        """
-        A positive Seller_Count weight would reward institutional selling.
-        """
-        self.mock_parse.return_value = _weights_response(_six_weights(Seller_Count=0.6))
-
-        with self.assertRaises(RetryError):
-            self.agent._get_promise_score_weights()
-
-    def test_zero_weight_triggers_retry(self):
-        """
-        A zero weight means the metric should have been omitted.
-        """
-        self.mock_parse.return_value = _weights_response(_six_weights(Net_Buyers=0.0))
-
-        with self.assertRaises(RetryError):
-            self.agent._get_promise_score_weights()
-
-    def test_raises_on_non_numeric_weight(self):
-        """
-        A value that cannot be coerced to float triggers a retry instead of a TypeError.
-        """
-        self.mock_parse.return_value = _weights_response(
-            _six_weights(Net_Buyers="0.30Max_Portfolio_Pct")
-        )
-
-        with self.assertRaises(RetryError):
-            self.agent._get_promise_score_weights()
-
-    def test_too_few_metrics_trigger_retry(self):
-        """
-        A sparse weight set concentrates the ranking on one axis.
-        """
-        self.mock_parse.return_value = _weights_response({"Net_Buyers": 0.5, "Holder_Count": 0.5})
-
-        with self.assertRaises(RetryError):
-            self.agent._get_promise_score_weights()
 
 
 class TestGenerateScoredListScoringFailure(unittest.TestCase):
@@ -432,160 +335,37 @@ class TestGenerateScoredListRateLimit(unittest.TestCase):
 
 
 class TestComputeAutonomousScores(unittest.TestCase):
-    def setUp(self):
-        """
-        Initializes AnalystAgent with mocked quarter analysis, filing date and an empty stocks.csv.
-        """
-        no_stocks = pd.DataFrame(columns=["Ticker", "Company", "Industry"]).rename_axis("CUSIP")
-        for patcher in (
-            patch("app.ai.agent.quarter_analysis", return_value=pd.DataFrame()),
-            patch("app.ai.agent.get_quarter_date", return_value="2023-12-31"),
-            patch("app.ai.agent.load_stocks", return_value=no_stocks),
-        ):
-            self.addCleanup(patcher.stop)
-            patcher.start()
-        self.agent = AnalystAgent("2023Q4", ai_client=MagicMock())
-
     @patch("app.ai.agent.PriceFetcher.get_avg_price", return_value=None)
     @patch("app.ai.agent.YFinance.get_stocks_info")
-    def test_prefers_the_stocks_master_industry(self, mock_info, mock_avg_price):
+    def test_industry_precedence(self, mock_info, mock_avg_price):
         """
-        The industry classified into the stocks.csv vocabulary wins over YFinance's.
+        Use stocks.csv first, then Yahoo's industry, then its sector, and finally N/A.
         """
-        mock_info.return_value = {
-            "AAPL": {"price": 150.0, "sector": "Technology", "industry": "Consumer Electronics"}
-        }
+        with (
+            patch("app.ai.agent.quarter_analysis", return_value=pd.DataFrame()),
+            patch("app.ai.agent.get_quarter_date", return_value="2023-12-31"),
+        ):
+            agent = AnalystAgent("2023Q4", ai_client=MagicMock())
         stocks = pd.DataFrame(
             {"Ticker": ["AAPL"], "Company": ["A Co"], "Industry": ["Computer Hardware"]},
             index=pd.Index(["000000001"], name="CUSIP"),
         )
-
-        with patch("app.ai.agent.load_stocks", return_value=stocks):
-            result = self.agent._compute_autonomous_scores(["AAPL"])
-
-        self.assertEqual(result["AAPL"]["Industry"], "Computer Hardware")
-
-    @patch("app.ai.agent.PriceFetcher.get_avg_price", return_value=None)
-    @patch("app.ai.agent.YFinance.get_stocks_info")
-    def test_falls_back_to_the_yfinance_industry(self, mock_info, mock_avg_price):
-        """
-        Without a stocks.csv industry, YFinance's industry is used.
-        """
-        mock_info.return_value = {
-            "AAPL": {"price": 150.0, "sector": "Technology", "industry": "Consumer Electronics"}
-        }
-
-        result = self.agent._compute_autonomous_scores(["AAPL"])
-
-        self.assertEqual(result["AAPL"]["Industry"], "Consumer Electronics")
-
-    @patch("app.ai.agent.PriceFetcher.get_avg_price", return_value=None)
-    @patch("app.ai.agent.YFinance.get_stocks_info")
-    def test_falls_back_to_the_sector(self, mock_info, mock_avg_price):
-        """
-        Falls back to the sector when YFinance reports no industry.
-        """
-        mock_info.return_value = {"AAPL": {"price": 150.0, "sector": "Technology"}}
-
-        result = self.agent._compute_autonomous_scores(["AAPL"])
-
-        self.assertEqual(result["AAPL"]["Industry"], "Technology")
-
-    @patch("app.ai.agent.PriceFetcher.get_avg_price", return_value=None)
-    @patch("app.ai.agent.YFinance.get_stocks_info", return_value={})
-    def test_reports_na_when_neither_is_known(self, mock_info, mock_avg_price):
-        """
-        Reports "N/A" when YFinance returns nothing for the ticker.
-        """
-        result = self.agent._compute_autonomous_scores(["AAPL"])
-
-        self.assertEqual(result["AAPL"]["Industry"], "N/A")
-
-
-class TestGetAIScores(unittest.TestCase):
-    def setUp(self):
-        """
-        Patches time.sleep and initializes AnalystAgent with mocked dependencies.
-        """
-        # Patch time.sleep to speed up tenacity retries (wait_fixed(1) would add ~4s per test)
-        for patcher in (
-            patch("time.sleep"),
-            patch("app.ai.agent.quarter_analysis", return_value=pd.DataFrame()),
-            patch("app.ai.agent.get_quarter_date", return_value="2023-12-31"),
+        no_stocks = stocks.iloc[:0]
+        sector = {"price": 150.0, "sector": "Technology"}
+        industry = {"AAPL": {**sector, "industry": "Consumer Electronics"}}
+        for master, info, expected in (
+            (stocks, industry, "Computer Hardware"),
+            (no_stocks, industry, "Consumer Electronics"),
+            (no_stocks, {"AAPL": sector}, "Technology"),
+            (no_stocks, {}, "N/A"),
         ):
-            self.addCleanup(patcher.stop)
-            patcher.start()
-        self.mock_ai_client = MagicMock()
-        self.agent = AnalystAgent("2023Q4", ai_client=self.mock_ai_client)
-
-    @patch("app.ai.agent.encode")
-    @patch("app.ai.agent.ResponseParser.parse_json")
-    @patch("app.ai.agent.quantitative_scores_prompt")
-    def test_scalar_entries_trigger_retry_not_typeerror(self, mock_prompt, mock_parse, mock_encode):
-        """
-        Scalar list entries must be treated as an invalid response (retried),
-        not escape as a TypeError.
-        """
-        self.mock_ai_client.generate_content.return_value = "mock_response"
-        mock_parse.return_value = {"stocks": [95]}
-
-        with self.assertRaises(RetryError):
-            self.agent._get_ai_scores([{"ticker": "AAPL", "company": "Apple"}])
-
-    @patch("app.ai.agent.encode")
-    @patch("app.ai.agent.ResponseParser.parse_json")
-    @patch("app.ai.agent.quantitative_scores_prompt")
-    def test_non_numeric_or_out_of_range_scores_trigger_retry(
-        self, mock_prompt, mock_parse, mock_encode
-    ):
-        """
-        Scores must be numbers in 1-100 (the prompt's contract): a string or an
-        out-of-range value must be rejected instead of flowing into numeric columns.
-        """
-        self.mock_ai_client.generate_content.return_value = "mock_response"
-        for bad_value in ("high", 0, 101, 250, True):
-            with self.subTest(bad_value=bad_value):
-                mock_parse.return_value = _scores_response(
-                    {
-                        "AAPL": {
-                            "industry": "Software",
-                            "risk_score": bad_value,
-                        }
-                    }
-                )
-                with self.assertRaises(RetryError):
-                    self.agent._get_ai_scores([{"ticker": "AAPL", "company": "Apple"}])
-
-    @patch("app.ai.agent.encode")
-    @patch("app.ai.agent.ResponseParser.parse_json")
-    @patch("app.ai.agent.quantitative_scores_prompt")
-    def test_raises_invalid_response_error_when_response_is_empty(
-        self, mock_prompt, mock_parse, mock_encode
-    ):
-        """
-        Raises InvalidAIResponseError when the parsed AI response is empty.
-        """
-        self.mock_ai_client.generate_content.return_value = "mock_response"
-        mock_parse.return_value = _scores_response({})
-
-        with self.assertRaises(RetryError):
-            self.agent._get_ai_scores([{"ticker": "AAPL", "company": "Apple"}])
-
-    @patch("app.ai.agent.encode")
-    @patch("app.ai.agent.ResponseParser.parse_json")
-    @patch("app.ai.agent.quantitative_scores_prompt")
-    def test_raises_invalid_response_error_when_required_keys_missing(
-        self, mock_prompt, mock_parse, mock_encode
-    ):
-        """
-        Raises InvalidAIResponseError when any required score key is missing from the response.
-        """
-        incomplete_scores = {"AAPL": {"industry": "Software"}}  # missing risk_score
-        self.mock_ai_client.generate_content.return_value = "mock_response"
-        mock_parse.return_value = _scores_response(incomplete_scores)
-
-        with self.assertRaises(RetryError):
-            self.agent._get_ai_scores([{"ticker": "AAPL", "company": "Apple"}])
+            with (
+                self.subTest(expected=expected),
+                patch("app.ai.agent.load_stocks", return_value=master),
+            ):
+                mock_info.return_value = info
+                result = agent._compute_autonomous_scores(["AAPL"])
+                self.assertEqual(result["AAPL"]["Industry"], expected)
 
 
 class TestRunStockDueDiligence(unittest.TestCase):
@@ -760,9 +540,23 @@ class TestStructuredResponses(unittest.TestCase):
         """
         The list of {metric, weight} items becomes the metric->weight dict.
         """
-        self.response = _weights_response(_six_weights())
-        self.assertEqual(self.agent._get_promise_score_weights(), _six_weights())
-        self.assertIs(self.schema_sent(), WEIGHTS_SCHEMA)
+        for total in (1.0, 0.8, 1.1, 3.0):
+            with self.subTest(total=total):
+                weights = {k: v * total for k, v in _six_weights().items()}
+                self.response = _weights_response(weights)
+                self.assertEqual(self.agent._get_promise_score_weights(), weights)
+                self.assertIs(self.schema_sent(), WEIGHTS_SCHEMA)
+
+    def test_coerces_string_numeric_weights_to_float(self):
+        """
+        String values that look like numbers are coerced to float.
+        """
+        self.response = _weights_response(_six_weights(High_Conviction_Count="0.2"))
+        result = self.agent._get_promise_score_weights()
+
+        self.assertEqual(result["High_Conviction_Count"], 0.2)
+        for v in result.values():
+            self.assertIsInstance(v, float)
 
     def test_schema_validation_failure_from_the_client_is_retried(self):
         """
@@ -775,25 +569,26 @@ class TestStructuredResponses(unittest.TestCase):
         self.assertEqual(self.agent._get_promise_score_weights(), _six_weights())
         self.assertEqual(self.client.generate_content.call_count, 2)
 
-    def test_duplicate_weight_metrics_trigger_retry(self):
+    def test_invalid_weights_trigger_retry(self):
         """
-        A metric listed twice is ambiguous, so the response is rejected.
+        Malformed, ambiguous or invalid weights must not reach scoring.
         """
-        response = _weights_response(_six_weights())
-        response["weights"].append({"metric": "Net_Buyers", "weight": 0.3})
-        self.response = response
-        with self.assertRaises(RetryError):
-            self.agent._get_promise_score_weights()
-
-    def test_malformed_weights_trigger_retry(self):
-        """
-        A missing list, a non-list or a non-object item is rejected, not a crash.
-        """
-        for bad in ({}, {"weights": {"Net_Buyers": 1}}, {"weights": [1, 2, 3, 4, 5, 6]}):
-            with self.subTest(bad=bad):
-                self.response = bad
-                with self.assertRaises(RetryError):
-                    self.agent._get_promise_score_weights()
+        duplicate = _weights_response(_six_weights())
+        duplicate["weights"].append({"metric": "Net_Buyers", "weight": 0.3})
+        for case, response in (
+            ("missing list", {}),
+            ("not a list", {"weights": {"Net_Buyers": 1}}),
+            ("scalar items", {"weights": [1, 2, 3, 4, 5, 6]}),
+            ("duplicate metric", duplicate),
+            ("unknown metric", _weights_response(_six_weights(UnknownMetric=1.0))),
+            ("wrong sign", _weights_response(_six_weights(Seller_Count=0.6))),
+            ("zero", _weights_response(_six_weights(Net_Buyers=0.0))),
+            ("non-numeric", _weights_response(_six_weights(Net_Buyers="0.30Max_Portfolio_Pct"))),
+            ("too few", _weights_response({"Net_Buyers": 0.5, "Holder_Count": 0.5})),
+        ):
+            with self.subTest(case=case), self.assertRaises(RetryError):
+                self.response = response
+                self.agent._get_promise_score_weights()
 
     def test_scores_send_their_schema_and_key_by_ticker(self):
         """
@@ -806,31 +601,36 @@ class TestStructuredResponses(unittest.TestCase):
         self.assertNotIn("ticker", result["AAA"])
         self.assertIs(self.schema_sent(), SCORES_SCHEMA)
 
-    def test_duplicate_tickers_trigger_retry(self):
+    def test_invalid_stock_entries_trigger_retry(self):
         """
-        Two entries for one ticker would silently drop one of them.
+        Each requested ticker needs one score, even if a truncated answer is valid JSON.
         """
-        self.response = {"stocks": [_stock_scores("AAA"), _stock_scores("AAA", risk_score=90)]}
-        with self.assertRaises(RetryError):
-            self.scores("AAA")
+        no_ticker = _stock_scores("AAA")
+        del no_ticker["ticker"]
+        for case, tickers, entries in (
+            (
+                "duplicate ticker",
+                ("AAA",),
+                [_stock_scores("AAA"), _stock_scores("AAA", risk_score=90)],
+            ),
+            ("missing stock", ("AAA", "BBB-B"), [_stock_scores("AAA")]),
+            ("no ticker", ("AAA",), [no_ticker]),
+            ("scalar entry", ("AAPL",), [95]),
+            ("empty", ("AAPL",), []),
+            ("missing risk", ("AAPL",), [{"ticker": "AAPL", "industry": "Software"}]),
+        ):
+            with self.subTest(case=case), self.assertRaises(RetryError):
+                self.response = {"stocks": entries}
+                self.scores(*tickers)
 
-    def test_missing_ticker_triggers_retry(self):
+    def test_non_numeric_or_out_of_range_scores_trigger_retry(self):
         """
-        Every requested ticker must be scored.
+        Reject strings, booleans and values outside 1-100 before they reach numeric columns.
         """
-        self.response = {"stocks": [_stock_scores("AAA")]}
-        with self.assertRaises(RetryError):
-            self.scores("AAA", "BBB-B")
-
-    def test_entry_without_a_ticker_triggers_retry(self):
-        """
-        An entry must name the stock it scores.
-        """
-        entry = _stock_scores("AAA")
-        del entry["ticker"]
-        self.response = {"stocks": [entry]}
-        with self.assertRaises(RetryError):
-            self.scores("AAA")
+        for bad_value in ("high", 0, 101, 250, True):
+            with self.subTest(bad_value=bad_value), self.assertRaises(RetryError):
+                self.response = {"stocks": [_stock_scores("AAPL", risk_score=bad_value)]}
+                self.scores("AAPL")
 
     def test_due_diligence_sends_its_schema_and_keeps_the_api_shape(self):
         """
@@ -856,25 +656,18 @@ class TestStructuredResponses(unittest.TestCase):
             self.agent.run_stock_due_diligence("AAA")["analysis"]["valuation_sentiment"]
         )
 
-    def test_wrong_sentiment_triggers_retry(self):
+    def test_invalid_due_diligence_triggers_retry(self):
         """
-        A sentiment outside Bullish/Neutral/Bearish is rejected.
+        Reject unknown sentiments and non-object sections before returning them to the UI.
         """
-        response = _due_diligence_response()
-        response["investment_thesis"]["overall_sentiment"] = "Very Bullish"
-        self.response = response
-        with self.assertRaises(RetryError):
-            self.agent.run_stock_due_diligence("AAA")
-
-    def test_non_object_section_triggers_retry(self):
-        """
-        The frontend rejects a non-object section, so the agent must too.
-        """
-        response = _due_diligence_response()
-        response["analysis"] = "n/a"
-        self.response = response
-        with self.assertRaises(RetryError):
-            self.agent.run_stock_due_diligence("AAA")
+        wrong_sentiment = _due_diligence_response()
+        wrong_sentiment["investment_thesis"]["overall_sentiment"] = "Very Bullish"
+        non_object = _due_diligence_response()
+        non_object["analysis"] = "n/a"
+        for case, response in (("sentiment", wrong_sentiment), ("section", non_object)):
+            with self.subTest(case=case), self.assertRaises(RetryError):
+                self.response = response
+                self.agent.run_stock_due_diligence("AAA")
 
 
 def _due_diligence_response() -> dict:

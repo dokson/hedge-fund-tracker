@@ -23,13 +23,11 @@ describe("getFundAvailableQuarters", () => {
     clearCache();
   });
 
-  it("lists the quarters whose manifest includes the fund", async () => {
-    stubApi((q) => json(q === "2026Q2" ? ["Fund_A"] : ["Other"]));
-    await expect(getFundAvailableQuarters("Fund A")).resolves.toEqual(["2026Q2"]);
-  });
-
-  it("treats a 404 manifest as the quarter being absent", async () => {
-    stubApi((q) => (q === "2026Q1" ? json({}, 404) : json(["Fund_A"])));
+  it.each([
+    ["omits the fund", 200, ["Other"]],
+    ["returns 404", 404, {}],
+  ])("skips the quarter whose manifest %s", async (_case, status, body) => {
+    stubApi((q) => (q === "2026Q1" ? json(body, status) : json(["Fund_A"])));
     await expect(getFundAvailableQuarters("Fund A")).resolves.toEqual(["2026Q2"]);
   });
 

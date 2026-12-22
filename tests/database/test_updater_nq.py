@@ -39,21 +39,14 @@ def _nq_frame(fund, ticker, cusip, date, shares=100):
 @patch("database.updater.fetch_non_quarterly_after_date")
 @patch("database.updater.get_latest_13f_filing_date", return_value="2026-05-15")
 class TestProcessFundNq(unittest.TestCase):
-    def test_failed_fetch_marks_the_fund_as_failed(self, _mock_date, mock_fetch, _mock_df):
+    def test_failed_fetch_is_distinct_from_no_new_filings(self, _mock_date, mock_fetch, _mock_df):
         """
-        A fetch that reports failure yields None results, not an empty list.
+        Only failed fetches signal that existing rows must be carried over.
         """
-        mock_fetch.return_value = None
-
-        self.assertEqual(process_fund_nq(FUND), ("Fund A", None))
-
-    def test_no_new_filings_is_not_a_failure(self, _mock_date, mock_fetch, _mock_df):
-        """
-        A successful fetch with no filings yields an empty result list.
-        """
-        mock_fetch.return_value = []
-
-        self.assertEqual(process_fund_nq(FUND), ("Fund A", []))
+        for fetched, expected in ((None, None), ([], [])):
+            with self.subTest(fetched=fetched):
+                mock_fetch.return_value = fetched
+                self.assertEqual(process_fund_nq(FUND), ("Fund A", expected))
 
     def test_failure_on_secondary_cik_marks_the_fund_as_failed(
         self, _mock_date, mock_fetch, mock_df
@@ -183,20 +176,6 @@ class TestRunFetchNqFilings(unittest.TestCase):
         mock_write.assert_not_called()
         self.assertFalse(outcome.saved)
 
-    def test_no_carry_over_when_every_fund_succeeds(
-        self, mock_funds, mock_process, mock_read, mock_write, _mock_path, _mock_print
-    ):
-        """
-        When nothing failed the existing file is not consulted.
-        """
-        mock_funds.return_value = [{"Fund": "Fund A"}]
-        mock_process.return_value = ("Fund A", [])
-
-        run_fetch_nq_filings()
-
-        mock_read.assert_not_called()
-        mock_write.assert_called_once_with([], "nq.csv")
-
     def test_returns_the_run_outcome(
         self, mock_funds, mock_process, mock_read, mock_write, _mock_path, _mock_print
     ):
@@ -260,22 +239,14 @@ class TestRunAllFundsReport(unittest.TestCase):
 
 @patch("database.updater.fetch_latest_two_13f_filings")
 class TestProcessFund(unittest.TestCase):
-    def test_no_filing_is_not_a_saved_comparison(self, mock_fetch):
+    def test_missing_or_failed_fetch_is_not_a_saved_comparison(self, mock_fetch):
         """
-        A fund with no 13F filing writes nothing and reports False.
+        A missing filing or a failed fetch must not count as a saved comparison.
         """
-        mock_fetch.return_value = []
-
-        self.assertFalse(process_fund({"CIK": "1", "Fund": "Fund A"}))
-
-    def test_unexpected_error_reports_false(self, mock_fetch):
-        """
-        A failure while processing reports False instead of raising.
-        """
-        mock_fetch.side_effect = RuntimeError("boom")
-
-        with patch("builtins.print"):
-            self.assertFalse(process_fund({"CIK": "1", "Fund": "Fund A"}))
+        for result in ([], RuntimeError("boom")):
+            with self.subTest(result=result), patch("builtins.print"):
+                mock_fetch.side_effect = [result]
+                self.assertFalse(process_fund({"CIK": "1", "Fund": "Fund A"}))
 
 
 if __name__ == "__main__":

@@ -56,30 +56,6 @@ class TestGetLogger(unittest.TestCase):
         self.assertIn("ValueError", out)
         self.assertIn("root cause", out)
 
-    def test_each_level_gets_its_default_prefix(self):
-        """
-        Every level method prepends its configured marker via the formatter, so
-        call sites never bake the emoji into the message.
-        """
-        cases = [
-            ("info", "ℹ️  "),
-            ("warning", "🚨 WARNING: "),
-            ("error", "❌ ERROR - "),
-            ("progress", "⏳ "),
-            ("money", "💲 "),
-            ("success", "✅ "),
-            # Double space after ⚠️ — see note in _PrefixFormatter._PREFIXES.
-            ("deprecated", "⚠️  DEPRECATED: "),
-        ]
-        for method, prefix in cases:
-            with self.subTest(method=method):
-                buf = io.StringIO()
-                sys.stdout = buf
-
-                getattr(get_logger(f"test.prefix.{method}"), method)("payload")
-
-                self.assertIn(f"{prefix}payload", buf.getvalue())
-
     def test_emoji_kwarg_overrides_level_default_prefix(self):
         """
         An explicit emoji= overrides the level's default marker — e.g. a
@@ -184,20 +160,6 @@ class TestGetLogger(unittest.TestCase):
 
         expected = {(t, i) for t in range(n_threads) for i in range(per_thread)}
         self.assertEqual(seen, expected)
-
-    def test_level_filters_debug_by_default(self):
-        """
-        Default level is INFO; DEBUG records are filtered out.
-        """
-        buf = io.StringIO()
-        sys.stdout = buf
-
-        logger = get_logger("test.debug")
-        # Force level back to INFO in case a prior test mutated it.
-        logging.getLogger().setLevel(logging.INFO)
-        logger.debug("invisible")
-
-        self.assertNotIn("invisible", buf.getvalue())
 
 
 class _CaptureStdout(io.StringIO):

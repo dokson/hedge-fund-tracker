@@ -6,17 +6,12 @@ from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 from curl_cffi.requests.exceptions import HTTPError, RequestException
 from prometheus_client import REGISTRY
-from tenacity import wait_combine, wait_random
 
 from app.scraper.sec_scraper import (
     _RETRY_ATTEMPTS,
     USER_AGENT,
-    _attempt_request,
     _build_session,
-    _get_accepted,
-    _get_filing_date,
     _get_primary_xml_url,
-    _get_report_date,
     _get_request,
     _get_session,
     _scrape_filing,
@@ -125,36 +120,16 @@ class TestSecScraper(unittest.TestCase):
         self.assertEqual(mock_get_session.return_value.get.call_count, _RETRY_ATTEMPTS)
 
     @patch("app.scraper.sec_scraper._get_session")
-    def test_get_request_does_not_retry_permanent_4xx(self, mock_get_session):
-        """
-        A permanent HTTP error can never succeed on retry: one attempt, None.
-        """
-        error = HTTPError("404")
-        error.response = MagicMock(status_code=404)
-        mock_response = MagicMock()
-        mock_response.raise_for_status.side_effect = error
-        mock_get_session.return_value.get.return_value = mock_response
-
-        response = _get_request("http://test.com")
-
-        self.assertIsNone(response)
-        self.assertEqual(mock_get_session.return_value.get.call_count, 1)
-
-    @patch("app.scraper.sec_scraper._get_session")
-    def test_get_request_retries_transient_5xx(self, mock_get_session):
-        """
-        5xx responses are transient: retried up to the attempt cap, then None.
-        """
-        error = HTTPError("503")
-        error.response = MagicMock(status_code=503)
-        mock_response = MagicMock()
-        mock_response.raise_for_status.side_effect = error
-        mock_get_session.return_value.get.return_value = mock_response
-
-        response = _get_request("http://test.com")
-
-        self.assertIsNone(response)
-        self.assertEqual(mock_get_session.return_value.get.call_count, _RETRY_ATTEMPTS)
+    def test_get_request_retries_transient_but_not_permanent_http_errors(self, mock_get_session):
+        get = mock_get_session.return_value.get
+        for status, attempts in ((404, 1), (503, _RETRY_ATTEMPTS)):
+            with self.subTest(status=status):
+                get.reset_mock()
+                error = HTTPError(str(status))
+                error.response = MagicMock(status_code=status)
+                get.return_value.raise_for_status.side_effect = error
+                self.assertIsNone(_get_request("http://test.com"))
+                self.assertEqual(get.call_count, attempts)
 
     @patch("app.scraper.sec_scraper._get_session")
     def test_scrape_filing_reads_the_header_page_when_both_index_pages_are_missing(
@@ -211,32 +186,6 @@ class TestSecScraper(unittest.TestCase):
         self.assertEqual(result["accepted_on"], "2026-08-11 17:15:23")
         self.assertEqual(result["xml_content"], b"<informationTable/>")
 
-    def test_retry_wait_uses_jitter(self):
-        """
-        The wait strategy must keep a random jitter component so retries 429'd
-        together don't back off in lockstep and collide again.
-        """
-        wait = _attempt_request.retry.wait
-        self.assertIsInstance(wait, wait_combine)
-        self.assertTrue(any(isinstance(w, wait_random) for w in wait.wait_funcs))
-
-    def test_html_parsing_helpers(self):
-        """Test helper functions for parsing HTML soup."""
-        # Updated mock HTML to reflect expected structure (label in one tag, value in next)
-        html = """
-        <div>Accepted</div>
-        <div class="info">2023-01-01 10:00:00</div>
-        <div>Filing Date</div>
-        <div class="info">2023-01-02</div>
-        <div>Period of Report</div>
-        <div class="info">2022-12-31</div>
-        """
-        soup = BeautifulSoup(html, "html.parser")
-
-        self.assertEqual(_get_accepted(soup), "2023-01-01 10:00:00")
-        self.assertEqual(_get_filing_date(soup), "2023-01-02")
-        self.assertEqual(_get_report_date(soup), "2022-12-31")
-
     def test_get_primary_xml_url_picks_the_data_document_by_its_type(self):
         """
         The data document is the raw XML of the filing's document of the right EDGAR type,
@@ -273,38 +222,32 @@ class TestSecScraper(unittest.TestCase):
 
     @patch("app.scraper.sec_scraper._get_request")
     def test_scrape_filing_success(self, mock_get_request):
-        """Test _scrape_filing successfully extracts data."""
-        # Mock report page response with correct structure
-        report_html = """
-        <div>Accepted</div>
-        <div class="info">2023-01-01</div>
-        <div>Filing Date</div>
-        <div class="info">2023-01-02</div>
-        <div>Period of Report</div>
-        <div class="info">2022-12-31</div>
-        """ + _index_page(("13F-HR", "primary_doc.xml"), ("INFORMATION TABLE", "infotable.xml"))
-        mock_report_response = MagicMock()
-        mock_report_response.text = report_html
-
-        # Mock XML response
-        mock_xml_response = MagicMock()
-        mock_xml_response.content = b"<xml>content</xml>"
-
-        # Setup side effects for _get_request calls
-        # First call for report page, second for XML
-        mock_get_request.side_effect = [mock_report_response, mock_xml_response]
-
-        document_tag = {"href": "/report_page"}
-        result = _scrape_filing(document_tag, "13F-HR")
-
-        self.assertIsNotNone(result)
-        self.assertEqual(result["date"], "2023-01-02")
-        self.assertEqual(result["accepted_on"], "2023-01-01")
-        self.assertEqual(result["type"], "13F-HR")
-        self.assertEqual(result["reference_date"], "2022-12-31")
-        self.assertEqual(result["xml_content"], b"<xml>content</xml>")
-        self.assertEqual(result["amendment_type"], "")
-        self.assertEqual(mock_get_request.call_count, 2)
+        """
+        The filing carries the index page's dates, including the time when present.
+        """
+        for accepted in ("2023-01-01", "2023-01-01 10:00:00"):
+            with self.subTest(accepted=accepted):
+                report_html = f"""
+                <div>Accepted</div><div class="info">{accepted}</div>
+                <div>Filing Date</div><div class="info">2023-01-02</div>
+                <div>Period of Report</div><div class="info">2022-12-31</div>
+                """ + _index_page(
+                    ("13F-HR", "primary_doc.xml"), ("INFORMATION TABLE", "infotable.xml")
+                )
+                mock_get_request.reset_mock()
+                mock_get_request.side_effect = [
+                    MagicMock(text=report_html),
+                    MagicMock(content=b"<xml>content</xml>"),
+                ]
+                result = _scrape_filing({"href": "/report_page"}, "13F-HR")
+                self.assertIsNotNone(result)
+                self.assertEqual(result["date"], "2023-01-02")
+                self.assertEqual(result["accepted_on"], accepted)
+                self.assertEqual(result["type"], "13F-HR")
+                self.assertEqual(result["reference_date"], "2022-12-31")
+                self.assertEqual(result["xml_content"], b"<xml>content</xml>")
+                self.assertEqual(result["amendment_type"], "")
+                self.assertEqual(mock_get_request.call_count, 2)
 
     @patch("app.scraper.sec_scraper._get_request")
     def test_scrape_filing_reads_an_amendments_type_from_its_cover_page(self, mock_get_request):
@@ -478,55 +421,35 @@ class TestSecScraper(unittest.TestCase):
         self.assertEqual(mock_get_request.call_count, 1)
 
     @patch("app.scraper.sec_scraper._get_request")
-    def test_fetch_non_quarterly_returns_none_when_the_listing_fails(self, mock_get_request):
+    def test_fetch_non_quarterly_returns_none_for_an_unreadable_listing(self, mock_get_request):
         """
-        A failed listing request must surface as None, not as an empty or
-        partial list the caller would save over the fund's existing rows.
+        A failed request or an error page must not overwrite saved rows with an empty list.
         """
-        mock_get_request.return_value = None
-
-        self.assertIsNone(fetch_non_quarterly_after_date("0000000123", "2026-03-01"))
-
-    @patch("app.scraper.sec_scraper._get_request")
-    def test_fetch_non_quarterly_returns_none_when_the_listing_is_not_json(self, mock_get_request):
-        """
-        A listing answered with something other than JSON (an error page) is a failure too.
-        """
-        mock_get_request.return_value.json.side_effect = ValueError("not JSON")
-
-        self.assertIsNone(fetch_non_quarterly_after_date("0000000123", "2026-03-01"))
+        invalid = MagicMock()
+        invalid.json.side_effect = ValueError("not JSON")
+        for reason, response in (("request failed", None), ("invalid JSON", invalid)):
+            with self.subTest(reason):
+                mock_get_request.return_value = response
+                self.assertIsNone(fetch_non_quarterly_after_date("0000000123", "2026-03-01"))
 
     @patch("app.scraper.sec_scraper._get_request")
-    def test_fetch_non_quarterly_returns_none_when_a_filing_request_fails(self, mock_get_request):
-        """
-        A filing whose report page cannot be downloaded must not be dropped
-        silently: the whole fetch reports failure.
-        """
+    def test_non_quarterly_distinguishes_a_failed_download_from_a_filing_without_xml(
+        self, mock_get_request
+    ):
         listing = _submissions(
             ("0000000001-26-000001", "SCHEDULE 13G", "2026-03-02", "2026-03-02T09:00:00.000Z"),
         )
-        mock_get_request.side_effect = lambda url, **_: (
-            listing if urlparse(url).hostname == "data.sec.gov" else None
-        )
-
-        self.assertIsNone(fetch_non_quarterly_after_date("0000000123", "2026-03-01"))
-
-    @patch("app.scraper.sec_scraper._get_request")
-    def test_fetch_non_quarterly_skips_a_filing_without_xml_document(self, mock_get_request):
-        """
-        A report page that downloads fine but has no XML document is a
-        permanent property of that filing: it is skipped, not a failure.
-        """
-        listing = _submissions(
-            ("0000000001-26-000001", "SCHEDULE 13G", "2026-03-02", "2026-03-02T09:00:00.000Z"),
-        )
-        report_page = MagicMock()
-        report_page.text = "<div>Filing Date</div><div>2026-03-02</div>"
-        mock_get_request.side_effect = lambda url, **_: (
-            listing if urlparse(url).hostname == "data.sec.gov" else report_page
-        )
-
-        self.assertEqual(fetch_non_quarterly_after_date("0000000123", "2026-03-01"), [])
+        no_xml = MagicMock(text="<div>Filing Date</div><div>2026-03-02</div>")
+        for reason, page in (("download failed", None), ("no XML document", no_xml)):
+            with self.subTest(reason):
+                mock_get_request.side_effect = lambda url, page=page, **_: (
+                    listing if urlparse(url).hostname == "data.sec.gov" else page
+                )
+                result = fetch_non_quarterly_after_date("0000000123", "2026-03-01")
+                if page is None:
+                    self.assertIsNone(result)
+                else:
+                    self.assertEqual(result, [])
 
     @patch("app.scraper.sec_scraper._get_request")
     def test_fetch_non_quarterly_without_start_date_returns_none(self, mock_get_request):

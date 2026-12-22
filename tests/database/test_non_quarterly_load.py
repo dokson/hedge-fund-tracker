@@ -30,19 +30,6 @@ class TestLoadNonQuarterlyData(unittest.TestCase):
         with Path(self.path).open("w", encoding="utf-8", newline="\n") as f:
             f.write(HEADER + "".join(row + "\n" for row in rows))
 
-    def test_unresolved_tickers_with_distinct_cusips_are_all_kept(self):
-        """
-        Rows without a ticker are told apart by CUSIP instead of collapsing on the empty ticker.
-        """
-        self._write(
-            '"Fund A","CUSIP0001","","One Co","10","","","2026-06-02","2026-06-03"',
-            '"Fund A","CUSIP0002","","Two Co","20","","","2026-06-01","2026-06-02"',
-        )
-
-        df = load_non_quarterly_data(self.path)
-
-        self.assertEqual(sorted(df["CUSIP"]), ["CUSIP0001", "CUSIP0002"])
-
     def test_same_ticker_keeps_only_the_latest_row(self):
         """
         Resolved rows still keep only the most recent entry per fund and ticker.

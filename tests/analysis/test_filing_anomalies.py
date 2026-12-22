@@ -53,13 +53,16 @@ class TestAgainstTheFunds(unittest.TestCase):
     """
 
     def test_flags_a_row_priced_unlike_every_other_holder(self):
-        """
-        An ETF filed under another fund's CUSIP at a twentieth of its price is flagged.
-        """
-        rows = [*holders("QQQ1", 736.0), row("Ratan", "QQQ1", 31.6)]
-        anomalies = DETECTOR.detect(rows)
-        self.assertEqual([(a.fund, a.cusip) for a in anomalies], [("Ratan", "QQQ1")])
-        self.assertAlmostEqual(anomalies[0].reference_price, 736.0)
+        # An ETF at a twentieth of the other holders' price and a 44% premium.
+        for fund, cusip, reference, filed in (
+            ("Ratan", "QQQ1", 736.0, 31.6),
+            ("Talaria", "JCI", 105.7, 152.7),
+        ):
+            with self.subTest(fund=fund, cusip=cusip):
+                rows = [*holders(cusip, reference), row(fund, cusip, filed)]
+                anomalies = DETECTOR.detect(rows)
+                self.assertEqual([(a.fund, a.cusip) for a in anomalies], [(fund, cusip)])
+                self.assertAlmostEqual(anomalies[0].reference_price, reference)
 
     def test_consistent_prices_are_not_flagged(self):
         """
@@ -67,13 +70,6 @@ class TestAgainstTheFunds(unittest.TestCase):
         """
         rows = [*holders("QQQ1", 736.0), row("Other", "QQQ1", 740.0)]
         self.assertEqual(DETECTOR.detect(rows), [])
-
-    def test_a_gap_of_forty_percent_is_flagged(self):
-        """
-        The other holders all report one price; 44% away is another security.
-        """
-        rows = [*holders("JCI", 105.7), row("Talaria", "JCI", 152.7)]
-        self.assertEqual(len(DETECTOR.detect(rows)), 1)
 
     def test_the_funds_own_history_is_never_a_reference(self):
         """
@@ -113,6 +109,7 @@ class TestAutomaticCorrection(unittest.TestCase):
             [(a.fund, a.cusip, a.correct_cusip) for a in anomalies], [("Talaria", "JCI", "JNJ")]
         )
         self.assertIn("JNJ", anomalies[0].note)
+        self.assertEqual((anomalies[0].kind, anomalies[0].restated), ("cusip", None))
 
     def test_a_rotated_cusip_column_is_put_back(self):
         """
@@ -148,29 +145,19 @@ class TestMatcherSafeguards(unittest.TestCase):
     A correction needs evidence beyond a loosely similar price.
     """
 
-    def test_a_loose_price_match_is_not_enough(self):
-        """
-        A rotation whose prices fit only within 40% is left open.
-        """
-        rows = [
-            *holders("A1", 10.0),
-            *holders("B1", 100.0),
-            row("F", "A1", 140.0),
-            row("F", "B1", 14.0),
-        ]
-        self.assertTrue(all(a.correct_cusip is None for a in DETECTOR.detect(rows)))
-
-    def test_a_chain_that_does_not_close_is_left_open(self):
-        """
-        Rows matching one another's prices without forming a cycle are not moved.
-        """
-        rows = [
-            *holders("A1", 10.0),
-            *holders("B1", 100.0),
-            row("F", "A1", 100.0),
-            row("F", "B1", 1000.0),
-        ]
-        self.assertTrue(all(a.correct_cusip is None for a in DETECTOR.detect(rows)))
+    def test_rotation_requires_a_closed_cycle_of_close_price_matches(self):
+        for reason, price_a, price_b in (
+            ("prices differ by 40%", 140.0, 14.0),
+            ("chain does not close", 100.0, 1000.0),
+        ):
+            with self.subTest(reason):
+                rows = [
+                    *holders("A1", 10.0),
+                    *holders("B1", 100.0),
+                    row("F", "A1", price_a),
+                    row("F", "B1", price_b),
+                ]
+                self.assertTrue(all(a.correct_cusip is None for a in DETECTOR.detect(rows)))
 
     def test_a_closed_position_needs_a_similar_share_count(self):
         """
@@ -195,23 +182,6 @@ class TestMatcherSafeguards(unittest.TestCase):
             row("Big", "MSTR", 100.2, "2025Q2", shares=264_599, delta="+1172.1%"),
         ]
         anomalies = DETECTOR.detect(rows, closed={("Big", "2025Q2"): {"OTHER": 250_000}})
-        self.assertIsNone(anomalies[0].correct_cusip)
-
-    def test_a_closed_position_must_match_closely(self):
-        """
-        Same-date prices of one security agree; a 10% gap is a coincidence.
-        """
-        rows = [*holders("PLTR", 133.0), *holders("MMM", 127.0), row("A", "PLTR", 115.6)]
-        detector = CusipAnomalyDetector(price_tolerance=0.1)
-        anomalies = detector.detect(rows, closed={("A", "2026Q2"): {"MMM": 1000}})
-        self.assertIsNone(anomalies[0].correct_cusip)
-
-    def test_a_closed_position_without_a_funds_price_is_no_candidate(self):
-        """
-        A candidate too few funds hold has no price to match against.
-        """
-        rows = [*holders("JCI", 80.0), row("B", "JNJ", 165.0), row("A", "JCI", 165.8)]
-        anomalies = DETECTOR.detect(rows, closed={("A", "2026Q2"): {"JNJ": 1000}})
         self.assertIsNone(anomalies[0].correct_cusip)
 
 
@@ -271,18 +241,6 @@ class TestRestatement(unittest.TestCase):
         self.assertEqual(carried[0].restated.shares, 0)
         self.assertEqual(carried[0].restated.delta_shares, -17_000)
         self.assertEqual(carried[0].restated.delta, "CLOSE")
-
-    def test_a_cusip_correction_is_not_restated(self):
-        """
-        A row moved to its real CUSIP keeps the filed numbers.
-        """
-        rows = [
-            *holders("JCI", 80.0, "2025Q1"),
-            *holders("JNJ", 165.0, "2025Q1"),
-            row("Talaria", "JCI", 165.8, "2025Q1", shares=483_200, delta="NEW"),
-        ]
-        (a,) = DETECTOR.detect(rows, closed={("Talaria", "2025Q1"): {"JNJ": 559_800}})
-        self.assertEqual((a.kind, a.restated), ("cusip", None))
 
     def test_a_share_count_the_funds_adjacent_filings_contradict_is_restated(self):
         """

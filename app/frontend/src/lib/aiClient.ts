@@ -31,11 +31,11 @@ export const AI_PROVIDERS: AIProvider[] = [
     hint: "gsk_…",
   },
   {
-    id: "ollama",
-    name: "Ollama",
-    envKey: "OLLAMA_API_KEY",
-    link: "https://ollama.com/settings/keys",
-    hint: "id.secret",
+    id: "nvidia",
+    name: "NVIDIA",
+    envKey: "NVIDIA_API_KEY",
+    link: "https://build.nvidia.com/settings/api-keys",
+    hint: "nvapi-…",
   },
   {
     id: "openrouter",

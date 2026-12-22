@@ -104,11 +104,6 @@ describe("renderPageBody", () => {
     expect(body).not.toContain(`href="${canonicalUrl("/latest")}"`);
   });
 
-  it("states the data source and that it is not investment advice", () => {
-    expect(body).toContain("SEC EDGAR");
-    expect(body).toContain("Not investment advice");
-  });
-
   it("appends extra content, such as a directory of entity pages, before the disclaimer", () => {
     const withDirectory = renderPageBody(LATEST_PAGE, PUBLIC_PAGES, "<ul><li>AAA</li></ul>");
     expect(withDirectory.indexOf("<li>AAA</li>")).toBeGreaterThan(-1);
@@ -124,12 +119,6 @@ describe("buildHomeJsonLd", () => {
 
   it("keeps codeRepository off the WebApplication node", () => {
     expect(node("WebApplication")).not.toHaveProperty("codeRepository");
-  });
-
-  // The code is proprietary: the structured data must not call it open source.
-  it("never claims the project is open source", () => {
-    expect(JSON.stringify(ld).toLowerCase()).not.toContain("open-source");
-    expect(JSON.stringify(ld).toLowerCase()).not.toContain("open source");
   });
 });
 

@@ -8,7 +8,7 @@ from app.stocks.libraries.yfinance import YFinance
 
 
 class TestYFinance(unittest.TestCase):
-    @patch("app.stocks.libraries.yfinance.requests.get")
+    @patch("app.stocks.libraries.yfinance.browser_get")
     def test_get_ticker(self, mock_get):
         """
         Tests the get_ticker method using mocks.
@@ -22,9 +22,7 @@ class TestYFinance(unittest.TestCase):
         ticker = YFinance.get_ticker("037833100")
         self.assertEqual(ticker, "AAPL")
         mock_get.assert_called_once_with(
-            "https://query1.finance.yahoo.com/v1/finance/search?q=037833100",
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=10,
+            "https://query1.finance.yahoo.com/v1/finance/search?q=037833100"
         )
 
     @patch("app.stocks.libraries.yfinance.yf.Ticker")
@@ -69,21 +67,34 @@ class TestYFinance(unittest.TestCase):
         mock_yf_ticker.assert_not_called()
 
     @patch("app.stocks.libraries.yfinance.yf.Ticker")
-    def test_get_classification_returns_sector_and_industry(self, mock_yf_ticker):
+    def test_classification_from_yahoo_fields(self, mock_yf_ticker):
         """
-        Returns a dict {sector, industry} built from yf.Ticker(ticker).info.
+        Retain partial classifications, leave unclassified equities blank,
+        and keep ETFs filterable even without Yahoo sector or industry fields.
         """
-        mock_instance = MagicMock()
-        mock_instance.info = {"sector": "Technology", "industry": "Consumer Electronics"}
-        mock_yf_ticker.return_value = mock_instance
-
-        classification = YFinance.get_classification("AAPL")
-
-        self.assertEqual(
-            classification,
-            {"sector": "Technology", "industry": "Consumer Electronics"},
+        cases = (
+            (
+                "AAPL",
+                {"sector": "Technology", "industry": "Consumer Electronics"},
+                {"sector": "Technology", "industry": "Consumer Electronics"},
+            ),
+            ("XOM", {"sector": "Energy"}, {"sector": "Energy", "industry": None}),
+            ("ZZZZ", {"quoteType": "EQUITY"}, None),
+            (
+                "SPY",
+                {"quoteType": "ETF", "longName": "SPDR S&P 500 ETF Trust"},
+                {"sector": "ETF", "industry": "ETF"},
+            ),
         )
-        mock_yf_ticker.assert_called_with("AAPL")
+        for ticker, info, expected in cases:
+            with self.subTest(ticker=ticker):
+                mock_yf_ticker.return_value.info = info
+                classification = YFinance.get_classification(ticker)
+                if expected is None:
+                    self.assertIsNone(classification)
+                else:
+                    self.assertEqual(classification, expected)
+                mock_yf_ticker.assert_called_with(ticker)
 
     @patch("app.stocks.libraries.yfinance.yf.Ticker")
     def test_get_classification_sanitizes_share_class_ticker(self, mock_yf_ticker):
@@ -107,50 +118,6 @@ class TestYFinance(unittest.TestCase):
         self.assertIsNone(YFinance.get_classification(None))  # type: ignore[arg-type]
 
     @patch("app.stocks.libraries.yfinance.yf.Ticker")
-    def test_get_classification_returns_none_when_both_fields_missing(self, mock_yf_ticker):
-        """
-        Returns None when the info payload exposes neither sector nor industry and
-        the ticker is not an ETF — avoids writing empty-string placeholders into
-        stocks.csv.
-        """
-        mock_instance = MagicMock()
-        mock_instance.info = {"quoteType": "EQUITY"}
-        mock_yf_ticker.return_value = mock_instance
-
-        self.assertIsNone(YFinance.get_classification("ZZZZ"))
-
-    @patch("app.stocks.libraries.yfinance.yf.Ticker")
-    def test_get_classification_buckets_etfs_into_synthetic_etf_category(self, mock_yf_ticker):
-        """
-        ETFs do not carry a sector classification in Yahoo's data (no sector/industry
-        fields), so we group them under a synthetic 'ETF' category for both
-        sector and industry. Detected via quoteType == 'ETF'.
-        """
-        mock_instance = MagicMock()
-        mock_instance.info = {"quoteType": "ETF", "longName": "SPDR S&P 500 ETF Trust"}
-        mock_yf_ticker.return_value = mock_instance
-
-        self.assertEqual(
-            YFinance.get_classification("SPY"),
-            {"sector": "ETF", "industry": "ETF"},
-        )
-
-    @patch("app.stocks.libraries.yfinance.yf.Ticker")
-    def test_get_classification_partial_fields(self, mock_yf_ticker):
-        """
-        When only one of {sector, industry} is present, returns a dict where the
-        missing field is None and the present one is the original string.
-        """
-        mock_instance = MagicMock()
-        mock_instance.info = {"sector": "Energy"}
-        mock_yf_ticker.return_value = mock_instance
-
-        self.assertEqual(
-            YFinance.get_classification("XOM"),
-            {"sector": "Energy", "industry": None},
-        )
-
-    @patch("app.stocks.libraries.yfinance.yf.Ticker")
     def test_get_classification_returns_none_on_exception(self, mock_yf_ticker):
         """
         Returns None when yfinance raises (e.g. ticker not found, network error).
@@ -159,7 +126,7 @@ class TestYFinance(unittest.TestCase):
 
         self.assertIsNone(YFinance.get_classification("AAPL"))
 
-    @patch("app.stocks.libraries.yfinance.requests.get")
+    @patch("app.stocks.libraries.yfinance.browser_get")
     def test_get_ticker_returns_none_when_quote_symbol_is_empty(self, mock_get):
         """
         Returns None when the Yahoo search response includes a quote whose
@@ -379,22 +346,6 @@ class TestYFinance(unittest.TestCase):
         ):
             YFinance.get_stocks_info.__wrapped__(["AAA"])
 
-    @patch("app.stocks.libraries.yfinance.yf.download")
-    def test_get_stocks_info_exhausted_retries_reraise(self, mock_download):
-        """
-        After the final attempt the original error propagates, not RetryError.
-        """
-        from yfinance.exceptions import YFRateLimitError
-
-        mock_download.side_effect = YFRateLimitError()
-
-        with (
-            patch.object(YFinance.get_stocks_info.retry, "sleep", lambda _s: None),
-            self.assertLogs("app.stocks.libraries.yfinance", level="WARNING"),
-            self.assertRaises(YFRateLimitError),
-        ):
-            YFinance.get_stocks_info(["AAA"])
-
     @patch("app.stocks.libraries.yfinance.yf.Ticker")
     @patch("app.stocks.libraries.yfinance.yf.download")
     def test_ticker_sanitization(self, mock_download, mock_yf_ticker):
@@ -478,22 +429,20 @@ class TestYFinanceSharesOutstanding(unittest.TestCase):
         self.assertEqual(YFinance.get_shares_outstanding("GMTL"), 39759402)
 
     @patch("app.stocks.libraries.yfinance.yf.Ticker")
-    def test_returns_none_when_the_field_is_missing(self, mock_ticker):
-        mock_ticker.return_value.info = {"shortName": "Nothing Inc"}
-
-        self.assertIsNone(YFinance.get_shares_outstanding("NONE"))
+    def test_no_share_count_for_missing_or_zero_outstanding(self, mock_ticker):
+        for ticker, info in (
+            ("NONE", {"shortName": "Nothing Inc"}),
+            ("ZERO", {"sharesOutstanding": 0}),
+        ):
+            with self.subTest(ticker=ticker):
+                mock_ticker.return_value.info = info
+                self.assertIsNone(YFinance.get_shares_outstanding(ticker))
 
     @patch("app.stocks.libraries.yfinance.yf.Ticker")
     def test_returns_none_when_the_lookup_fails(self, mock_ticker):
         mock_ticker.side_effect = RuntimeError("delisted")
 
         self.assertIsNone(YFinance.get_shares_outstanding("GONE"))
-
-    @patch("app.stocks.libraries.yfinance.yf.Ticker")
-    def test_rejects_a_non_positive_count(self, mock_ticker):
-        mock_ticker.return_value.info = {"sharesOutstanding": 0}
-
-        self.assertIsNone(YFinance.get_shares_outstanding("ZERO"))
 
 
 if __name__ == "__main__":

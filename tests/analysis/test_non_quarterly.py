@@ -61,37 +61,23 @@ class TestGetNonQuarterlyFilingsDataframe(unittest.TestCase):
             "xml_content": b"<mock/>",
         }
 
-    def test_denomination_match_is_case_insensitive(
+    def test_fund_matches_by_case_insensitive_denomination_or_owner_cik(
         self, mock_xml, _mock_resolve, _mock_price, mock_issue
     ):
-        """
-        A filing whose Owner matches the fund denomination (any case) is kept
-        and valued at price * shares.
-        """
-        mock_xml.return_value = _schedule_df(DENOMINATION.upper(), "0002222222")
-
-        result = get_non_quarterly_filings_dataframe([self._filing()], DENOMINATION, FUND_CIK)
-
-        assert result is not None
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result.iloc[0]["Shares"], 1000)
-        self.assertEqual(result.iloc[0]["Value"], format_value(10000))
-        mock_issue.assert_not_called()
-
-    def test_cik_fallback_when_denomination_differs(
-        self, mock_xml, _mock_resolve, _mock_price, mock_issue
-    ):
-        """
-        When the Owner string does not match, the row is still kept if the
-        Owner CIK matches the fund, without opening a GitHub issue.
-        """
-        mock_xml.return_value = _schedule_df("Some Other Legal Name", FUND_CIK)
-
-        result = get_non_quarterly_filings_dataframe([self._filing()], DENOMINATION, FUND_CIK)
-
-        assert result is not None
-        self.assertEqual(len(result), 1)
-        mock_issue.assert_not_called()
+        for owner, cik in (
+            (DENOMINATION.upper(), "0002222222"),
+            ("Some Other Legal Name", FUND_CIK),
+        ):
+            with self.subTest(owner=owner, cik=cik):
+                mock_xml.return_value = _schedule_df(owner, cik)
+                result = get_non_quarterly_filings_dataframe(
+                    [self._filing()], DENOMINATION, FUND_CIK
+                )
+                assert result is not None
+                self.assertEqual(len(result), 1)
+                self.assertEqual(result.iloc[0]["Shares"], 1000)
+                self.assertEqual(result.iloc[0]["Value"], format_value(10000))
+                mock_issue.assert_not_called()
 
     def test_no_match_opens_issue_and_returns_none(
         self, mock_xml, _mock_resolve, _mock_price, mock_issue
@@ -244,35 +230,25 @@ class TestUpdateQuarterWithNqFilings(unittest.TestCase):
         self.assertEqual(closed_row["Delta"], "CLOSE")
         self.assertEqual(closed_row["Shares"], 0)
 
-    def test_reduced_position_with_price_rise_has_negative_delta_value(self):
+    def test_price_rise_does_not_turn_a_sale_or_unchanged_position_into_a_buy(self):
         """
-        A reduced stake must yield a negative value delta even when the stock
-        price rose enough that the new market value exceeds the 13F value.
+        The stock rose from $10 to $13. Only the shares traded contribute to the delta.
         """
-        nq = self._nq_df([("Fund A", "CUSIP0001", "TICK0001", "Alpha Co", 90, "1.17K")])
-
-        with patch("app.analysis.non_quarterly.load_non_quarterly_data", return_value=nq):
-            result = update_quarter_with_nq_filings(self._quarter_df(), ["Fund A"])
-
-        row = result[(result["Fund"] == "Fund A") & (result["CUSIP"] == "CUSIP0001")].iloc[0]
-        self.assertEqual(row["Shares"], 90)
-        self.assertEqual(row["Delta_Shares"], -10)
-        self.assertAlmostEqual(row["Delta_Value_Num"], -130.0)
-        self.assertAlmostEqual(row["Delta"], -10.0)
-
-    def test_unchanged_position_has_zero_delta_value_despite_price_drift(self):
-        """
-        An amendment reporting the same share count is not a trade: the value
-        delta must be zero no matter how much the price moved since quarter-end.
-        """
-        nq = self._nq_df([("Fund A", "CUSIP0001", "TICK0001", "Alpha Co", 100, "1.3K")])
-
-        with patch("app.analysis.non_quarterly.load_non_quarterly_data", return_value=nq):
-            result = update_quarter_with_nq_filings(self._quarter_df(), ["Fund A"])
-
-        row = result[(result["Fund"] == "Fund A") & (result["CUSIP"] == "CUSIP0001")].iloc[0]
-        self.assertEqual(row["Delta_Shares"], 0)
-        self.assertEqual(row["Delta_Value_Num"], 0.0)
+        for shares, value, delta_shares, delta_value in (
+            (90, "1.17K", -10, -130.0),
+            (100, "1.3K", 0, 0.0),
+        ):
+            with self.subTest(shares=shares):
+                nq = self._nq_df([("Fund A", "CUSIP0001", "TICK0001", "Alpha Co", shares, value)])
+                with patch("app.analysis.non_quarterly.load_non_quarterly_data", return_value=nq):
+                    result = update_quarter_with_nq_filings(self._quarter_df(), ["Fund A"])
+                row = result[(result["Fund"] == "Fund A") & (result["CUSIP"] == "CUSIP0001")].iloc[
+                    0
+                ]
+                self.assertEqual(row["Shares"], shares)
+                self.assertEqual(row["Delta_Shares"], delta_shares)
+                self.assertEqual(row["Delta_Value_Num"], delta_value)
+                self.assertAlmostEqual(row["Delta"], float(delta_shares))
 
     def test_fund_without_13f_keeps_only_nq_active_rows(self):
         """
@@ -313,17 +289,25 @@ class TestUpdateQuarterWithNqFilings(unittest.TestCase):
                 self.assertEqual(row.iloc[0]["Shares"], shares)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestNormalizeToListedUnits(unittest.TestCase):
     FILINGS = pd.DataFrame(
         [
             # A 13G on a foreign issuer: the count is in ordinary shares.
-            {"Ticker": "ADRX", "Shares": 24_699_825, "Class_Pct": 12.7},
+            {
+                "Ticker": "ADRX",
+                "Shares": 24_699_825,
+                "Class_Pct": 12.7,
+                "ADS_Ratio": float("nan"),
+                "US_Issuer": False,
+            },
             # A Form 4 carries no percentage of class and must be left alone.
-            {"Ticker": "PLAIN", "Shares": 1_000, "Class_Pct": float("nan")},
+            {
+                "Ticker": "PLAIN",
+                "Shares": 1_000,
+                "Class_Pct": float("nan"),
+                "ADS_Ratio": float("nan"),
+                "US_Issuer": float("nan"),
+            },
         ]
     )
 
@@ -337,18 +321,22 @@ class TestNormalizeToListedUnits(unittest.TestCase):
         self.assertEqual(result.loc[1, "Shares"], 1_000)
 
     @patch("app.analysis.non_quarterly.YFinance.get_shares_outstanding")
-    def test_a_domestic_filing_is_left_at_its_filed_count(self, mock_outstanding):
-        mock_outstanding.return_value = 194_486_811
-
-        result = _normalize_to_listed_units(self.FILINGS.copy())
-
-        self.assertEqual(result.loc[0, "Shares"], 24_699_825)
+    def test_no_evidence_of_a_ratio_leaves_the_filing_untouched(self, mock_outstanding):
+        for outstanding in (194_486_811, None):
+            with self.subTest(outstanding=outstanding):
+                mock_outstanding.return_value = outstanding
+                result = _normalize_to_listed_units(self.FILINGS.copy())
+                self.assertEqual(result.loc[0, "Shares"], 24_699_825)
 
     @patch("app.analysis.non_quarterly.YFinance.get_shares_outstanding")
-    def test_an_unavailable_share_count_leaves_the_filing_untouched(self, mock_outstanding):
-        mock_outstanding.return_value = None
+    def test_a_us_issuer_is_never_restated_from_a_stale_share_count(self, mock_outstanding):
+        """
+        A reverse split or share issue the provider lags behind can look exactly
+        like a whole depositary ratio (five here), but a US issuer has no receipts.
+        """
+        mock_outstanding.return_value = 39_759_402
 
-        result = _normalize_to_listed_units(self.FILINGS.copy())
+        result = _normalize_to_listed_units(self.FILINGS.assign(US_Issuer=True))
 
         self.assertEqual(result.loc[0, "Shares"], 24_699_825)
 

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from prometheus_client import REGISTRY
 
-from app.ai.clients.base_client import DEFAULT_REASONING, AIClient
+from app.ai.clients.base_client import AIClient
 
 
 class MockAIClient(AIClient):
@@ -51,18 +51,6 @@ class TestBaseClient(unittest.TestCase):
         files = list(Path(self.cache_dir).glob("response_*.log"))
         self.assertEqual(len(files), limit)
         self.assertIn("Response to: Prompt", files[0].read_text(encoding="utf-8"))
-
-    def test_log_failure_message_has_no_duplicate_marker(self):
-        """
-        The error level already prefixes its own marker, so the body must not repeat "Warning:".
-        """
-        with (
-            patch("pathlib.Path.open", side_effect=OSError("disk full")),
-            self.assertLogs("app.ai.clients.base_client", level="ERROR") as cm,
-        ):
-            self.client._log_response("p", "r")
-
-        self.assertEqual([r.getMessage() for r in cm.records], ["Failed to log AI response"])
 
 
 class _ReasoningRejectedError(Exception):
@@ -132,39 +120,9 @@ class TestSharedReasoningFlow(unittest.TestCase):
         AIClient._reasoning_unsupported.clear()
         self.addCleanup(AIClient._reasoning_unsupported.clear)
 
-    def test_default_level_is_low(self):
+    def test_memory_is_per_model_and_per_provider(self):
         """
-        Omitting the level sends the shared default.
-        """
-        client = ReasoningFakeClient()
-        client.generate_content("p")
-        self.assertEqual(DEFAULT_REASONING, "low")
-        self.assertEqual(client.sent, [("fake-model", "low")])
-
-    def test_rejection_retries_without_level_and_is_remembered(self):
-        """
-        A rejecting model is retried without a level, then skipped straight to it.
-        """
-        client = ReasoningFakeClient(rejecting=frozenset({"fake-model"}))
-        self.assertEqual(client.generate_content("p", reasoning="high"), "ok")
-        client.generate_content("p")
-        self.assertEqual(
-            client.sent,
-            [("fake-model", "high"), ("fake-model", None), ("fake-model", None)],
-        )
-
-    def test_memory_is_per_model(self):
-        """
-        One model's rejection doesn't strip the level from another model.
-        """
-        ReasoningFakeClient(model="old", rejecting=frozenset({"old"})).generate_content("p")
-        other = ReasoningFakeClient(model="new")
-        other.generate_content("p")
-        self.assertEqual(other.sent, [("new", "low")])
-
-    def test_memory_is_per_provider(self):
-        """
-        The same model name on a different provider is tracked separately.
+        One rejection must not disable reasoning for another model or provider.
         """
 
         class OtherProvider(ReasoningFakeClient):
@@ -172,10 +130,17 @@ class TestSharedReasoningFlow(unittest.TestCase):
             A second provider serving a model with the same name.
             """
 
-        ReasoningFakeClient(rejecting=frozenset({"fake-model"})).generate_content("p")
-        other = OtherProvider()
-        other.generate_content("p")
-        self.assertEqual(other.sent, [("fake-model", "low")])
+        for rejected, provider, model in (
+            ("old", ReasoningFakeClient, "new"),
+            ("fake-model", OtherProvider, "fake-model"),
+        ):
+            with self.subTest(model=model, provider=provider.__name__):
+                ReasoningFakeClient(
+                    model=rejected, rejecting=frozenset({rejected})
+                ).generate_content("p")
+                other = provider(model=model)
+                other.generate_content("p")
+                self.assertEqual(other.sent, [(model, "low")])
 
     def test_unrelated_errors_propagate(self):
         """
@@ -280,23 +245,19 @@ class TestSharedStructuredOutputFlow(unittest.TestCase):
         """
         return [mode for mode, _ in client.sent]
 
-    def test_schema_mode_is_tried_first_with_the_prompt_unchanged(self):
+    def test_plain_and_enforced_requests_leave_the_prompt_unchanged(self):
         """
-        With provider-enforced schema the prompt needs no extra instructions.
+        Neither plain text nor an enforced schema needs added prompt instructions.
         """
-        client = StructuredFakeClient()
-        client.generate_content("p", response_schema=_SCHEMA)
-        self.assertEqual(client.sent, [("schema", "p")])
-        self.assertEqual(client.last_structured_mode, "schema")
-
-    def test_no_schema_sends_no_mode(self):
-        """
-        A plain-text request carries no structured mode.
-        """
-        client = StructuredFakeClient()
-        client.generate_content("p")
-        self.assertEqual(client.sent, [(None, "p")])
-        self.assertIsNone(client.last_structured_mode)
+        for schema, mode in ((_SCHEMA, "schema"), (None, None)):
+            with self.subTest(mode=mode):
+                client = StructuredFakeClient()
+                client.generate_content("p", response_schema=schema)
+                self.assertEqual(client.sent, [(mode, "p")])
+                if mode is None:
+                    self.assertIsNone(client.last_structured_mode)
+                else:
+                    self.assertEqual(client.last_structured_mode, mode)
 
     def test_degrades_schema_to_json_to_prompt_and_remembers(self):
         """

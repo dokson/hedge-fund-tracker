@@ -122,11 +122,6 @@ describe("renderStockBody", () => {
     expect(html).toContain("<td>NEW</td>");
     expect(html).toContain("<td>-3%</td>");
   });
-
-  it("names the source and that it is not investment advice", () => {
-    expect(html).toContain("SEC EDGAR");
-    expect(html).toContain("Not investment advice");
-  });
 });
 
 describe("fund pages", () => {

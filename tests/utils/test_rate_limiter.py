@@ -1,6 +1,6 @@
 import unittest
 
-from app.scraper.rate_limiter import RateLimiter
+from app.utils.rate_limiter import RateLimiter
 
 
 class _FakeClock:

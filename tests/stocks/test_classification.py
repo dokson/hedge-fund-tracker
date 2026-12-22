@@ -259,22 +259,12 @@ class TestLlmClassify(unittest.TestCase):
         self.assertEqual(kwargs["reasoning"], "low")
         self.assertIn("enum", kwargs["response_schema"]["properties"]["industry"])
 
-    def test_gemini_error_uses_groq(self):
-        """
-        A Gemini exception falls back to Groq.
-        """
-        result, _, groq_cls = self._run(gemini=RuntimeError("boom"))
-        self.assertEqual(result, "Software - Application")
-        groq_cls.assert_called_once()
-
-    def test_non_vocabulary_answer_falls_back(self):
-        """
-        An answer outside the vocabulary (or unparseable) is not trusted.
-        """
-        result, _, _ = self._run(gemini='{"industry": "Made Up Industry"}')
-        self.assertEqual(result, "Software - Application")
-        result, _, _ = self._run(gemini="not json")
-        self.assertEqual(result, "Software - Application")
+    def test_groq_fallback_when_gemini_fails_or_answers_invalidly(self):
+        for answer in (RuntimeError("boom"), '{"industry": "Made Up Industry"}', "not json"):
+            with self.subTest(answer=answer):
+                result, _, groq_cls = self._run(gemini=answer)
+                self.assertEqual(result, "Software - Application")
+                groq_cls.assert_called_once()
 
     def test_both_fail_returns_none(self):
         """

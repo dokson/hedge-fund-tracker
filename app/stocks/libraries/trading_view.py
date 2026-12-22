@@ -3,12 +3,12 @@ import re
 from datetime import date
 
 import pandas as pd
-from curl_cffi import requests
 from curl_cffi.requests.exceptions import RequestException
 from tvDatafeed import Interval as TvInterval
 from tvDatafeed import TvDatafeed
 
 from app.stocks.libraries.base_library import FinanceLibrary
+from app.stocks.utils.browser_http import browser_get
 from app.stocks.utils.identifiers import cusip_to_isin, normalize_ticker
 from app.utils.logger import get_logger, log_safe
 from app.utils.strings import format_string
@@ -35,10 +35,6 @@ class TradingView(FinanceLibrary):
     US_EXCHANGES = {"NASDAQ", "NYSE", "AMEX", "ARCA", "BATS", "OTC", "NYSE Arca", "CBOE"}
     SYMBOL_SEARCH_URL = "https://symbol-search.tradingview.com/symbol_search/"
     SYMBOL_SEARCH_HEADERS = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-        ),
         "Referer": "https://www.tradingview.com/",
         "Origin": "https://www.tradingview.com",
         "Accept": "application/json",
@@ -54,7 +50,7 @@ class TradingView(FinanceLibrary):
         """
         params = {"text": query, "hl": "1", "lang": "en", "domain": "production"}
         try:
-            response = requests.get(
+            response = browser_get(
                 TradingView.SYMBOL_SEARCH_URL,
                 params=params,
                 headers=TradingView.SYMBOL_SEARCH_HEADERS,

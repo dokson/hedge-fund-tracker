@@ -67,7 +67,7 @@ class GoogleAIClient(AIClient):
     Google AI client implementation for Gemini models.
     """
 
-    DEFAULT_MODEL = "gemini-3.8-flash"
+    DEFAULT_MODEL = "gemini-4-hydrogen"
 
     # Model to switch to, within the same call, when the primary model is
     # overloaded (503 UNAVAILABLE), rate-limited (429) or silent past the timeout:

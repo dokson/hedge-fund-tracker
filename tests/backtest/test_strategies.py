@@ -37,42 +37,19 @@ class TestStrategies(unittest.TestCase):
     Tests for per-strategy screen selection.
     """
 
-    def test_consensus_ranks_by_net_buyers_top_n(self):
-        """
-        Consensus Buys selects the highest Net_Buyers, capped at top_n.
-        """
-        spec = strategy_by_id("consensus")
-        tickers = list(select_screen(_frame(), spec, threshold=1, top_n=2)["Ticker"])
-        self.assertEqual(tickers, ["BBB", "AAA"])  # 12, 8
-
-    def test_increasing_keeps_only_positive_delta_pct(self):
-        """
-        Increasing ranks by Δ% (descending), excludes all-new (infinite) names,
-        applies min-holders, and keeps only positive deltas.
-        """
-        spec = strategy_by_id("increasing")
-        tickers = list(select_screen(_frame(), spec, threshold=15, top_n=10)["Ticker"])
-        # holders>=15: AAA(30), BBB(5), DDD(-25); positive only, desc -> [AAA, BBB]
-        self.assertEqual(tickers, ["AAA", "BBB"])
-
-    def test_decreasing_ranks_by_negative_dollar_change_no_min_holders(self):
-        """
-        Decreasing ranks by Total_Delta_Value (dollar reduction), keeps only
-        negative changes, biggest reduction first, and applies no min-holders.
-        """
-        spec = strategy_by_id("decreasing")
-        tickers = list(select_screen(_frame(), spec, threshold=15, top_n=10)["Ticker"])
-        # negative Δ$: DDD(-300), EEE(-50); ascending -> [DDD, EEE] (holder count irrelevant)
-        self.assertEqual(tickers, ["DDD", "EEE"])
-
-    def test_avg_portfolio_uses_min_holders_no_cap(self):
-        """
-        Avg Portfolio filters by min holders and is not capped at top_n.
-        """
-        spec = strategy_by_id("avg_portfolio")
-        tickers = list(select_screen(_frame(), spec, threshold=15, top_n=30)["Ticker"])
-        # holders>=15: AAA(10), BBB(5), DDD(3); sorted by Avg% desc
-        self.assertEqual(tickers, ["AAA", "BBB", "DDD"])
+    def test_strategy_filters_and_ranking(self):
+        frame = _frame()
+        for strategy, threshold, top_n, expected in (
+            ("consensus", 1, 2, ["BBB", "AAA"]),  # Highest net buyers, capped
+            ("increasing", 15, 10, ["AAA", "BBB"]),  # Positive percentage changes
+            ("decreasing", 15, 10, ["DDD", "EEE"]),  # Largest dollar cuts, no holder floor
+            ("avg_portfolio", 15, 30, ["AAA", "BBB", "DDD"]),  # Largest average weights
+        ):
+            with self.subTest(strategy=strategy):
+                screen = select_screen(
+                    frame, strategy_by_id(strategy), threshold=threshold, top_n=top_n
+                )
+                self.assertEqual(list(screen["Ticker"]), expected)
 
 
 if __name__ == "__main__":

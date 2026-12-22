@@ -377,6 +377,58 @@ class TestXmlToDataframeSchedule(unittest.TestCase):
         self.assertEqual(row["Shares"], 54364)
         self.assertEqual(row["CUSIP"], "123456789")
 
+    def test_stated_depositary_ratio(self):
+        """
+        The ratio is read from the wordings filers use; a percentage or a share
+        count next to "represents" is not one, nor are two conflicting ratios.
+        """
+        cases = (
+            (
+                "American Depositary Shares, or ADSs, each representing twenty-five common shares",
+                25,
+            ),
+            ("Elevra Lithium Limited American Depository Shares Representing 10 Ord Shs", 10),
+            ('American Depositary Shares ("ADSs"), each representing 20 Class B Shares', 20),
+            ("ADSs. Each one ADS represents four ordinary shares. No CUSIP assigned.", 4),
+            ("The number of ADS owned represents 6.38% of the outstanding shares", None),
+            ("ADSs representing 8,148,280 ordinary shares", None),
+            ("Each ADS represents two shares. Each ADS represents five shares.", None),
+            ("Common Stock, no par value", None),
+        )
+        for wording, expected in cases:
+            with self.subTest(wording):
+                xml = self.SCHEDULE_XML.replace(
+                    "</classPercent>", f"</classPercent><comments>{wording}</comments>"
+                )
+
+                ratio = xml_to_dataframe_schedule(xml).iloc[0]["ADS_Ratio"]
+
+                self.assertEqual(None if pd.isna(ratio) else ratio, expected)
+
+    def test_class_title_ratio_wins_over_another_issuer_cited_in_the_text(self):
+        """
+        A joint filing can cite another issuer's receipts further down.
+        """
+        xml = self.SCHEDULE_XML.replace(
+            "<dateOfEvent>",
+            "<securitiesClassTitle>ADSs, each representing ten shares</securitiesClassTitle>"
+            "<comments>ADSs, each representing 20 shares of Other SA</comments><dateOfEvent>",
+        )
+
+        self.assertEqual(xml_to_dataframe_schedule(xml).iloc[0]["ADS_Ratio"], 10)
+
+    def test_us_issuer_is_told_from_the_issuer_address(self):
+        """
+        EDGAR codes a US state with letters and a foreign country with a digit;
+        a missing address is not evidence of a US issuer.
+        """
+        for state, expected in (("NC", True), ("C0", False), (None, False)):
+            with self.subTest(state=state):
+                address = f"<com:stateOrCountry>{state}</com:stateOrCountry>" if state else ""
+                xml = self.NEW_SCHEMA_XML.replace("</issuerInfo>", f"{address}</issuerInfo>")
+
+                self.assertEqual(xml_to_dataframe_schedule(xml).iloc[0]["US_Issuer"], expected)
+
     def test_non_numeric_shares_coerced_to_zero(self):
         """
         A missing/garbage aggregate amount becomes 0 rather than crashing the
@@ -435,28 +487,13 @@ class TestXmlToDataframe4(unittest.TestCase):
         self.assertEqual(row["Owner"], "JANE INSIDER")
         self.assertEqual(row["Date"], pd.Timestamp("2026-04-10"))
 
-    def test_comma_grouped_share_count_is_parsed(self, _assign):
-        """
-        A comma-grouped share count is a formatting quirk, not bad data: it
-        must parse to the numeric value instead of crashing the batch.
-        """
-        xml = self.FORM4_XML.replace("<value>12000</value>", "<value>12,000</value>")
-
-        df = xml_to_dataframe_4(xml)
-
-        self.assertEqual(df.iloc[0]["Shares"], 12000)
-
-    def test_garbage_share_count_skips_item_not_filing(self, _assign):
-        """
-        A non-numeric share count skips that item with a warning; the filing
-        (and the rest of the batch) survives instead of raising ValueError.
-        """
-        xml = self.FORM4_XML.replace("<value>12000</value>", "<value>see footnote</value>")
-
-        df = xml_to_dataframe_4(xml)
-
-        self.assertEqual(len(df), 1)
-        self.assertEqual(df.iloc[0]["Shares"], 0)
+    def test_comma_grouped_shares_are_parsed_and_garbage_skips_only_the_item(self, _assign):
+        for text, expected in (("12,000", 12000), ("see footnote", 0)):
+            with self.subTest(text=text):
+                xml = self.FORM4_XML.replace("<value>12000</value>", f"<value>{text}</value>")
+                df = xml_to_dataframe_4(xml)
+                self.assertEqual(len(df), 1)
+                self.assertEqual(df.iloc[0]["Shares"], expected)
 
     def test_sums_direct_and_indirect_holdings(self, _assign):
         """
@@ -509,49 +546,25 @@ class TestXmlToDataframe4(unittest.TestCase):
             return xml.replace("<nonDerivativeTable>", "<nonDerivativeTable>" + holding)
         return xml.replace("</nonDerivativeTable>", holding + "</nonDerivativeTable>")
 
-    def test_other_security_classes_are_not_summed(self, _assign):
-        """
-        A preferred holding reported alongside common stock is a different
-        security: only the common position counts.
-        """
-        xml = self._with_titled_holding(
-            self.FORM4_XML, "Common Stock", "Series A Preferred Stock", 5000
-        )
+    def test_common_stock_excludes_preferred_holdings_in_either_order(self, _assign):
+        for title, before in (
+            ("Series A Preferred Stock", False),
+            ("Convertible Preferred Stock", True),
+        ):
+            with self.subTest(title=title, before=before):
+                xml = self._with_titled_holding(
+                    self.FORM4_XML, "Common Stock", title, 5000, before=before
+                )
+                self.assertEqual(xml_to_dataframe_4(xml).iloc[0]["Shares"], 12000)
 
-        self.assertEqual(xml_to_dataframe_4(xml).iloc[0]["Shares"], 12000)
-
-    def test_common_stock_wins_even_when_listed_after_another_class(self, _assign):
-        """
-        The common position is chosen regardless of the order of the rows.
-        """
-        xml = self._with_titled_holding(
-            self.FORM4_XML, "Common Stock", "Convertible Preferred Stock", 5000, before=True
-        )
-
-        self.assertEqual(xml_to_dataframe_4(xml).iloc[0]["Shares"], 12000)
-
-    def test_distinct_common_classes_prefer_class_a(self, _assign):
-        """
-        Two common classes are distinct securities: Class A is kept even when an
-        (often unlisted) Class B is listed first, and the ambiguity is logged.
-        """
-        xml = self._with_titled_holding(
-            self.FORM4_XML, "Class A Common Stock", "Class B Common Stock", 3000, before=True
-        )
-
-        with self.assertLogs("app.scraper.xml_processor", level="WARNING"):
-            self.assertEqual(xml_to_dataframe_4(xml).iloc[0]["Shares"], 12000)
-
-    def test_undesignated_common_class_wins_over_a_designated_one(self, _assign):
-        """
-        Plain common stock (no class designator) is preferred over a lettered class.
-        """
-        xml = self._with_titled_holding(
-            self.FORM4_XML, "Common Stock", "Class B Common Stock", 3000, before=True
-        )
-
-        with self.assertLogs("app.scraper.xml_processor", level="WARNING"):
-            self.assertEqual(xml_to_dataframe_4(xml).iloc[0]["Shares"], 12000)
+    def test_plain_common_or_class_a_wins_over_class_b_listed_first(self, _assign):
+        for title in ("Class A Common Stock", "Common Stock"):
+            with self.subTest(title=title):
+                xml = self._with_titled_holding(
+                    self.FORM4_XML, title, "Class B Common Stock", 3000, before=True
+                )
+                with self.assertLogs("app.scraper.xml_processor", level="WARNING"):
+                    self.assertEqual(xml_to_dataframe_4(xml).iloc[0]["Shares"], 12000)
 
     def test_without_class_a_the_first_common_class_is_kept(self, _assign):
         """

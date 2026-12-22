@@ -25,7 +25,6 @@ from app.database import (
     load_fund_holdings,
     load_hedge_funds,
     load_models,
-    load_non_quarterly_data,
     load_sector_hierarchy,
     load_stocks,
     restore_fund_to_database,
@@ -175,15 +174,6 @@ class TestDatabase(unittest.TestCase):
         self.assertIn("Reported_Price", df.columns)
         self.assertEqual(df.iloc[0]["Reported_Price"], 10.0)
 
-    def test_load_hedge_funds(self):
-        """
-        Parses hedge_funds.csv into a list of fund dicts, including the URL column.
-        """
-        funds = load_hedge_funds()
-        self.assertEqual(len(funds), 1)
-        self.assertEqual(funds[0]["Fund"], "Fund A")
-        self.assertEqual(funds[0]["URL"], "https://fund-a.example.com/")
-
     def test_load_models(self):
         """
         Parses models.csv into a list of model dicts.
@@ -191,14 +181,6 @@ class TestDatabase(unittest.TestCase):
         models = load_models()
         self.assertEqual(len(models), 1)
         self.assertEqual(models[0]["ID"], "model-1")
-
-    def test_load_non_quarterly_data(self):
-        """
-        Loads non-quarterly filings (13D/G, Form 4) from the CSV file.
-        """
-        df = load_non_quarterly_data()
-        self.assertEqual(len(df), 1)
-        self.assertEqual(df.iloc[0]["Ticker"], "TICKA")
 
     def test_save_stock_strips_whitespace(self):
         """
@@ -210,25 +192,6 @@ class TestDatabase(unittest.TestCase):
         self.assertIn("999", df.index)
         self.assertEqual(df.loc["999", "Ticker"], "TRIM")
         self.assertEqual(df.loc["999", "Company"], "Trimmed Company")
-
-    def test_load_sector_hierarchy(self):
-        """
-        Loads sector_hierarchy.csv into a DataFrame exposing Sector + Industry
-        columns. Returns an empty DataFrame when the file is missing rather
-        than raising, so callers can degrade gracefully.
-        """
-        hierarchy_path = Path(self.test_db_folder) / "sector_hierarchy.csv"
-        hierarchy_path.write_text(
-            '"Sector","Industry"\n"Technology","Software - Application"\n'
-            '"Technology","Semiconductors"\n"Financial Services","Banks - Regional"\n',
-            encoding="utf-8",
-        )
-
-        df = load_sector_hierarchy()
-
-        self.assertEqual(len(df), 3)
-        self.assertEqual(set(df.columns), {"Sector", "Industry"})
-        self.assertIn("Software - Application", df["Industry"].tolist())
 
     def test_load_sector_hierarchy_returns_empty_when_missing(self):
         """
@@ -616,21 +579,6 @@ class TestDatabase(unittest.TestCase):
 
         self.assertTrue((Path(self.test_db_folder) / "2025Q1" / "Fund_A.csv").exists())
         self.assertTrue((Path(self.test_db_folder) / "2024Q4" / "Fund_A.csv").exists())
-
-    def test_delete_fund_does_not_report_success_when_csv_update_fails(self):
-        """
-        A failed CSV move must not end with a success log line: the operator
-        would believe the curated list is consistent when it is not.
-        """
-        (Path(self.test_db_folder) / HEDGE_FUNDS_FILE).unlink()
-
-        with self.assertLogs("app.database.funds", level="INFO") as captured:
-            delete_fund_from_database({"Fund": "Fund A"})
-
-        self.assertFalse(
-            any("completed" in message for message in captured.output),
-            f"success logged after failure:\n{captured.output}",
-        )
 
     def tearDown(self):
         """

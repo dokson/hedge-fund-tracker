@@ -10,18 +10,15 @@ import { render } from "@testing-library/react";
 import { Delta } from "./Delta";
 
 describe("Delta", () => {
-  it("renders an up-arrow + positive token for positive percent values", () => {
-    const { container } = render(<Delta value={12.34} mode="percent" />);
+  it.each([
+    [12.34, "delta-positive", "+12.3%"],
+    [-5.6, "delta-negative", "-5.6%"],
+    [Infinity, "delta-positive", "New"],
+  ])("shows the direction and label for a percent change of %s", (value, tone, label) => {
+    const { container } = render(<Delta value={value} mode="percent" />);
     const root = container.firstElementChild as HTMLElement;
-    expect(root.className).toContain("delta-positive");
-    expect(root.textContent).toContain("+12.3%");
-  });
-
-  it("renders a down-arrow + negative token for negative percent values", () => {
-    const { container } = render(<Delta value={-5.6} mode="percent" />);
-    const root = container.firstElementChild as HTMLElement;
-    expect(root.className).toContain("delta-negative");
-    expect(root.textContent).toContain("-5.6%");
+    expect(root.className).toContain(tone);
+    expect(root.textContent).toContain(label);
   });
 
   it("renders a muted no-change label with the flat Minus icon for exactly-zero values", () => {
@@ -36,13 +33,6 @@ describe("Delta", () => {
   it("formats currency values with sign + compact suffix", () => {
     const { container } = render(<Delta value={12_500_000} mode="currency" />);
     expect(container.textContent).toContain("+$12.50M");
-  });
-
-  it("treats Infinity (all-new positions) as positive", () => {
-    const { container } = render(<Delta value={Infinity} mode="percent" />);
-    const root = container.firstElementChild as HTMLElement;
-    expect(root.className).toContain("delta-positive");
-    expect(root.textContent).toContain("New");
   });
 
   it.each([42, 0])("honours a custom formatter for %d", (value) => {

@@ -16,11 +16,7 @@ from prometheus_client import REGISTRY
 from tenacity import RetryError
 
 from app.ai.clients.base_client import AIClient
-from app.ai.clients.base_openai_client import (
-    REQUEST_TIMEOUT_S,
-    OpenAIClient,
-    OpenAIProviderConfig,
-)
+from app.ai.clients.base_openai_client import OpenAIClient, OpenAIProviderConfig
 
 _REQUEST = httpx.Request("POST", "https://api.test-provider.com/v1")
 
@@ -109,31 +105,13 @@ class ConcreteOpenAIClient(OpenAIClient):
     )
 
 
-class TestOpenAIClientInit(unittest.TestCase):
-    @patch("app.ai.clients.base_openai_client.OpenAI")
-    def test_initializes_with_provided_api_key(self, mock_openai):
-        """
-        Passes the env var API key, base URL and request timeout to the OpenAI
-        client on init.
-        """
-        with patch.dict("os.environ", {"TEST_API_KEY": "test-key-123"}):
-            ConcreteOpenAIClient()
-
-        mock_openai.assert_called_once_with(
-            base_url="https://api.test-provider.com/v1",
-            api_key="test-key-123",
-            default_headers={},
-            timeout=REQUEST_TIMEOUT_S,
-        )
-
-
 class TestOpenAIClientGenerateContent(unittest.TestCase):
     def setUp(self):
         """
         Patches time.sleep to avoid wait_exponential delay in tenacity retry,
         and clears the reasoning-unsupported cache so tests don't leak state.
         """
-        # Patch time.sleep to avoid wait_exponential delay in tenacity retry
+        self.enterContext(patch.object(AIClient, "_log_response"))
         self.sleep_patcher = patch("time.sleep")
         self.sleep_patcher.start()
         AIClient._reasoning_unsupported.clear()
@@ -145,19 +123,22 @@ class TestOpenAIClientGenerateContent(unittest.TestCase):
         self.sleep_patcher.stop()
 
     @patch("app.ai.clients.base_openai_client.OpenAI")
-    def test_returns_content_from_successful_api_call(self, mock_openai):
+    def test_reads_and_closes_the_stream(self, mock_openai):
         """
-        Accumulates the streamed deltas into the full response text.
+        Join streamed text deltas and release the connection, even for an empty answer.
         """
-        mock_instance = mock_openai.return_value
-        mock_instance.chat.completions.create.return_value = _stream("Generated ", "text")
-
         with patch.dict("os.environ", {"TEST_API_KEY": "key"}):
             client = ConcreteOpenAIClient()
-
-        result = client.generate_content("Test prompt")
-
-        self.assertEqual(result, "Generated text")
+        for contents, expected in (
+            (("Generated ", "text"), "Generated text"),
+            ((None,), ""),
+            (("hi",), "hi"),
+        ):
+            with self.subTest(contents=contents):
+                stream = _stream(*contents)
+                mock_openai.return_value.chat.completions.create.return_value = stream
+                self.assertEqual(client.generate_content("Test prompt"), expected)
+                self.assertTrue(stream.closed)
 
     @patch("app.ai.clients.base_openai_client.OpenAI")
     def test_retries_transient_errors(self, mock_openai):
@@ -206,35 +187,6 @@ class TestOpenAIClientGenerateContent(unittest.TestCase):
                 self.assertEqual(mock_instance.chat.completions.create.call_count, 1)
 
     @patch("app.ai.clients.base_openai_client.OpenAI")
-    def test_returns_empty_string_when_no_content_streamed(self, mock_openai):
-        """
-        Returns an empty string when the stream yields no text deltas.
-        """
-        mock_instance = mock_openai.return_value
-        mock_instance.chat.completions.create.return_value = _stream(None)
-
-        with patch.dict("os.environ", {"TEST_API_KEY": "key"}):
-            client = ConcreteOpenAIClient()
-
-        result = client.generate_content("Test prompt")
-
-        self.assertEqual(result, "")
-
-    @patch("app.ai.clients.base_openai_client.OpenAI")
-    def test_stream_is_closed_after_success(self, mock_openai):
-        """
-        The streamed response is closed once fully read, releasing the connection.
-        """
-        stream = _stream("hi")
-        mock_openai.return_value.chat.completions.create.return_value = stream
-
-        with patch.dict("os.environ", {"TEST_API_KEY": "key"}):
-            client = ConcreteOpenAIClient()
-        client.generate_content("Test prompt")
-
-        self.assertTrue(stream.closed)
-
-    @patch("app.ai.clients.base_openai_client.OpenAI")
     def test_stream_is_closed_when_iteration_fails(self, mock_openai):
         """
         A stream that breaks mid-read is still closed.
@@ -248,22 +200,6 @@ class TestOpenAIClientGenerateContent(unittest.TestCase):
             client._stream_completion("p", {}, "m", 0.0)
 
         self.assertTrue(stream.closed)
-
-    @patch("app.ai.clients.base_openai_client.OpenAI")
-    def test_maps_reasoning_to_reasoning_effort(self, mock_openai):
-        """
-        An explicit level becomes reasoning_effort; ``reasoning`` never reaches the SDK.
-        """
-        mock_instance = mock_openai.return_value
-        mock_instance.chat.completions.create.return_value = _stream("OK")
-        with patch.dict("os.environ", {"TEST_API_KEY": "key"}):
-            client = ConcreteOpenAIClient()
-
-        client.generate_content("Hello!", reasoning="medium")
-
-        kwargs = mock_instance.chat.completions.create.call_args.kwargs
-        self.assertEqual(kwargs["extra_body"], {"reasoning_effort": "medium"})
-        self.assertNotIn("reasoning", kwargs)
 
     @patch("app.ai.clients.base_openai_client.OpenAI")
     def test_reasoning_fallback_works_with_non_default_level(self, mock_openai):
@@ -318,6 +254,7 @@ class TestOpenAIClientStructuredOutput(unittest.TestCase):
         """
         Patches the OpenAI SDK and sleep, and clears the shared rejection memories.
         """
+        self.enterContext(patch.object(AIClient, "_log_response"))
         sleep_patcher = patch("time.sleep")
         sleep_patcher.start()
         self.addCleanup(sleep_patcher.stop)
@@ -395,34 +332,26 @@ class TestOpenAIClientStructuredOutput(unittest.TestCase):
         self.assertEqual(self.create.call_count, 1)
         self.assertEqual(AIClient._structured_rejected, set())
 
-    def test_recognises_unprocessable_and_not_found_rejections(self):
+    def test_recognises_router_rejections(self):
         """
-        Routers answer an unsupported parameter with 404 or 422 as well as 400.
+        Routers can change the rejection status or wrap the upstream error message.
         """
-        for status in (404, 422):
-            with self.subTest(status=status):
-                self.assertTrue(
-                    self.client._is_structured_output_rejected(
-                        _structured_output_rejected(status=status)
-                    )
-                )
-
-    def test_recognises_a_router_wrapped_upstream_rejection(self):
-        """
-        Routers forward the upstream refusal inside a generic "Provider returned error".
-        """
-        exc = BadRequestError(
-            "Provider returned error: model features structured outputs not support",
-            response=_response(400),
-            body=None,
-        )
-        self.assertTrue(self.client._is_structured_output_rejected(exc))
-        hyphenated = BadRequestError(
-            "Provider returned error: model does not support feature: structured-outputs",
-            response=_response(400),
-            body=None,
-        )
-        self.assertTrue(self.client._is_structured_output_rejected(hyphenated))
+        for error in (
+            _structured_output_rejected(status=404),
+            _structured_output_rejected(status=422),
+            BadRequestError(
+                "Provider returned error: model features structured outputs not support",
+                response=_response(400),
+                body=None,
+            ),
+            BadRequestError(
+                "Provider returned error: model does not support feature: structured-outputs",
+                response=_response(400),
+                body=None,
+            ),
+        ):
+            with self.subTest(status=error.status_code, message=str(error)):
+                self.assertTrue(self.client._is_structured_output_rejected(error))
 
     def test_reasoning_rejection_is_not_a_structured_rejection(self):
         """

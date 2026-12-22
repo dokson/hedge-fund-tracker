@@ -5,7 +5,7 @@
 import { cachedFetch, fetchCSV } from "./fetch";
 import type { AIModel, RawModel } from "./types";
 
-export const MODEL_PROVIDERS = ["Groq", "Google", "Ollama", "OpenRouter", "ZAI"] as const;
+export const MODEL_PROVIDERS = ["Groq", "Google", "NVIDIA", "OpenRouter", "ZAI"] as const;
 
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 
@@ -17,7 +17,7 @@ export function isModelProvider(value: string): value is ModelProvider {
 export const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   Google: "Google AI Studio",
   Groq: "Groq",
-  Ollama: "Ollama",
+  NVIDIA: "NVIDIA",
   OpenRouter: "OpenRouter",
   ZAI: "Z.AI",
 };

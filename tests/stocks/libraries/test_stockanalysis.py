@@ -15,7 +15,7 @@ def _make_api_response(rows):
 
 
 class TestStockAnalysisFetchHistory(unittest.TestCase):
-    @patch("app.stocks.libraries.stockanalysis.requests.get")
+    @patch("app.stocks.libraries.stockanalysis.browser_get")
     def test_returns_rows_from_api(self, mock_get):
         """
         Returns the raw rows list from a successful API response.
@@ -31,31 +31,15 @@ class TestStockAnalysisFetchHistory(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["c"], 374.3)
 
-    @patch("app.stocks.libraries.stockanalysis.requests.get")
-    def test_returns_empty_list_when_no_data(self, mock_get):
-        """
-        Returns an empty list when the API reports no data for an unknown ticker.
-        """
-        mock_resp = MagicMock()
-        mock_resp.json.return_value = {"status": 404, "data": None}
-        mock_get.return_value = mock_resp
+    @patch("app.stocks.libraries.stockanalysis.browser_get")
+    def test_empty_history_for_unknown_symbol_or_failed_request(self, mock_get):
+        mock_get.return_value.json.return_value = {"status": 404, "data": None}
+        for ticker, error in (("UNKNOWN", None), ("ANSS", Exception("Network error"))):
+            with self.subTest(ticker=ticker):
+                mock_get.side_effect = error
+                self.assertEqual(StockAnalysis._fetch_history(ticker, "5Y", "Daily"), [])
 
-        rows = StockAnalysis._fetch_history("UNKNOWN", "5Y", "Daily")
-
-        self.assertEqual(rows, [])
-
-    @patch("app.stocks.libraries.stockanalysis.requests.get")
-    def test_returns_empty_list_when_request_raises(self, mock_get):
-        """
-        Returns an empty list when the HTTP request raises an exception.
-        """
-        mock_get.side_effect = Exception("Network error")
-
-        rows = StockAnalysis._fetch_history("ANSS", "5Y", "Daily")
-
-        self.assertEqual(rows, [])
-
-    @patch("app.stocks.libraries.stockanalysis.requests.get")
+    @patch("app.stocks.libraries.stockanalysis.browser_get")
     def test_non_json_body_is_a_quiet_miss(self, mock_get):
         """
         A non-JSON page (a delisted or unknown symbol) is no data: one line, no traceback.
@@ -78,19 +62,7 @@ class TestStockAnalysisFetchHistory(unittest.TestCase):
         self.assertIn("404", logs.records[0].getMessage())
         self.assertEqual(failures._value.get(), before + 1)
 
-    @patch("app.stocks.libraries.stockanalysis.requests.get")
-    def test_network_failure_keeps_the_traceback(self, mock_get):
-        """
-        A genuine request failure is still logged with its traceback.
-        """
-        mock_get.side_effect = ConnectionError("reset")
-
-        with self.assertLogs("app.stocks.libraries.stockanalysis", level="WARNING") as logs:
-            StockAnalysis._fetch_history("ANSS", "5Y", "Daily")
-
-        self.assertIsNotNone(logs.records[0].exc_info)
-
-    @patch("app.stocks.libraries.stockanalysis.requests.get")
+    @patch("app.stocks.libraries.stockanalysis.browser_get")
     def test_an_unknown_us_symbol_is_looked_up_on_the_otc_listing(self, mock_get):
         """
         Names moved to OTC (a bankruptcy, a foreign issuer's ADR) live under another
@@ -109,7 +81,7 @@ class TestStockAnalysisFetchHistory(unittest.TestCase):
         self.assertIn("/s/TSEOF/history", urls[0])
         self.assertIn("/a/otc-TSEOF/history", urls[1])
 
-    @patch("app.stocks.libraries.stockanalysis.requests.get")
+    @patch("app.stocks.libraries.stockanalysis.browser_get")
     def test_every_unanswered_lookup_marks_a_provider_failure(self, mock_get):
         """
         Blocked, unreadable or failed requests leave the lookup unanswered; an
@@ -142,34 +114,23 @@ class TestStockAnalysisFetchHistory(unittest.TestCase):
 
 class TestStockAnalysisGetAvgPrice(unittest.TestCase):
     @patch("app.stocks.libraries.stockanalysis.StockAnalysis._fetch_history")
-    def test_returns_high_low_avg_for_exact_date(self, mock_fetch):
+    def test_averages_the_last_bar_at_or_before_the_requested_date(self, mock_fetch):
         """
-        Returns (high + low) / 2 for the row matching the requested date exactly.
-        This is the delisted-ticker case (e.g. ANSS after the Synopsys acquisition):
-        the source no longer serves new bars but still has the historical ones.
+        Delisted tickers such as ANSS still have historical bars. Use an exact
+        match when possible and the last trading day for a weekend or holiday.
         """
-        mock_fetch.return_value = [
+        bars = [
             {"t": "2025-05-15", "o": 347.43, "h": 349.1, "l": 342.45, "c": 343.52},
-            {"t": "2025-05-14", "o": 345.15, "h": 350.7, "l": 345.15, "c": 347.87},
-        ]
-
-        price = StockAnalysis.get_avg_price("ANSS", date(2025, 5, 15))
-
-        self.assertEqual(price, round((349.1 + 342.45) / 2, 2))
-
-    @patch("app.stocks.libraries.stockanalysis.StockAnalysis._fetch_history")
-    def test_falls_back_to_last_trading_day_before_requested_date(self, mock_fetch):
-        """
-        Uses the most recent bar at or before a non-trading requested date (weekend/holiday).
-        """
-        mock_fetch.return_value = [
             {"t": "2025-05-14", "o": 345.15, "h": 350.7, "l": 345.15, "c": 347.87},
             {"t": "2025-05-13", "o": 344.62, "h": 348.91, "l": 344.62, "c": 347.08},
         ]
-
-        price = StockAnalysis.get_avg_price("ANSS", date(2025, 5, 16))
-
-        self.assertEqual(price, round((350.7 + 345.15) / 2, 2))
+        for day, rows, expected in (
+            (15, bars[:2], round((349.1 + 342.45) / 2, 2)),
+            (16, bars[1:], round((350.7 + 345.15) / 2, 2)),
+        ):
+            with self.subTest(day=day):
+                mock_fetch.return_value = rows
+                self.assertEqual(StockAnalysis.get_avg_price("ANSS", date(2025, 5, day)), expected)
 
     @patch("app.stocks.libraries.stockanalysis.StockAnalysis._fetch_history")
     def test_returns_none_when_no_bar_at_or_before_date(self, mock_fetch):

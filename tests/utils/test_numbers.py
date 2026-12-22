@@ -6,14 +6,11 @@ from app.utils.numbers import snap_to_simple_ratio
 class TestSnapToSimpleRatio(unittest.TestCase):
     def test_snaps_values_near_a_simple_ratio(self):
         """
-        Near-integers (from either side) and near-reciprocals snap to the ratio.
+        Near-integers, near-reciprocals and fractional ratios snap to simple values.
         """
-        for value, expected in ((4.98, 5.0), (3.0005, 3.0), (0.1998, 0.2)):
+        for value, expected in ((4.98, 5.0), (3.0005, 3.0), (0.1998, 0.2), (1.4999, 1.5)):
             with self.subTest(value=value):
                 self.assertEqual(snap_to_simple_ratio(value), expected)
-
-    def test_prefers_the_smallest_denominator(self):
-        self.assertEqual(snap_to_simple_ratio(1.4999), 1.5)
 
     def test_leaves_a_value_no_simple_ratio_is_near(self):
         # 2.39 is within 1% of 12/5, so only a caller that bounds the

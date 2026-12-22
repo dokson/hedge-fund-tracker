@@ -35,14 +35,6 @@ class TestProjectPythonVersion(unittest.TestCase):
         )
         return path
 
-    def test_reads_version_from_pipfile(self):
-        """
-        A bumped Pipfile must change the resolved version, with no code edit.
-        """
-        with TemporaryDirectory() as tmp:
-            pipfile = self._write_pipfile(tmp, "3.99")
-            self.assertEqual(_project_python_version(pipfile), "3.99")
-
     def test_matches_the_real_pipfile(self):
         """
         The repo's own Pipfile resolves, so the hook targets the real venv.
@@ -57,30 +49,22 @@ class TestProjectPythonVersion(unittest.TestCase):
         self.assertIsNotNone(expected, "Pipfile declares no python_version")
         self.assertEqual(_project_python_version(pipfile), expected)
 
-    def test_falls_back_when_pipfile_is_unreadable(self):
+    def test_launcher_candidates_follow_the_available_pipfile(self):
         """
-        A missing Pipfile must not crash the hook; the pin is simply omitted.
-        """
-        with TemporaryDirectory() as tmp:
-            self.assertIsNone(_project_python_version(Path(tmp) / "absent"))
-
-    def test_candidates_include_versioned_launcher(self):
-        """
-        The launcher candidate carries the Pipfile version when one resolves.
+        A bumped version reaches the Windows launcher; a missing file yields
+        no version or bogus launcher argument and leaves plain pipenv usable.
         """
         with TemporaryDirectory() as tmp:
-            pipfile = self._write_pipfile(tmp, "3.99")
-            self.assertIn(["py", "-3.99", "-m", "pipenv"], _pipenv_candidates(pipfile))
-
-    def test_candidates_omit_versioned_launcher_without_pipfile(self):
-        """
-        With no Pipfile, no bogus `py -None` candidate is produced.
-        """
-        with TemporaryDirectory() as tmp:
-            candidates = _pipenv_candidates(Path(tmp) / "absent")
-
-        self.assertTrue(all("None" not in part for c in candidates for part in c))
-        self.assertIn(["pipenv"], candidates)
+            for name, version in (("Pipfile", "3.99"), ("absent", None)):
+                with self.subTest(name=name):
+                    pipfile = self._write_pipfile(tmp, version) if version else Path(tmp) / name
+                    self.assertEqual(_project_python_version(pipfile), version)
+                    candidates = _pipenv_candidates(pipfile)
+                    if version:
+                        self.assertIn(["py", "-3.99", "-m", "pipenv"], candidates)
+                    else:
+                        self.assertTrue(all("None" not in part for c in candidates for part in c))
+                        self.assertIn(["pipenv"], candidates)
 
 
 class TestBootstrapCompatibility(unittest.TestCase):

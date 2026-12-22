@@ -24,23 +24,19 @@ class TestPackageReconfiguresConsoleEncoding(unittest.TestCase):
             check=False,
         )
 
-    def test_app_import_switches_stdout_to_utf8(self):
+    def test_package_import_enables_utf8_output(self):
         """
-        After ``import app`` stdout is utf-8 and an emoji print succeeds on any locale.
+        Either entry point enables UTF-8 output before printing a status marker.
         """
-        result = self._run("import app, sys; print(sys.stdout.encoding); print('❌ ok')")
-        self.assertEqual(result.returncode, 0, msg=result.stderr)
-        encoding, line = result.stdout.splitlines()
-        self.assertEqual(encoding.strip().lower().replace("-", ""), "utf8")
-        self.assertEqual(line, "❌ ok")
-
-    def test_database_import_allows_emoji_print(self):
-        """
-        After ``import database`` an emoji print must succeed on any locale.
-        """
-        result = self._run("import database; print('✅ ok')")
-        self.assertEqual(result.returncode, 0, msg=result.stderr)
-        self.assertIn("✅ ok", result.stdout)
+        for package, message in (("app", "❌ ok"), ("database", "✅ ok")):
+            with self.subTest(package=package):
+                result = self._run(
+                    f"import {package}, sys; print(sys.stdout.encoding); print({message!r})"
+                )
+                self.assertEqual(result.returncode, 0, msg=result.stderr)
+                encoding, line = result.stdout.splitlines()
+                self.assertEqual(encoding.strip().lower().replace("-", ""), "utf8")
+                self.assertEqual(line, message)
 
 
 if __name__ == "__main__":

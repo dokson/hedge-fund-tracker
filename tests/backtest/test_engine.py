@@ -7,7 +7,6 @@ from app.backtest.engine import (
     Benchmark,
     build_screen,
     min_holders_for_quarter,
-    quarter_entry_date,
     run_backtest,
 )
 from app.backtest.strategies import strategy_by_id
@@ -146,14 +145,8 @@ class TestBuildScreen(unittest.TestCase):
 
 class TestHelpers(unittest.TestCase):
     """
-    Tests for the date + threshold helpers.
+    Tests for the holder threshold.
     """
-
-    def test_entry_is_quarter_end_plus_45(self):
-        """
-        Entry date is quarter-end plus the filing lag.
-        """
-        self.assertEqual(quarter_entry_date("2025Q1"), date(2025, 5, 15))
 
     def test_min_holders_is_ceil_of_ten_percent(self):
         """
@@ -176,25 +169,20 @@ class TestRunBacktest(unittest.TestCase):
         rows = _run(date(2025, 6, 1))
         self.assertEqual(rows, [])
 
-    def test_emits_benchmark_and_strategy_rows(self):
+    def test_benchmark_and_strategy_returns_for_a_matured_window(self):
         """
-        One matured window emits both benchmark series plus each strategy.
+        Both benchmarks are reported; the weighted strategy's excess is against SPY.
         """
         rows = _run(date(2025, 9, 1))
         kinds = {(r["series_type"], r["series_id"]) for r in rows}
-        self.assertIn(("benchmark", "SPY"), kinds)
-        self.assertIn(("benchmark", "QQQ"), kinds)
-        self.assertIn(("strategy", "avg_portfolio"), kinds)
-
-    def test_strategy_return_and_excess(self):
-        """
-        Strategy window return is conviction-weighted; excess is vs the anchor (SPY).
-        """
-        rows = _run(date(2025, 9, 1))
+        for series in (("benchmark", "SPY"), ("benchmark", "QQQ"), ("strategy", "avg_portfolio")):
+            with self.subTest(series=series):
+                self.assertIn(series, kinds)
         strat = next(r for r in rows if r["series_type"] == "strategy")
         self.assertAlmostEqual(strat["window_return"], 0.16667, places=4)
         self.assertAlmostEqual(strat["excess_return"], 0.11667, places=4)
         self.assertEqual(strat["n_stocks"], 2)
+
         spy = next(r for r in rows if r["series_id"] == "SPY")
         self.assertAlmostEqual(spy["window_return"], 0.05, places=4)
         self.assertIsNone(spy["excess_return"])

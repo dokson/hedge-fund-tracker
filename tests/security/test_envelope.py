@@ -68,26 +68,15 @@ class TestEncryptDecryptDEK(unittest.TestCase):
                 dek,
             )
 
-    def test_missing_master_key_raises_at_use(self) -> None:
+    def test_bad_master_key_raises_at_use(self) -> None:
         """
-        EncryptionConfigError fires the first time anyone tries to encrypt,
-        not at import time.
+        Missing and malformed keys must fail at first encryption, not at import or later decryption.
         """
-        envelope.reset_kek_cache()
-        with patch.dict(os.environ, {}, clear=True):
-            envelope.reset_kek_cache()
-            with self.assertRaises(envelope.EncryptionConfigError):
-                envelope.encrypt_dek(envelope.generate_dek())
-
-    def test_invalid_master_key_format_raises(self) -> None:
-        """
-        Garbage in MASTER_KEY surfaces immediately, not as a failed decrypt later.
-        """
-        envelope.reset_kek_cache()
-        with patch.dict(os.environ, {"MASTER_KEY": "not-base64-32-bytes"}, clear=False):
-            envelope.reset_kek_cache()
-            with self.assertRaises(envelope.EncryptionConfigError):
-                envelope.encrypt_dek(envelope.generate_dek())
+        for env in ({}, {"MASTER_KEY": "not-base64-32-bytes"}):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                envelope.reset_kek_cache()
+                with self.assertRaises(envelope.EncryptionConfigError):
+                    envelope.encrypt_dek(envelope.generate_dek())
 
 
 class TestEncryptDecryptValue(unittest.TestCase):

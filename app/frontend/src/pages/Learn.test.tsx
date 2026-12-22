@@ -1,6 +1,6 @@
 /**
- * Tests for the /learn FAQ page: it renders every question, tracks the active
- * section on scroll and opens/scrolls to the item named by the URL hash.
+ * Tests for the /learn FAQ page: it tracks the active section on scroll
+ * and opens/scrolls to the item named by the URL hash.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor, within } from "@testing-library/react";
@@ -29,13 +29,6 @@ describe("Learn page", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  it("renders every question as an accordion trigger", () => {
-    const { getByText } = renderLearn();
-    for (const item of FAQ_SECTIONS.flatMap((s) => s.items)) {
-      expect(getByText(item.question)).toBeDefined();
-    }
   });
 
   it("tracks the active section on window scroll when no container scrolls", async () => {

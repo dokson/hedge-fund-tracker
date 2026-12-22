@@ -1,14 +1,50 @@
+import csv
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache
+from pathlib import Path
+
+import pandas as pd
+
 from app.database import (
     DB_FOLDER,
     LATEST_SCHEDULE_FILINGS_FILE,
+    get_all_quarter_files,
     get_all_quarters,
-    load_quarterly_data,
     load_sector_hierarchy,
     load_stocks,
 )
 from app.stocks.utils.identifiers import is_equity_cusip
-import pandas as pd
-import unittest
+
+
+def _quarter_cusips(quarter: str) -> set[str]:
+    """
+    Read only filed identifiers. Restatements change figures, not saved CUSIPs.
+    """
+    cusips: set[str] = set()
+    for path in get_all_quarter_files(quarter):
+        with Path(path).open(encoding="utf-8-sig", newline="") as file:
+            rows = csv.reader(file)
+            column = next(rows).index("CUSIP")
+            cusips.update(row[column] for row in rows if row)
+    cusips.discard("")
+    cusips.discard("Total")
+    return cusips
+
+
+@cache
+def _filing_cusips() -> set[str]:
+    """
+    Share one scan across both checks, overlapping file reads across quarters.
+    """
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        cusips = set().union(*pool.map(_quarter_cusips, get_all_quarters()))
+
+    non_quarterly = pd.read_csv(
+        Path(DB_FOLDER) / LATEST_SCHEDULE_FILINGS_FILE, usecols=["CUSIP"], dtype={"CUSIP": str}
+    )
+    cusips.update(non_quarterly["CUSIP"].dropna())
+    return cusips
 
 
 class TestStocksDatabase(unittest.TestCase):
@@ -46,23 +82,7 @@ class TestStocksDatabase(unittest.TestCase):
         """
         stocks_df = load_stocks().reset_index()
         all_stock_cusips = set(stocks_df["CUSIP"])
-        all_filing_cusips = set()
-
-        # 1. Collect all CUSIPs from all quarterly reports
-        for quarter in get_all_quarters():
-            quarter_df = load_quarterly_data(quarter)
-            if not quarter_df.empty:
-                all_filing_cusips.update(quarter_df["CUSIP"].dropna().unique())
-
-        # 2. Collect all CUSIPs from non-quarterly filings
-        non_quarterly_path = f"{DB_FOLDER}/{LATEST_SCHEDULE_FILINGS_FILE}"
-        non_quarterly_cusips_df = pd.read_csv(
-            non_quarterly_path, usecols=["CUSIP"], dtype={"CUSIP": str}
-        )
-        all_filing_cusips.update(non_quarterly_cusips_df["CUSIP"].dropna().unique())
-
-        # 3. Find orphan CUSIPs (present in stocks.csv but not in any filings)
-        orphan_cusips = all_stock_cusips - all_filing_cusips
+        orphan_cusips = all_stock_cusips - _filing_cusips()
 
         if not orphan_cusips:
             return
@@ -93,27 +113,11 @@ class TestStocksDatabase(unittest.TestCase):
         """
         stocks_df = load_stocks().reset_index()
         master_cusips = set(stocks_df["CUSIP"])
-        all_filing_cusips = set()
-
-        # 1. Collect all CUSIPs from all quarterly reports
-        for quarter in get_all_quarters():
-            quarter_df = load_quarterly_data(quarter)
-            if not quarter_df.empty:
-                all_filing_cusips.update(quarter_df["CUSIP"].dropna().unique())
-
-        # 2. Collect all CUSIPs from non-quarterly filings
-        non_quarterly_path = f"{DB_FOLDER}/{LATEST_SCHEDULE_FILINGS_FILE}"
-        non_quarterly_cusips_df = pd.read_csv(
-            non_quarterly_path, usecols=["CUSIP"], dtype={"CUSIP": str}
-        )
-        all_filing_cusips.update(non_quarterly_cusips_df["CUSIP"].dropna().unique())
-
-        # 3. Find CUSIPs that are in reports but NOT in stocks.csv
-        missing_cusips_in_master = all_filing_cusips - master_cusips
+        missing_cusips_in_master = _filing_cusips() - master_cusips
 
         if missing_cusips_in_master:
             # Create a DataFrame for consistent output formatting
-            missing_df = pd.DataFrame({"CUSIP": sorted(list(missing_cusips_in_master))})
+            missing_df = pd.DataFrame({"CUSIP": sorted(missing_cusips_in_master)})
             error_message = (
                 f"Found {len(missing_cusips_in_master)} CUSIPs in quarterly or non-quarterly filings "
                 f"that are NOT present in stocks.csv.\n"
@@ -135,7 +139,7 @@ class TestStocksDatabase(unittest.TestCase):
         # Check if the original DataFrame is identical to the sorted one
         if not stocks_df.equals(sorted_df):
             error_message = (
-                f"The stock.csv file is not sorted correctly by 'Ticker'.\n"
+                "The stock.csv file is not sorted correctly by 'Ticker'.\n"
                 "Please run the database updater with option '0. Exit' to sort the file."
             )
             self.fail(error_message)

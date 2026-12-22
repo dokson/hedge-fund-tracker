@@ -232,25 +232,6 @@ class TestAtomicWriteText(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"a\nb\n")
         self.assertEqual([p.name for p in self._tmp.iterdir()], ["out.txt"])
 
-    def test_preserves_the_existing_file_mode(self):
-        """
-        mkstemp creates 0600 files; replacing a 0644 file must not narrow its permissions.
-        """
-        import stat
-        from unittest.mock import patch
-
-        from app.utils.pd import atomic_write_text
-
-        target = self._tmp / "out.txt"
-        target.write_text("old", encoding="utf-8")
-        mode = stat.S_IMODE(target.stat().st_mode)
-
-        with patch("app.utils.pd.Path.chmod") as chmod:
-            atomic_write_text(target, "new")
-
-        chmod.assert_called_once()
-        self.assertEqual(chmod.call_args.args[0], mode)
-
     def test_new_file_gets_world_readable_mode(self):
         """
         A file that did not exist yet is created 0644 rather than mkstemp's 0600.

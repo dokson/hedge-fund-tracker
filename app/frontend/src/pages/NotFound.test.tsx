@@ -48,13 +48,11 @@ describe("NotFound page", () => {
     }
   });
 
-  it("explains a missing symbol for a stock-page path", () => {
-    renderNotFound(`${ROUTES.stock}/ZZZZ`);
-    expect(screen.getByText("No filings for this symbol")).toBeTruthy();
-  });
-
-  it("uses the generic heading for any other path", () => {
-    renderNotFound("/stockholders");
-    expect(screen.getByText("Route not found")).toBeTruthy();
+  it.each([
+    [`${ROUTES.stock}/ZZZZ`, "No filings for this symbol"],
+    ["/stockholders", "Route not found"],
+  ])("distinguishes a missing stock from a missing route at %s", (path, heading) => {
+    renderNotFound(path);
+    expect(screen.getByText(heading)).toBeTruthy();
   });
 });

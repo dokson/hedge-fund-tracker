@@ -8,9 +8,9 @@ class RateLimiter:
     Thread-safe token-bucket rate limiter.
 
     Tokens refill at `rate` per second up to `capacity`. acquire() blocks
-    until a token is available, then consumes one. Designed to coordinate
-    parallel SEC EDGAR requests across a thread pool so the per-host
-    budget (~10 req/s) is honored regardless of worker count.
+    until a token is available, then consumes one. Shared by the workers of a
+    thread pool, it keeps their requests within one provider's budget (SEC
+    EDGAR, OpenFIGI) regardless of worker count.
     """
 
     def __init__(

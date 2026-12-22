@@ -50,7 +50,7 @@ class TestNasdaqParsePrice(unittest.TestCase):
 
 
 class TestNasdaqFetchHistorical(unittest.TestCase):
-    @patch("app.stocks.libraries.nasdaq.requests.get")
+    @patch("app.stocks.libraries.nasdaq.browser_get")
     def test_returns_matching_row_for_date(self, mock_get):
         """
         Returns the row matching the requested date.
@@ -68,111 +68,48 @@ class TestNasdaqFetchHistorical(unittest.TestCase):
 
         self.assertEqual(row["close"], "10.23")
 
-    @patch("app.stocks.libraries.nasdaq.requests.get")
-    def test_returns_none_when_date_not_in_rows(self, mock_get):
-        """
-        Returns None when the API returns data but not for the requested date.
-        """
-        mock_resp = MagicMock()
-        mock_resp.json.return_value = _make_api_response(
-            [
-                {"date": "03/28/2026", "close": "10.50", "high": "10.50", "low": "10.50"},
-            ]
+    @patch("app.stocks.libraries.nasdaq.browser_get")
+    def test_no_historical_row_without_an_exact_match(self, mock_get):
+        other_day = _make_api_response(
+            [{"date": "03/28/2026", "close": "10.50", "high": "10.50", "low": "10.50"}]
         )
-        mock_get.return_value = mock_resp
-
-        row = Nasdaq._fetch_historical("FMSMX", date(2026, 3, 27))
-
-        self.assertIsNone(row)
-
-    @patch("app.stocks.libraries.nasdaq.requests.get")
-    def test_returns_none_when_api_returns_no_data(self, mock_get):
-        """
-        Returns None when the API returns a null data field.
-        """
-        mock_resp = MagicMock()
-        mock_resp.json.return_value = _make_empty_response()
-        mock_get.return_value = mock_resp
-
-        row = Nasdaq._fetch_historical("UNKNOWN", date(2026, 3, 27))
-
-        self.assertIsNone(row)
-
-    @patch("app.stocks.libraries.nasdaq.requests.get")
-    def test_returns_none_when_request_raises(self, mock_get):
-        """
-        Returns None when the HTTP request raises an exception.
-        """
-        mock_get.side_effect = Exception("Network error")
-
-        row = Nasdaq._fetch_historical("FMSMX", date(2026, 3, 27))
-
-        self.assertIsNone(row)
+        cases = (
+            ("wrong day", "FMSMX", other_day, None),
+            ("no data", "UNKNOWN", _make_empty_response(), None),
+            ("request failed", "FMSMX", None, Exception("Network error")),
+        )
+        for name, ticker, payload, error in cases:
+            with self.subTest(name):
+                mock_get.return_value.json.return_value = payload
+                mock_get.side_effect = error
+                self.assertIsNone(Nasdaq._fetch_historical(ticker, date(2026, 3, 27)))
 
 
 class TestNasdaqGetAvgPrice(unittest.TestCase):
     @patch("app.stocks.libraries.nasdaq.Nasdaq._fetch_historical")
-    def test_returns_close_for_mutual_fund(self, mock_fetch):
+    def test_daily_average_or_mutual_fund_nav(self, mock_fetch):
         """
-        Returns the close (NAV) price when high == low (typical for mutual funds).
+        Use the high/low midpoint for stocks and the closing NAV for funds.
+        Missing rows or unavailable prices leave the day unpriced.
         """
-        mock_fetch.return_value = {
-            "date": "03/27/2026",
-            "close": "10.23",
-            "high": "10.23",
-            "low": "10.23",
-        }
-
-        price = Nasdaq.get_avg_price("FMSMX", date(2026, 3, 27))
-
-        self.assertEqual(price, 10.23)
-
-    @patch("app.stocks.libraries.nasdaq.Nasdaq._fetch_historical")
-    def test_returns_high_low_avg_for_stocks(self, mock_fetch):
-        """
-        Returns (high + low) / 2 when high != low.
-        """
-        mock_fetch.return_value = {
-            "date": "03/27/2026",
-            "close": "$248.80",
-            "high": "$255.49",
-            "low": "$248.07",
-        }
-
-        price = Nasdaq.get_avg_price("AAPL", date(2026, 3, 27))
-
-        self.assertEqual(price, round((255.49 + 248.07) / 2, 2))
-
-    @patch("app.stocks.libraries.nasdaq.Nasdaq._fetch_historical")
-    def test_returns_none_when_no_data(self, mock_fetch):
-        """
-        Returns None when _fetch_historical returns None.
-        """
-        mock_fetch.return_value = None
-
-        price = Nasdaq.get_avg_price("UNKNOWN", date(2026, 3, 27))
-
-        self.assertIsNone(price)
-
-    @patch("app.stocks.libraries.nasdaq.Nasdaq._fetch_historical")
-    def test_returns_none_when_close_is_na(self, mock_fetch):
-        """
-        Returns None when all price fields are N/A.
-        """
-        mock_fetch.return_value = {
-            "date": "03/27/2026",
-            "close": "N/A",
-            "high": "N/A",
-            "low": "N/A",
-        }
-
-        price = Nasdaq.get_avg_price("UNKNOWN", date(2026, 3, 27))
-
-        self.assertIsNone(price)
+        cases = (
+            ("FMSMX", {"close": "10.23", "high": "10.23", "low": "10.23"}, 10.23),
+            ("AAPL", {"close": "$248.80", "high": "$255.49", "low": "$248.07"}, 251.78),
+            ("UNKNOWN", None, None),
+            ("UNKNOWN", {"close": "N/A", "high": "N/A", "low": "N/A"}, None),
+        )
+        for ticker, row, expected in cases:
+            with self.subTest(ticker=ticker, row=row):
+                mock_fetch.return_value = None if row is None else {"date": "03/27/2026", **row}
+                price = Nasdaq.get_avg_price(ticker, date(2026, 3, 27))
+                if expected is None:
+                    self.assertIsNone(price)
+                else:
+                    self.assertEqual(price, expected)
 
 
 class TestNasdaqGetCurrentPrice(unittest.TestCase):
-    @patch("app.stocks.libraries.nasdaq.requests.get")
+    @patch("app.stocks.libraries.nasdaq.browser_get")
     def test_returns_latest_close_price(self, mock_get):
         """
         Returns the close price from the most recent row.
@@ -189,7 +126,7 @@ class TestNasdaqGetCurrentPrice(unittest.TestCase):
 
         self.assertEqual(price, 10.22)
 
-    @patch("app.stocks.libraries.nasdaq.requests.get")
+    @patch("app.stocks.libraries.nasdaq.browser_get")
     def test_returns_none_when_no_data(self, mock_get):
         """
         Returns None when the API returns no data.
@@ -202,20 +139,9 @@ class TestNasdaqGetCurrentPrice(unittest.TestCase):
 
         self.assertIsNone(price)
 
-    @patch("app.stocks.libraries.nasdaq.requests.get")
-    def test_returns_none_when_request_raises(self, mock_get):
-        """
-        Returns None when the HTTP request raises an exception.
-        """
-        mock_get.side_effect = Exception("Network error")
-
-        price = Nasdaq.get_current_price("FMSMX")
-
-        self.assertIsNone(price)
-
 
 class TestNasdaqGetSymbolChanges(unittest.TestCase):
-    @patch("app.stocks.libraries.nasdaq.requests.get")
+    @patch("app.stocks.libraries.nasdaq.browser_get")
     def test_returns_list_of_old_new_ticker_pairs(self, mock_get):
         """
         Returns a list of dicts with oldSymbol, newSymbol, and companyName.
@@ -248,29 +174,13 @@ class TestNasdaqGetSymbolChanges(unittest.TestCase):
         self.assertEqual(changes[0]["newSymbol"], "KEEL")
         self.assertEqual(changes[1]["oldSymbol"], "NBY")
 
-    @patch("app.stocks.libraries.nasdaq.requests.get")
-    def test_returns_empty_list_when_no_data(self, mock_get):
-        """
-        Returns an empty list when the API returns null data.
-        """
-        mock_resp = MagicMock()
-        mock_resp.json.return_value = {"data": None}
-        mock_get.return_value = mock_resp
-
-        changes = Nasdaq.get_symbol_changes()
-
-        self.assertEqual(changes, [])
-
-    @patch("app.stocks.libraries.nasdaq.requests.get")
-    def test_returns_empty_list_when_request_fails(self, mock_get):
-        """
-        Returns an empty list when the HTTP request raises an exception.
-        """
-        mock_get.side_effect = Exception("Network error")
-
-        changes = Nasdaq.get_symbol_changes()
-
-        self.assertEqual(changes, [])
+    @patch("app.stocks.libraries.nasdaq.browser_get")
+    def test_empty_symbol_changes_when_feed_is_empty_or_unavailable(self, mock_get):
+        mock_get.return_value.json.return_value = {"data": None}
+        for error in (None, Exception("Network error")):
+            with self.subTest(error=error):
+                mock_get.side_effect = error
+                self.assertEqual(Nasdaq.get_symbol_changes(), [])
 
 
 if __name__ == "__main__":

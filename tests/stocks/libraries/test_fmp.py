@@ -34,27 +34,21 @@ class TestFmpGetCusip(unittest.TestCase):
         self.assertEqual(params["apikey"], "test-key")
 
     @patch("app.stocks.libraries.fmp.requests.get")
-    def test_returns_none_when_cusip_field_absent(self, mock_get):
+    @patch.object(FMP, "API_KEY", "test-key")
+    def test_no_cusip_for_foreign_missing_or_rate_limited_profiles(self, mock_get):
         """
-        Returns None for non-US securities where FMP omits the CUSIP field
-        (ISIN may still be present but we do not use it).
+        A foreign ISIN is not a CUSIP, and neither an empty profile nor a
+        rate-limit response supplies one.
         """
-        mock_get.return_value = _mock_response(
-            200,
-            [{"symbol": "QTEX", "cusip": None, "isin": "IL0011715781"}],
+        cases = (
+            ("QTEX", 200, [{"symbol": "QTEX", "cusip": None, "isin": "IL0011715781"}]),
+            ("ZZZZ", 200, []),
+            ("AAPL", 429, {"Error Message": "rate limit"}),
         )
-
-        with patch.object(FMP, "API_KEY", "test-key"):
-            self.assertIsNone(FMP.get_cusip("QTEX"))
-
-    @patch("app.stocks.libraries.fmp.requests.get")
-    def test_returns_none_when_no_data(self, mock_get):
-        """
-        Returns None when the profile endpoint replies with an empty list.
-        """
-        mock_get.return_value = _mock_response(200, [])
-        with patch.object(FMP, "API_KEY", "test-key"):
-            self.assertIsNone(FMP.get_cusip("ZZZZ"))
+        for ticker, status, payload in cases:
+            with self.subTest(ticker=ticker, status=status):
+                mock_get.return_value = _mock_response(status, payload)
+                self.assertIsNone(FMP.get_cusip(ticker))
 
     @patch("app.stocks.libraries.fmp.requests.get")
     def test_returns_none_without_api_key(self, mock_get):
@@ -65,15 +59,6 @@ class TestFmpGetCusip(unittest.TestCase):
             self.assertIsNone(FMP.get_cusip("AAPL"))
             self.assertIsNone(FMP.get_profile("AAPL"))
         mock_get.assert_not_called()
-
-    @patch("app.stocks.libraries.fmp.requests.get")
-    def test_returns_none_on_http_error(self, mock_get):
-        """
-        Returns None when the endpoint replies with a non-OK status (rate limit, 5xx, ...).
-        """
-        mock_get.return_value = _mock_response(429, {"Error Message": "rate limit"})
-        with patch.object(FMP, "API_KEY", "test-key"):
-            self.assertIsNone(FMP.get_cusip("AAPL"))
 
 
 class TestFmpGetProfile(unittest.TestCase):
@@ -110,15 +95,6 @@ class TestFmpGetProfile(unittest.TestCase):
             },
         )
         self.assertNotIn("isin", profile)
-
-    @patch("app.stocks.libraries.fmp.requests.get")
-    def test_returns_none_when_no_data(self, mock_get):
-        """
-        Returns None when the profile endpoint replies empty.
-        """
-        mock_get.return_value = _mock_response(200, [])
-        with patch.object(FMP, "API_KEY", "test-key"):
-            self.assertIsNone(FMP.get_profile("ZZZZ"))
 
 
 if __name__ == "__main__":

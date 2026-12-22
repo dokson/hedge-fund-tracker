@@ -12,24 +12,17 @@ class TestValidateWeightValues(unittest.TestCase):
 
         self.assertEqual(PromiseScoreValidator.validate_weight_values(weights), [])
 
-    def test_rejects_a_zero_weight(self):
+    def test_rejects_zero_and_non_finite_weights(self):
         """
-        A zero weight means the metric should have been omitted.
+        Identify every metric that cannot safely be normalized.
         """
-        errors = PromiseScoreValidator.validate_weight_values({"Holder_Count": 1.0, "Delta": 0.0})
-
-        self.assertTrue(any("Delta" in e for e in errors))
-
-    def test_rejects_nan_and_infinite_weights(self):
-        """
-        Non-finite weights would poison the normalization.
-        """
-        errors = PromiseScoreValidator.validate_weight_values(
-            {"Holder_Count": 1.0, "Delta": float("nan"), "Total_Value": float("inf")}
-        )
-
-        self.assertTrue(any("Delta" in e for e in errors))
-        self.assertTrue(any("Total_Value" in e for e in errors))
+        for invalid in ({"Delta": 0.0}, {"Delta": float("nan"), "Total_Value": float("inf")}):
+            with self.subTest(invalid=invalid):
+                errors = PromiseScoreValidator.validate_weight_values(
+                    {"Holder_Count": 1.0, **invalid}
+                )
+                for metric in invalid:
+                    self.assertTrue(any(metric in e for e in errors))
 
     def test_rejects_only_negative_weights(self):
         """
@@ -75,29 +68,17 @@ class TestPromiseScoreValidatorValidateWeightSigns(unittest.TestCase):
 
         self.assertEqual(result, [])
 
-    def test_flags_positive_weight_on_selling_metric(self):
+    def test_flags_wrongly_signed_metrics(self):
         """
-        A positive Seller_Count or Close_Count weight would reward institutional
-        selling: it must be reported as an offender.
+        Do not reward selling or penalize conviction.
         """
-        for metric in ("Seller_Count", "Close_Count"):
+        for metric, weights in (
+            ("Seller_Count", {"Seller_Count": 0.6, "Holder_Count": 0.4}),
+            ("Close_Count", {"Close_Count": 0.6, "Holder_Count": 0.4}),
+            ("High_Conviction_Count", {"High_Conviction_Count": -0.5, "Net_Buyers": 1.5}),
+        ):
             with self.subTest(metric=metric):
-                result = PromiseScoreValidator.validate_weight_signs(
-                    {metric: 0.6, "Holder_Count": 0.4}
-                )
-
-                self.assertEqual(result, [metric])
-
-    def test_flags_negative_weight_on_positive_metric(self):
-        """
-        A negative weight on a conviction metric inverts the ranking intent:
-        it must be reported as an offender.
-        """
-        weights = {"High_Conviction_Count": -0.5, "Net_Buyers": 1.5}
-
-        result = PromiseScoreValidator.validate_weight_signs(weights)
-
-        self.assertEqual(result, ["High_Conviction_Count"])
+                self.assertEqual(PromiseScoreValidator.validate_weight_signs(weights), [metric])
 
 
 class TestPromiseScoreValidatorValidateMetrics(unittest.TestCase):
@@ -132,27 +113,19 @@ class TestValidateMetricCount(unittest.TestCase):
 
             self.assertEqual(PromiseScoreValidator.validate_metric_count(weights), "")
 
-    def test_rejects_too_few_metrics(self):
+    def test_rejects_counts_outside_the_range(self):
         """
-        Returns an explanatory message naming the minimum when too few metrics are used.
+        Report the violated limit for counts just outside the permitted range.
         """
-        weights = {f"Metric{i}": 0.2 for i in range(PromiseScoreValidator.MIN_METRICS - 1)}
-
-        message = PromiseScoreValidator.validate_metric_count(weights)
-
-        self.assertIn(str(PromiseScoreValidator.MIN_METRICS), message)
-        self.assertIn("minimum", message)
-
-    def test_rejects_too_many_metrics(self):
-        """
-        Returns an explanatory message naming the maximum when too many metrics are used.
-        """
-        weights = {f"Metric{i}": 0.05 for i in range(PromiseScoreValidator.MAX_METRICS + 1)}
-
-        message = PromiseScoreValidator.validate_metric_count(weights)
-
-        self.assertIn(str(PromiseScoreValidator.MAX_METRICS), message)
-        self.assertIn("maximum", message)
+        for bound, limit, offset, weight in (
+            ("minimum", PromiseScoreValidator.MIN_METRICS, -1, 0.2),
+            ("maximum", PromiseScoreValidator.MAX_METRICS, 1, 0.05),
+        ):
+            with self.subTest(bound=bound):
+                weights = {f"Metric{i}": weight for i in range(limit + offset)}
+                message = PromiseScoreValidator.validate_metric_count(weights)
+                self.assertIn(str(limit), message)
+                self.assertIn(bound, message)
 
 
 if __name__ == "__main__":

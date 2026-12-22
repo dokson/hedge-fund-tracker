@@ -67,6 +67,7 @@ def _assert_afc_disabled(case: unittest.TestCase, config) -> None:
 
 class TestGoogleAIClient(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(AIClient, "_log_response"))
         # Patch genai.Client globally for the setup to avoid ValueError in CI
         self.patcher = patch("app.ai.clients.google_client.genai.Client")
         self.mock_genai_client = self.patcher.start()
@@ -105,35 +106,24 @@ class TestGoogleAIClient(unittest.TestCase):
 
         self.assertEqual(self.client.generate_content("Hi"), "")
 
-    def test_falls_back_to_configured_model_when_primary_is_overloaded(self):
+    def test_primary_failure_switches_models_without_waiting(self):
         """
-        Transparently switches to FALLBACK_MODEL when the primary model
-        returns a 503 (high demand), instead of exhausting retries on it.
+        Overload, rate limit or a stalled read use the fallback for this call only.
         """
-        self.generate.side_effect = [_model_overloaded(), self.mock_response]
+        for error in (_model_overloaded(), _rate_limited(), httpx.ReadTimeout("no answer")):
+            with self.subTest(error=error):
+                self.generate.reset_mock()
+                self.generate.side_effect = [error, self.mock_response]
+                with patch("tenacity.nap.time.sleep") as nap:
+                    response = self.client.generate_content("Hello")
 
-        response = self.client.generate_content("Hello, Gemini!")
-
-        self.assertEqual(response, "Mocked Gemini response")
-        self.assertEqual(self.generate.call_count, 2)
-        last_call_kwargs = self.generate.call_args.kwargs
-        self.assertEqual(last_call_kwargs["model"], GoogleAIClient.FALLBACK_MODEL)
-        _assert_afc_disabled(self, last_call_kwargs["config"])
-        # The fallback is per call: the configured model stays the one the caller chose.
-        self.assertEqual(self.client.model, "gemini-3.5-flash")
-
-    def test_completion_log_names_the_model_that_answered(self):
-        """
-        After a fallback the "response in" log must name the fallback model, not the primary.
-        """
-        self.generate.side_effect = [_model_overloaded(), self.mock_response]
-
-        with self.assertLogs("app.ai.clients.base_client", level="INFO") as cm:
-            self.client.generate_content("Hello, Gemini!")
-
-        done = [r.getMessage() for r in cm.records if "response in" in r.getMessage()]
-        self.assertEqual(len(done), 1)
-        self.assertIn(f"google/{GoogleAIClient.FALLBACK_MODEL}", done[0])
+                self.assertEqual(response, "Mocked Gemini response")
+                self.assertEqual(self.generate.call_count, 2)
+                last = self.generate.call_args.kwargs
+                self.assertEqual(last["model"], GoogleAIClient.FALLBACK_MODEL)
+                _assert_afc_disabled(self, last["config"])
+                nap.assert_not_called()
+                self.assertEqual(self.client.model, "gemini-3.5-flash")
 
     def test_retries_transient_errors(self):
         """
@@ -141,13 +131,14 @@ class TestGoogleAIClient(unittest.TestCase):
         """
         transient = [
             ServerError(500, {"error": {"code": 500, "message": "internal"}}),
+            _model_overloaded(),
             ClientError(429, {"error": {"code": 429, "message": "quota"}}),
             httpx.ConnectError("refused"),
             httpx.ReadTimeout("slow"),
             TimeoutError("slow"),
         ]
         for exc in transient:
-            with self.subTest(exc=type(exc).__name__):
+            with self.subTest(exc=exc):
                 client = GoogleAIClient(model=GoogleAIClient.FALLBACK_MODEL)
                 self.generate.reset_mock()
                 self.generate.side_effect = exc
@@ -172,40 +163,25 @@ class TestGoogleAIClient(unittest.TestCase):
                     self.client.generate_content("Hello")
                 self.assertEqual(self.generate.call_count, 1)
 
-    def test_does_not_fall_back_when_already_on_the_fallback_model(self):
+    def test_only_a_long_quota_reset_skips_the_primary_on_the_next_call(self):
         """
-        Doesn't loop back onto itself when the fallback model is the one
-        that's overloaded.
+        A spent daily quota sidelines the primary, but a per-minute limit does not.
         """
-        client = GoogleAIClient(model=GoogleAIClient.FALLBACK_MODEL)
-        self.generate.side_effect = _model_overloaded()
-
-        with self.assertRaises(RetryError):
-            client.generate_content("Hello, Gemini!")
-
-        # No fallback available, but the outer @retry still gets its attempts.
-        self.assertEqual(self.generate.call_count, 3)
-
-    def test_skips_a_primary_whose_quota_returns_in_hours(self):
-        """
-        A 429 saying the quota comes back in hours (a spent daily quota) sends the following
-        calls straight to the fallback model instead of spending a request on the primary.
-        """
-        self.generate.side_effect = [
-            _rate_limited("Quota exceeded. Please retry in 9h2m2.39s."),
-            self.mock_response,
-            self.mock_response,
-        ]
-
-        self.client.generate_content("first")
-        self.client.generate_content("second")
-
-        models = [c.kwargs["model"] for c in self.generate.call_args_list]
-        self.assertEqual(
-            models,
-            ["gemini-3.5-flash", GoogleAIClient.FALLBACK_MODEL] * 1
-            + [GoogleAIClient.FALLBACK_MODEL],
-        )
+        primary = "gemini-3.5-flash"
+        fallback = GoogleAIClient.FALLBACK_MODEL
+        for delay, next_model in (("9h2m2.39s", fallback), ("20.5s", primary)):
+            with self.subTest(delay=delay):
+                GoogleAIClient._quota_exhausted_until.clear()
+                self.generate.reset_mock()
+                self.generate.side_effect = [
+                    _rate_limited(f"Quota exceeded. Please retry in {delay}."),
+                    self.mock_response,
+                    self.mock_response,
+                ]
+                self.client.generate_content("first")
+                self.client.generate_content("second")
+                models = [c.kwargs["model"] for c in self.generate.call_args_list]
+                self.assertEqual(models, [primary, fallback, next_model])
 
     def test_spent_quota_is_shared_per_key_across_clients(self):
         """
@@ -227,24 +203,6 @@ class TestGoogleAIClient(unittest.TestCase):
             ["gemini-3.5-flash", GoogleAIClient.FALLBACK_MODEL]
             + [GoogleAIClient.FALLBACK_MODEL]
             + ["gemini-3.5-flash"],
-        )
-
-    def test_keeps_trying_a_primary_that_is_only_briefly_rate_limited(self):
-        """
-        A per-minute 429 (retry in seconds) must not sideline the primary model.
-        """
-        self.generate.side_effect = [
-            _rate_limited("Quota exceeded. Please retry in 20.5s."),
-            self.mock_response,
-            self.mock_response,
-        ]
-
-        self.client.generate_content("first")
-        self.client.generate_content("second")
-
-        models = [c.kwargs["model"] for c in self.generate.call_args_list]
-        self.assertEqual(
-            models, ["gemini-3.5-flash", GoogleAIClient.FALLBACK_MODEL, "gemini-3.5-flash"]
         )
 
     def test_tries_the_primary_again_once_its_quota_has_reset(self):
@@ -300,37 +258,6 @@ class TestGoogleAIClient(unittest.TestCase):
         )
         self.assertIsNone(calls[1].kwargs["config"].thinking_config)
 
-    def test_falls_back_when_primary_is_rate_limited(self):
-        """
-        A 429 on the primary model is answered by FALLBACK_MODEL in the same call, with no wait.
-        """
-        self.generate.side_effect = [_rate_limited(), self.mock_response]
-
-        with patch("tenacity.nap.time.sleep") as nap:
-            response = self.client.generate_content("Hello")
-
-        self.assertEqual(response, "Mocked Gemini response")
-        self.assertEqual(self.generate.call_count, 2)
-        self.assertEqual(self.generate.call_args.kwargs["model"], GoogleAIClient.FALLBACK_MODEL)
-        nap.assert_not_called()
-        self.assertEqual(self.client.model, "gemini-3.5-flash")
-
-    def test_falls_back_when_primary_stalls_past_the_timeout(self):
-        """
-        A primary model that never answers (read timeout) is answered by FALLBACK_MODEL in the
-        same call, without waiting out a retry on the model that just stalled.
-        """
-        self.generate.side_effect = [httpx.ReadTimeout("no answer"), self.mock_response]
-
-        with patch("tenacity.nap.time.sleep") as nap:
-            response = self.client.generate_content("Hello")
-
-        self.assertEqual(response, "Mocked Gemini response")
-        self.assertEqual(self.generate.call_count, 2)
-        self.assertEqual(self.generate.call_args.kwargs["model"], GoogleAIClient.FALLBACK_MODEL)
-        nap.assert_not_called()
-        self.assertEqual(self.client.model, "gemini-3.5-flash")
-
     def test_rate_limit_on_fallback_model_propagates_to_retry(self):
         """
         A 429 on the fallback model itself is left to the outer retry, which then gives up.
@@ -377,6 +304,7 @@ class TestGoogleStructuredOutput(unittest.TestCase):
         """
         Patches the genai client and sleep, and clears the shared rejection memories.
         """
+        self.enterContext(patch.object(AIClient, "_log_response"))
         patcher = patch("app.ai.clients.google_client.genai.Client")
         self.generate = patcher.start().return_value.models.generate_content
         self.addCleanup(patcher.stop)

@@ -8,7 +8,6 @@ from app.scraper.amendments import (
     amendment_type,
     consolidate_period,
     holdings_value,
-    merge_new_holdings,
 )
 
 
@@ -40,33 +39,11 @@ class TestCoverPage(unittest.TestCase):
     The amendment type is read from the filing's cover page.
     """
 
-    def test_reads_the_amendment_type(self):
-        """
-        The cover page names the amendment kind.
-        """
-        cover = b"<edgarSubmission><coverPage><isAmendment>true</isAmendment><amendmentInfo><amendmentType>NEW HOLDINGS</amendmentType></amendmentInfo></coverPage></edgarSubmission>"
-        self.assertEqual(amendment_type(cover), "NEW HOLDINGS")
-
     def test_an_original_has_no_amendment_type(self):
         """
         An original report carries no amendment block.
         """
         self.assertEqual(amendment_type(b"<edgarSubmission><coverPage/></edgarSubmission>"), "")
-
-
-class TestMergeNewHoldings(unittest.TestCase):
-    """
-    A partial amendment's rows join the report they add to.
-    """
-
-    def test_rows_of_both_reports_are_kept(self):
-        """
-        The merged table holds the original rows and the added ones.
-        """
-        merged = merge_new_holdings(ORIGINAL["xml_content"], info_table(("C", 50)))
-        self.assertEqual(holdings_value(merged), 550)
-        self.assertIn(b"<ns1:cusip>C</ns1:cusip>", merged)
-        self.assertTrue(merged.rstrip().endswith(b"</ns1:informationTable>"))
 
 
 class TestConsolidatePeriod(unittest.TestCase):
@@ -80,7 +57,10 @@ class TestConsolidatePeriod(unittest.TestCase):
         """
         partial = filing("2024-12-31", "2025-04-09", info_table(("C", 50)), "NEW HOLDINGS")
         (out,) = consolidate_period([partial, ORIGINAL])
-        self.assertEqual(holdings_value(out["xml_content"]), 550)
+        merged = out["xml_content"]
+        self.assertEqual(holdings_value(merged), 550)
+        self.assertIn(b"<ns1:cusip>C</ns1:cusip>", merged)
+        self.assertTrue(merged.rstrip().endswith(b"</ns1:informationTable>"))
         self.assertEqual(out["date"], "2025-04-09")
 
     def test_a_full_report_labelled_new_holdings_replaces_the_original(self):

@@ -71,50 +71,34 @@ class TestReadme(unittest.TestCase):
 
     @patch("app.utils.readme.atomic_write_text")
     @patch("app.utils.readme.generate_excluded_funds_list")
-    def test_update_readme_keeps_backslashes_literal(self, mock_list, mock_write):
+    def test_update_readme_preserves_fund_text_and_line_endings(self, mock_list, mock_write):
         """
-        Backslashes in fund names must not be read as regex group references.
+        Replacement text is literal, and a CRLF checkout keeps its line endings.
         """
         import tempfile
         from pathlib import Path
 
-        mock_list.return_value = r"- [Fund \1 \g<0>](url)"
-        with tempfile.TemporaryDirectory() as tmp:
-            readme = Path(tmp) / "README.md"
-            readme.write_text(
-                "a\n<!-- EXCLUDED_FUNDS_LIST_START -->old<!-- EXCLUDED_FUNDS_LIST_END -->\nb",
-                encoding="utf-8",
-                newline="",
-            )
-            with patch("app.utils.readme.README_FILE", str(readme)):
-                update_readme()
-        mock_write.assert_called_once()
-        self.assertEqual(
-            mock_write.call_args.args[1],
-            "a\n<!-- EXCLUDED_FUNDS_LIST_START -->\n"
-            r"- [Fund \1 \g<0>](url)"
-            "\n<!-- EXCLUDED_FUNDS_LIST_END -->\nb",
+        cases = (
+            ("\n", r"- [Fund \1 \g<0>](url)", "b"),
+            ("\r\n", "- [Fund A](url)\n- [Fund B](url)", "b\r\n"),
         )
-
-    @patch("app.utils.readme.atomic_write_text")
-    @patch("app.utils.readme.generate_excluded_funds_list")
-    def test_update_readme_keeps_crlf_line_endings_consistent(self, mock_list, mock_write):
-        """
-        A CRLF checkout must not come back with the inserted lines in bare LF.
-        """
-        import tempfile
-        from pathlib import Path
-
-        mock_list.return_value = "- [Fund A](url)\n- [Fund B](url)"
         with tempfile.TemporaryDirectory() as tmp:
             readme = Path(tmp) / "README.md"
-            readme.write_text(
-                "a\r\n<!-- EXCLUDED_FUNDS_LIST_START -->old<!-- EXCLUDED_FUNDS_LIST_END -->\r\nb\r\n",
-                encoding="utf-8",
-                newline="",
-            )
-            with patch("app.utils.readme.README_FILE", str(readme)):
-                update_readme()
-        written = mock_write.call_args.args[1]
-        self.assertEqual(written.count("\n"), written.count("\r\n"))
-        self.assertIn("- [Fund A](url)\r\n- [Fund B](url)", written)
+            for ending, content, tail in cases:
+                with (
+                    self.subTest(ending=ending),
+                    patch("app.utils.readme.README_FILE", str(readme)),
+                ):
+                    before = f"a{ending}<!-- EXCLUDED_FUNDS_LIST_START -->"
+                    after = f"<!-- EXCLUDED_FUNDS_LIST_END -->{ending}{tail}"
+                    readme.write_text(before + "old" + after, encoding="utf-8", newline="")
+                    mock_list.return_value = content
+                    mock_write.reset_mock()
+
+                    update_readme()
+
+                    mock_write.assert_called_once()
+                    expected = content.replace("\n", ending)
+                    self.assertEqual(
+                        mock_write.call_args.args[1], before + ending + expected + ending + after
+                    )

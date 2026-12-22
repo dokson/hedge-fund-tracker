@@ -15,7 +15,7 @@
 [![License](https://img.shields.io/badge/license-Source_Available-blue?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik04Ljc1Ljc1VjJoLjk4NWMuMzA0IDAgLjYwMy4wOC44NjcuMjMxbDEuMjkuNzM2Yy4wMzguMDIyLjA4LjAzMy4xMjQuMDMzaDIuMjM0YS43NS43NSAwIDAgMSAwIDEuNWgtLjQyN2wyLjExMSA0LjY5MmEuNzUuNzUgMCAwIDEtLjE1NC44MzhsLS41My0uNTMuNTI5LjUzMS0uMDAxLjAwMi0uMDAyLjAwMi0uMDA2LjAwNi0uMDA2LjAwNS0uMDEuMDEtLjA0NS4wNGMtLjIxLjE3Ni0uNDQxLjMyNy0uNjg2LjQ1QzE0LjU1NiAxMC43OCAxMy44OCAxMSAxMyAxMWE0LjQ5OCA0LjQ5OCAwIDAgMS0yLjAyMy0uNDU0IDMuNTQ0IDMuNTQ0IDAgMCAxLS42ODYtLjQ1bC0uMDQ1LS4wNC0uMDE2LS4wMTUtLjAwNi0uMDA2LS4wMDQtLjAwNHYtLjAwMWEuNzUuNzUgMCAwIDEtLjE1NC0uODM4TDEyLjE3OCA0LjVoLS4xNjJjLS4zMDUgMC0uNjA0LS4wNzktLjg2OC0uMjMxbC0xLjI5LS43MzZhLjI0NS4yNDUgMCAwIDAtLjEyNC0uMDMzSDguNzVWMTNoMi41YS43NS43NSAwIDAgMSAwIDEuNWgtNi41YS43NS43NSAwIDAgMSAwLTEuNWgyLjVWMy41aC0uOTg0YS4yNDUuMjQ1IDAgMCAwLS4xMjQuMDMzbC0xLjI4OS43MzdjLS4yNjUuMTUtLjU2NC4yMy0uODY5LjIzaC0uMTYybDIuMTEyIDQuNjkyYS43NS43NSAwIDAgMS0uMTU0LjgzOGwtLjUzLS41My41MjkuNTMxLS4wMDEuMDAyLS4wMDIuMDAyLS4wMDYuMDA2LS4wMTYuMDE1LS4wNDUuMDRjLS4yMS4xNzYtLjQ0MS4zMjctLjY4Ni40NUM0LjU1NiAxMC43OCAzLjg4IDExIDMgMTFhNC40OTggNC40OTggMCAwIDEtMi4wMjMtLjQ1NCAzLjU0NCAzLjU0NCAwIDAgMS0uNjg2LS40NWwtLjA0NS0uMDQtLjAxNi0uMDE1LS4wMDYtLjAwNi0uMDA0LS4wMDR2LS4wMDFhLjc1Ljc1IDAgMCAxLS4xNTQtLjgzOEwyLjE3OCA0LjVIMS43NWEuNzUuNzUgMCAwIDEgMC0xLjVoMi4yMzRhLjI0OS4yNDkgMCAwIDAgLjEyNS0uMDMzbDEuMjg4LS43MzdjLjI2NS0uMTUuNTY0LS4yMy44NjktLjIzaC45ODRWLjc1YS43NS43NSAwIDAgMSAxLjUgMFptMi45NDUgOC40NzdjLjI4NS4xMzUuNzE4LjI3MyAxLjMwNS4yNzNzMS4wMi0uMTM4IDEuMzA1LS4yNzNMMTMgNi4zMjdabS0xMCAwYy4yODUuMTM1LjcxOC4yNzMgMS4zMDUuMjczczEuMDItLjEzOCAxLjMwNS0uMjczTDMgNi4zMjdaIi8+PC9zdmc+&logoColor=white)](LICENSE)
 
 [![Python](https://img.shields.io/badge/Python-3.14+-3776AB?logo=python&logoColor=white&style=for-the-badge)](https://www.python.org/downloads/release/python-3140/)
-[![Node.js](https://img.shields.io/badge/Node.js-24+-339933?logo=node.js&logoColor=white&style=for-the-badge)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-26+-339933?logo=node.js&logoColor=white&style=for-the-badge)](https://nodejs.org/)
 [![FastAPI](https://img.shields.io/github/pipenv/locked/dependency-version/dokson/hedge-fund-tracker/fastapi?style=for-the-badge&logo=fastapi&logoColor=white&color=009688)](https://fastapi.tiangolo.com/)
 [![Pandas](https://img.shields.io/pypi/v/pandas?style=for-the-badge&logo=pandas&logoColor=white&label=Pandas&color=150458)](https://pandas.pydata.org/)
 [![Google AI](https://img.shields.io/github/pipenv/locked/dependency-version/dokson/hedge-fund-tracker/google-genai?style=for-the-badge&logo=google&logoColor=white&color=4285F4)](https://github.com/googleapis/python-genai)
@@ -25,7 +25,7 @@
 [![React](https://img.shields.io/github/package-json/dependency-version/dokson/hedge-fund-tracker/react?filename=app%2Ffrontend%2Fpackage.json&style=for-the-badge&logo=react&logoColor=white&color=61DAFB)](https://react.dev/)
 [![Vite](https://img.shields.io/github/package-json/dependency-version/dokson/hedge-fund-tracker/dev/vite?filename=app%2Ffrontend%2Fpackage.json&style=for-the-badge&logo=vite&label=Vite&logoColor=white&color=646CFF)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/github/package-json/dependency-version/dokson/hedge-fund-tracker/tailwindcss?filename=app%2Ffrontend%2Fpackage.json&style=for-the-badge&logo=tailwind-css&label=Tailwind-CSS&logoColor=white&color=06B6D4)](https://tailwindcss.com/)
-[![Radix UI](https://img.shields.io/github/package-json/dependency-version/dokson/hedge-fund-tracker/%40radix-ui%2Freact-dialog?filename=app%2Ffrontend%2Fpackage.json&style=for-the-badge&logo=radix-ui&label=Radix&logoColor=white&color=161618)](https://www.radix-ui.com/)
+[![Radix UI](https://img.shields.io/github/package-json/dependency-version/dokson/hedge-fund-tracker/%40radix-ui%2Freact-select?filename=app%2Ffrontend%2Fpackage.json&style=for-the-badge&logo=radix-ui&label=Radix&logoColor=white&color=161618)](https://www.radix-ui.com/)
 [![Lucide](https://img.shields.io/github/package-json/dependency-version/dokson/hedge-fund-tracker/lucide-react?filename=app%2Ffrontend%2Fpackage.json&style=for-the-badge&logo=lucide&label=Lucide&logoColor=white&color=F56565)](https://lucide.dev/)
 [![TanStack Query](https://img.shields.io/github/package-json/dependency-version/dokson/hedge-fund-tracker/%40tanstack%2Freact-query?filename=app%2Ffrontend%2Fpackage.json&style=for-the-badge&logo=reactquery&logoColor=white&label=TanStack%20Query&color=FF4154)](https://tanstack.com/query/latest)
 [![React Router](https://img.shields.io/github/package-json/dependency-version/dokson/hedge-fund-tracker/react-router?filename=app%2Ffrontend%2Fpackage.json&style=for-the-badge&logo=reactrouter&logoColor=white&label=React%20Router&color=CA4245)](https://reactrouter.com/)
@@ -33,6 +33,8 @@
 **If this tool is helping you, please ⭐ the repo!** It really helps discoverability.
 
 > **SEC 13F Filing Tracker | Institutional Portfolio Analysis | AI-Powered Stock Research**
+
+**🌐 [Try the live demo](https://dokson.github.io/hedge-fund-tracker/)**: every analysis page, with bundled data and nothing to install.
 
 A comprehensive **Python tool** for tracking **hedge fund portfolios** through **SEC filings** (13F, 13D/G, Form 4). Transform raw [SEC EDGAR](https://www.sec.gov/edgar) data into actionable **investment insights**. Built for **financial analysts**, **quantitative traders**, and **retail investors** seeking to analyze **institutional investor strategies**, **portfolio changes**, and discover **stock opportunities** by following elite fund managers.
 
@@ -47,9 +49,11 @@ A comprehensive **Python tool** for tracking **hedge fund portfolios** through *
     - [Prerequisites](#prerequisites)
     - [Data Management](#data-management)
     - [Database Updater](#database-updater)
+    - [Maintenance Commands](#maintenance-commands)
     - [API Configuration](#api-configuration)
   - [📁 Project Structure](#-project-structure)
   - [👨🏻‍💻 How This Tool Tracks Hedge Funds](#-how-this-tool-tracks-hedge-funds)
+    - [How Filed Figures Are Made Comparable](#how-filed-figures-are-made-comparable)
   - [🏢 Hedge Funds Selection](#-hedge-funds-selection)
     - [Selection Methodology](#selection-methodology)
     - [List Management](#list-management)
@@ -117,13 +121,14 @@ The app will be available at `http://localhost:8000`.
 | **🌐 Web UI** | Research-first React interface with an editorial landing page, compact filing register, familiar tables and charts, light/dark themes, and SSE streaming for long-running AI tasks. |
 | **📊 Visual Analytics** | Interactive charts (Recharts) to track institutional holdings, sectoral trends, and quarterly portfolio evolutions. |
 | **🆚 Comparative Analysis** | Combines quarterly (13F) and non-quarterly (13D/G, Form 4) filings for an up-to-date view. |
+| **🏆 Fund Ranking & Backtests** | Every tracked fund ranked by estimated return, risk and portfolio, and seven stock screens backtested against the S&P 500 and the Nasdaq-100. Both describe the past; neither is a forecast. |
 | **📋 Fund & Stock Pages** | Per-fund portfolio pages (holdings, weights, quarter-over-quarter deltas, composition by stock and by sector) and per-ticker analysis pages (which tracked funds own it and how their conviction is shifting). |
 | **🔍 Smart Ticker Resolution** | Multi-fallback system (yfinance → OpenFIGI → TradingView) resolves CUSIPs into actionable stock symbols, with company-rename handling via TradingView's name-search fallback. Form 4 reverse lookups (ticker → CUSIP) go through Financial Modeling Prep. |
 | **🤖 AI Financial Analyst** | An LLM ranks stocks by "Promise Score" from the institutional filing data (how many tracked funds hold a stock, how large the positions are, how they changed) and writes a due-diligence report on a single ticker. |
 | **⚙️ Automated Data Pipeline** | Scheduled GitHub Actions to fetch, process, and commit the latest SEC filings directly to your repository. |
 | **🌐 GitHub Pages Demo** | Static deployment with bundled data — all analysis features work without a backend. |
 | **⭐ Personalized Watchlist** | Star your favorite funds or stocks for quick access and personalized tracking across the platform. |
-| **🏷️ Sector & Industry** | Every stock is auto-tagged with Yahoo Finance industry; sector is derived via `sector_hierarchy.csv`. ETFs share a single "ETF" bucket. New tickers run through a `yfinance → same-Company match → Groq LLM` fallback chain. |
+| **🏷️ Sector & Industry** | Every stock is auto-tagged with Yahoo Finance industry; sector is derived via `sector_hierarchy.csv`. ETFs share a single "ETF" bucket. New tickers run through a `same issuer already on file → yfinance → LLM (Gemini, then Groq)` chain. |
 | **🔎 Global Search** | Top-bar search across tickers, companies, fund names and managers, with grouped results, keyboard navigation (`⌘K`) and company logos inline. |
 | **🖼️ Company Logos** | Logos served via Cloudinary's edge CDN, sourced lazily from Financial Modeling Prep, shown in a dedicated 32px slot on a white or dark plate chosen from the artwork so light marks stay visible. |
 
@@ -134,7 +139,7 @@ The navigation's **13F baseline** labels the newest usable quarterly snapshot, n
 ### Prerequisites
 
 - [Python 3.14](https://www.python.org/downloads/release/python-3140/)+
-- [Node.js](https://nodejs.org/) 24+ (for the React frontend)
+- [Node.js](https://nodejs.org/) 26+ (for the React frontend)
 - [pipenv](https://pipenv.pypa.io/) (install with `pip install pipenv`)
 
 1. **📥 Clone and navigate:**
@@ -176,20 +181,15 @@ The navigation's **13F baseline** labels the newest usable quarterly snapshot, n
 
 The data update operations (downloading and processing filings) are inside a dedicated script. This keeps the main application focused on analysis, while the updater handles populating and refreshing the database.
 
-To run the data update operations, you need to use the `updater.py` script from the project root:
+To run the data update operations, start the updater from the project root:
 
 ```bash
-pipenv run python -m database.updater
+pipenv run update
 ```
 
 ### Database Updater
 
-The `updater.py` script includes semi-automated maintenance tasks:
-
-- **Sorting**: Upon exit (option `0`), the script automatically sorts the `database/stocks.csv` file by ticker to maintain performance and prevent Git diff noise.
-- **Auto-Documentation**: This README's excluded funds section is synchronized whenever the database is refreshed manually.
-
-This will open a separate menu for data management:
+The command opens a separate menu for data management:
 
 ```txt
 ┌───────────────────────────────────────────────────────────────────────────────┐
@@ -200,8 +200,34 @@ This will open a separate menu for data management:
 │  2. Fetch latest non-quarterly filings for all known hedge funds              │
 │  3. Generate 13F report for a known hedge fund                                │
 │  4. Manually enter a hedge fund CIK to generate a 13F report                  │
+│  5. Update a stock ticker across the entire database                          │
+│  6. Update a stock ticker for a single CUSIP                                  │
+│  7. Auto-detect and apply ticker changes (NASDAQ)                             │
+│  8. Delete a hedge fund from the database                                     │
+│  9. Restore an excluded hedge fund to the database                            │
+│ 10. Show funds with missing quarters                                          │
+│ 11. Rebuild strategy performance (Avg Portfolio backtest)                     │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
+
+Option `7` reads NASDAQ's recent symbol changes, then offers a full check of every CUSIP against OpenFIGI to find older renames. With an `OPENFIGI_API_KEY` the full check takes about a minute; without one, about an hour.
+
+The updater also takes care of two chores:
+
+- **Sorting**: Upon exit (option `0`), the script automatically sorts the `database/stocks.csv` file by ticker to maintain performance and prevent Git diff noise.
+- **Auto-Documentation**: This README's excluded funds section is synchronized whenever the database is refreshed manually.
+
+### Maintenance Commands
+
+Files derived from the filings can be rebuilt one at a time:
+
+| Command | What it rebuilds |
+| :--- | :--- |
+| `pipenv run gen-splits` | Stock splits of the newest quarter (`splits.csv`). Run it before `regenerate`. |
+| `pipenv run regenerate [fund ...]` | Quarterly comparisons, downloaded again from EDGAR, for all funds or only the named ones. |
+| `pipenv run check-filings` | The register of filed rows whose CUSIP, value or share count looks wrong (`filing_anomalies.csv`). |
+| `pipenv run gen-fund-performance` | Estimated quarterly return of each fund (`fund_performance.csv`). |
+| `pipenv run gen-strategy` | Backtest of the seven stock screens (`performance.csv`). |
 
 ### API Configuration
 
@@ -214,7 +240,7 @@ The tool can utilize API keys for enhanced functionality, but all are optional:
 | **[![OpenRouter](https://github.com/user-attachments/assets/0aae7c70-d6ab-4166-8052-d4b9e06b9bb3)](https://openrouter.ai/) [OpenRouter](https://openrouter.ai/)** | Access to almost any LLMs | [OpenRouter Keys](https://openrouter.ai/settings/keys) |
 | **[![Google AI Studio](https://github.com/user-attachments/assets/3b351d8e-d7f6-4337-9c2f-d2af77f30711)](https://aistudio.google.com/) [Google AI Studio](https://aistudio.google.com/)** | Access to [Google Gemini](https://gemini.google.com/) models | [AI Studio Keys](https://aistudio.google.com/app/apikey) |
 | **[![Groq AI](https://github.com/user-attachments/assets/c56394b5-79f8-4c25-a24a-2e2a8bde829c)](https://console.groq.com/) [Groq AI](https://console.groq.com/)** | Access to various LLMs (e.g., OpenAI [gpt-oss](https://github.com/openai/gpt-oss), Meta [Llama](https://www.llama.com/), etc...) | [Groq Keys](https://console.groq.com/keys) |
-| **[![Ollama Cloud](https://github.com/user-attachments/assets/a21cf3e3-eaac-4ef3-a8f6-3cc75b123a61)](https://ollama.com/) [Ollama Cloud](https://ollama.com/)** | Open-weight models hosted by Ollama (e.g., [Nemotron 3 Super](https://ollama.com/library/nemotron-3-super), [Gemma 4](https://ollama.com/library/gemma4)). | [Ollama Keys](https://ollama.com/settings/keys) |
+| **[NVIDIA](https://build.nvidia.com/)** | Open-weight models hosted by NVIDIA (e.g., [Nemotron 3 Ultra](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b)), free up to about 40 req/min. NVIDIA allows the free tier for prototyping, not production, and records prompts to improve its products. | [NVIDIA Keys](https://build.nvidia.com/settings/api-keys) |
 | **[![Z.AI](https://github.com/user-attachments/assets/c7ea5d72-7cf1-4424-9f26-41642f6f5dfe)](https://z.ai/) [Z.AI](https://z.ai/)** | GLM models. `GLM-4.7-Flash` and `GLM-4.5-Flash` are free. | [Z.AI Keys](https://z.ai/manage-apikey/apikey-list) |
 
 > **💡 Note — Ticker resolution:**
@@ -227,7 +253,7 @@ The tool can utilize API keys for enhanced functionality, but all are optional:
 >
 > **Reverse path (ticker → CUSIP)** for Form 4 filings goes through [Financial Modeling Prep](https://site.financialmodelingprep.com/). The free `FMP_API_KEY` is **required** (250 req/day); without it, unresolved tickers open a GitHub issue and the CUSIP stays null until the next 13F cycle exposes it.
 >
-> **💡 Note:** You don't need to use all the APIs. For the generative AI models ([OpenRouter](https://openrouter.ai/), [Google AI Studio](https://aistudio.google.com/), [Groq AI](https://console.groq.com/), [Ollama Cloud](https://ollama.com/), and [Z.AI](https://z.ai/)), you only need the API keys for the services you plan to use.
+> **💡 Note:** You don't need to use all the APIs. For the generative AI models ([OpenRouter](https://openrouter.ai/), [Google AI Studio](https://aistudio.google.com/), [Groq AI](https://console.groq.com/), [NVIDIA](https://build.nvidia.com/), and [Z.AI](https://z.ai/)), you only need the API keys for the services you plan to use.
 > The default provider is [Google AI Studio](https://aistudio.google.com/), so a single free [AI Studio key](https://aistudio.google.com/app/apikey) is enough to get started. Experimenting with different models is encouraged, as the quality of AI-generated analysis, both for identifying promising stocks and for conducting due diligence, can vary. However, top-performing stocks are typically identified consistently across all tested models. **Every model in the bundled `database/models.csv` runs within its provider's free tier.**
 >
 > **Using other providers' models:** OpenRouter can call a provider with _your_ key (BYOK, configured in your [OpenRouter integrations](https://openrouter.ai/integrations)); add the model to `database/models.csv` with `Client` set to `OpenRouter` and no code change is needed. OpenRouter bills 5% of the model's list price on top, from your OpenRouter credits.
@@ -243,13 +269,14 @@ hedge-fund-tracker/
 │   └── 📁 workflows/                # GitHub Actions for automation
 │       ├── ⚙️ dependabot-automerge.yml # GitHub Actions: Dependabot PR auto-merge
 │       ├── ⚙️ deploy-pages.yml     # GitHub Actions: Deploy to GitHub Pages
+│       ├── ⚙️ docker.yml           # GitHub Actions: Docker image build + smoke test
 │       ├── ⚙️ filings-fetch.yml    # GitHub Actions: Filings fetching job
 │       ├── ⚙️ lint.yml             # GitHub Actions: Lint + type-check
 │       ├── ⚙️ popularity-refresh.yml # GitHub Actions: Excluded-funds popularity ranking
 │       ├── ⚙️ refresh-badges.yml   # GitHub Actions: README badge refresh
 │       └── ⚙️ run-tests.yml        # GitHub Actions: Python + frontend tests
 ├── 📁 app/                          # Main application logic
-│   ├── 📁 ai/                       # LLM clients (OpenRouter, Google, Groq, Ollama, Z.AI) + analyst agent
+│   ├── 📁 ai/                       # LLM clients (OpenRouter, Google, Groq, NVIDIA, Z.AI) + analyst agent
 │   ├── 📁 analysis/                 # Portfolio, stock and performance analysis
 │   ├── 📁 api/                      # FastAPI routers (data, ai, sse, settings, admin, …)
 │   ├── 📁 auth/                     # Accounts, sessions and BYOK API-key storage
@@ -261,7 +288,7 @@ hedge-fund-tracker/
 │   │   ├── 📁 src/
 │   │   │   ├── 📁 components/       # Shared UI components (AppSidebar, GlobalSearch, ModelSelector, TerminalOutput, …)
 │   │   │   ├── 📁 lib/              # config.ts (IS_GH_PAGES_MODE), dataService.ts (CSV I/O), aiClient.ts (SSE), routes.ts, menuDoors.ts
-│   │   │   └── 📁 pages/            # Landing, Dashboard, QuarterlyTrends, StrategyPerformance, FundPortfolio, StockBrowser, StockAnalysis, Learn, AIRanking, AIDueDiligence, FundsConfig, AISettings, DatabasePage
+│   │   │   └── 📁 pages/            # Landing, Dashboard, QuarterlyTrends, StrategyPerformance, FundRanking, FundPortfolio, StockBrowser, StockAnalysis, Learn, About, AIRanking, AIDueDiligence, FundsConfig, AISettings, DatabasePage
 │   │   ├── 📦 package.json
 │   │   └── ⚙️ vite.config.ts
 │   ├── 📁 scraper/                  # SEC EDGAR fetching and filing parsers
@@ -277,14 +304,16 @@ hedge-fund-tracker/
 │   │   └── 📊 fund_n.csv
 │   ├── 📁 YYYYQN/
 │   ├── 📝 excluded_hedge_funds.csv # Funds deliberately not tracked (see Notable Exclusions)
+│   ├── 📊 filing_anomalies.csv     # Corrections applied on top of wrongly filed rows
+│   ├── 📊 fund_performance.csv     # Estimated quarterly return of each fund vs the benchmarks
 │   ├── 📝 hedge_funds.csv          # Curated hedge funds list -> EDIT THIS to add or remove funds to track
 │   ├── 📝 models.csv               # LLMs list to use for AI Financial Analyst -> EDIT THIS to add or remove AI models
 │   ├── 📊 non_quarterly.csv        # Stores latest 13D/G and Form 4 filings
 │   ├── 📊 performance.csv          # Backtested strategy equity curves
 │   ├── 📊 sector_hierarchy.csv     # Yahoo Finance sector → industry taxonomy
-│   ├── 📊 stocks.csv               # Master data for stocks (CUSIP-Ticker-Name-Sector-Industry)
+│   ├── 📊 splits.csv               # Stock splits, to compare quarters on the same share basis
+│   ├── 📊 stocks.csv               # Master data for stocks (CUSIP-Ticker-Company-Industry)
 │   └── ▶️ updater.py               # Main entry point for updating the database
-├── 📁 docs/                         # Design notes and long-form documentation
 ├── 📁 scripts/                      # Maintenance scripts (generate_secrets.py, regenerate_reports.py, …)
 ├── 📁 tests/                        # Python test suite
 ├── 📝 .env.example                 # Template for your API keys and secrets
@@ -293,7 +322,8 @@ hedge-fund-tracker/
 ├── 🐳 compose.yaml                 # App + Postgres services
 ├── 🐳 Dockerfile                   # Multi-stage image (Node build → Python runtime)
 ├── ▶️ entrypoint.sh                # Container start-up: seed data, write .env, run migrations
-├── 🧾 LICENSE                      # Proprietary (code) + bundled MIT (original work)
+├── 📝 AGENTS.md                    # Architecture, conventions and known pitfalls
+├── 🧾 LICENSE                      # Proprietary, All Rights Reserved (code)
 ├── 🧾 LICENSE-DOCS                 # CC BY 4.0 (Markdown documentation)
 ├── 🧾 LICENSE-DATA                 # CC BY-NC 4.0 (database/ data files)
 ├── 🛠️ Pipfile                      # Project dependencies
@@ -323,7 +353,16 @@ This tracker leverages the following types of SEC filings to provide a comprehen
 - **✍🏻 Non-Quarterly SEC Form 4 Insider Filings**
   - Filed by insiders (executives, directors) or large shareholders (>10%) when they trade company stocks
   - Must be filed **_within 2 business days_** of the transaction
-  - Offers **_real-time insight_** into the actions of key individuals and institutions
+  - Offers **_near real-time insight_** into the actions of key individuals and institutions
+
+### How Filed Figures Are Made Comparable
+
+The saved filings stay as the funds filed them, with few exceptions; corrections are applied when they are compared or shown:
+
+- **Stock splits**: both quarters are put on the same share basis, so a 10:1 split does not read as a +900% purchase.
+- **Filing errors**: a wrong CUSIP, value or share count is flagged against the median price the other funds report for the same security, then restated.
+- **Depositary receipts**: a 13D/G on a foreign company usually counts ordinary shares, while a 13F counts the US-listed receipts. The count is converted with the ratio the filing states (e.g. one ADS = four ordinary shares), or with an estimated one when a foreign filing states none.
+- **Late filings**: a 13D/G or Form 4 dated on or before a fund's latest 13F quarter end never replaces that newer 13F.
 
 ## 🏢 Hedge Funds Selection
 
@@ -444,9 +483,9 @@ Want to track additional funds? Simply edit `database/hedge_funds.csv` and add y
 
 ## 🧠 AI Models Selection
 
-The **AI Financial Analyst** ranks stocks by **"Promise Score"**, a score a language model produces from the institutional filing data on this site: how many tracked funds hold a stock, how large those positions are, and how they changed over recent quarters. It runs in two steps — the model first proposes how much weight to give each of those inputs for the selected quarter, then scores every stock using those weights. It is a ranking of filing activity, not a forecast of returns.
+The **AI Financial Analyst** ranks stocks by **"Promise Score"**, a 0-100 score built from the institutional filing data on this site: how many tracked funds hold a stock, how large those positions are, and how they changed. It runs in two steps: the language model proposes how much weight each of those inputs gets for the selected quarter, then the code computes every stock's score with those weights. For the top stocks the model also adds a risk score. It is a ranking of filing activity, not a forecast of returns.
 
-The models included in `database/models.csv` have been selected because they have demonstrated the best performance and reliability for these specific tasks. Through experimentation, they have proven effective at interpreting the prompts and providing insightful, well-structured responses.
+The models in `database/models.csv` were chosen among the free ones by running this app's own prompts on each candidate: only models that returned valid answers to all of them were kept, preferring the fastest of each provider. Free models come and go, and their speed depends on the load: if one stops answering, pick another in the app or edit the file.
 
 ### Adding Custom AI Models
 
@@ -456,14 +495,14 @@ To add a new model, open `database/models.csv` and add a new row with the follow
 
 - **ID**: The specific model identifier as required by the provider's API.
 - **Description**: A brief, user-friendly description that will be displayed in the selection menu.
-- **Client**: The provider of the model. Must be one of `Google`, `Groq`, `Ollama`, `OpenRouter`, or `ZAI`.
+- **Client**: The provider of the model. Must be one of `Google`, `Groq`, `NVIDIA`, `OpenRouter`, or `ZAI`.
 
 Here are the official model lists for each provider:
 
 - [OpenRouter Free Models](https://openrouter.ai/models?order=newest&output_modalities=text)
 - [Google Gemini Models](https://ai.google.dev/gemini-api/docs/models)
 - [Groq Models](https://console.groq.com/docs/models)
-- [Ollama Cloud Models](https://ollama.com/search?c=cloud)
+- [NVIDIA Models](https://build.nvidia.com/models) (pick one marked "Free Endpoint")
 - [Z.AI Models](https://docs.z.ai/guides/overview/pricing)
 
 ## ⚠️ Limitations & Considerations
@@ -514,7 +553,7 @@ Before public deployment can be supported, the next step will need:
 
 The frontend can be deployed as a **static demo on GitHub Pages** — no Python backend required. AI features and data updates are disabled in this mode, but all core analysis pages work with bundled data.
 
-**Live demo**: `https://{username}.github.io/hedge-fund-tracker/`
+**Live demo**: <https://dokson.github.io/hedge-fund-tracker/> (a fork is served at `https://{username}.github.io/hedge-fund-tracker/`)
 
 ### What's Available in GitHub Pages Mode
 
@@ -523,11 +562,12 @@ The frontend can be deployed as a **static demo on GitHub Pages** — no Python 
 | Latest Filings (`/latest`) | Fully functional |
 | Quarterly Trends (`/quarterly`) | Fully functional |
 | Strategy Performance (`/performance`) | Fully functional |
+| Fund Ranking (`/ranking`) | Fully functional |
 | Fund Portfolios (`/funds`) | Fully functional |
 | Stocks (`/stocks`, `/stock/:ticker`) | Fully functional |
 | FAQ (`/learn`) | Fully functional (statically pre-rendered for SEO) |
-| Most Promising Stocks (`/ai-ranking`) | Disabled (requires local backend) |
-| Stock Due Diligence (`/ai-diligence`) | Disabled (requires local backend) |
+| Most Promising Stocks (`/ai-ranking`) | Bundled sample only (new analyses need the local backend) |
+| Stock Due Diligence (`/ai-diligence`) | Bundled sample only (new analyses need the local backend) |
 | Funds Configuration (`/funds-config`) | Hidden (Admin section not rendered) |
 | AI Settings (`/ai-settings`) | Hidden (Admin section not rendered) |
 | Update Operations (`/database`) | Hidden (Admin section not rendered) |
@@ -566,7 +606,7 @@ This repository includes a [GitHub Actions](https://github.com/features/actions)
 
 1. **Fork the Repository**: Create your own [fork of this project](https://github.com/dokson/hedge-fund-tracker/fork) on GitHub.
 2. **Enable Actions**: GitHub Actions are typically enabled by default on forked repositories. You can verify this under the _Actions_ tab of your fork.
-3. **Configure Secrets (optional)**: Workflows run with the `GITHUB_TOKEN` that GitHub Actions provides automatically (it is not a personal key you create) and require no extra setup. If you want a higher OpenFIGI rate limit during ticker resolution (250 req/min vs 25), add `OPENFIGI_API_KEY` as a repository secret under `Settings` > `Secrets and variables` > `Actions`.
+3. **Configure Secrets (optional)**: Workflows run with the `GITHUB_TOKEN` that GitHub Actions provides automatically (it is not a personal key you create) and require no extra setup. If you want a higher OpenFIGI rate limit during ticker resolution (250 req/min vs 25), add `OPENFIGI_API_KEY` as a repository secret under `Settings` > `Secrets and variables` > `Actions`; add `FMP_API_KEY` too if you want the CUSIPs of new Form 4 tickers resolved.
 
 ## 🗃️ Technical Stack
 
@@ -576,11 +616,11 @@ This repository includes a [GitHub Actions](https://github.com/features/actions)
 | **Backend** | [FastAPI](https://fastapi.tiangolo.com/), [uvicorn](https://www.uvicorn.org/) |
 | **Persistence & Accounts** | [PostgreSQL](https://www.postgresql.org/), [SQLAlchemy](https://www.sqlalchemy.org/), [Alembic](https://alembic.sqlalchemy.org/), [FastAPI Users](https://fastapi-users.github.io/fastapi-users/), [cryptography](https://cryptography.io/) (envelope encryption for stored keys) |
 | **Frontend** | [React 19](https://react.dev/), [Vite](https://vitejs.dev/), [TypeScript](https://www.typescriptlang.org/), [Tailwind CSS](https://tailwindcss.com/) |
-| **UI Components** | [shadcn/ui](https://ui.shadcn.com/), [Radix UI](https://www.radix-ui.com/), [Lucide](https://lucide.dev/), [Sonner](https://sonner.emilkowal.ski/) |
+| **UI Components** | [shadcn/ui](https://ui.shadcn.com/), [Radix UI](https://www.radix-ui.com/), [Lucide](https://lucide.dev/) |
 | **Data Viz & State** | [Recharts](https://recharts.github.io/), [TanStack Query v5](https://tanstack.com/query/latest) |
 | **Web Scraping** | [curl_cffi](https://github.com/lexiforest/curl_cffi), [Beautiful Soup 4](https://pypi.org/project/beautifulsoup4/), [lxml](https://lxml.de/) |
 | **Reliability** | [Tenacity](https://github.com/jd/tenacity), [Python-Dotenv](https://github.com/theskumar/python-dotenv) |
-| **Stocks Data** | [yfinance](https://github.com/ranaroussi/yfinance), [OpenFIGI](https://www.openfigi.com/), [TradingView](https://www.tradingview.com/), [Financial Modeling Prep](https://site.financialmodelingprep.com/), [Nasdaq API](https://www.nasdaq.com/) |
+| **Stocks Data** | [yfinance](https://github.com/ranaroussi/yfinance), [OpenFIGI](https://www.openfigi.com/), [TradingView](https://www.tradingview.com/), [Financial Modeling Prep](https://site.financialmodelingprep.com/), [Nasdaq API](https://www.nasdaq.com/), [StockAnalysis](https://stockanalysis.com/) |
 | **Gen AI** | [toon-format](https://github.com/toon-format/toon-python), [Google AI SDK](https://googleapis.github.io/python-genai/), [OpenAI SDK](https://github.com/openai/openai-python) |
 | **Code Quality (Python)** | [Ruff](https://docs.astral.sh/ruff/) (lint + format), [Pyright](https://github.com/microsoft/pyright) (type-check), [pre-commit](https://pre-commit.com/) |
 | **Code Quality (Frontend)** | [oxlint](https://oxc.rs/docs/guide/usage/linter) (React, JSX-a11y, TypeScript rules), [oxfmt](https://oxc.rs/docs/guide/usage/formatter), [TypeScript strict](https://www.typescriptlang.org/) |

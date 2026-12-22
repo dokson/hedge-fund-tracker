@@ -25,7 +25,7 @@ import pandas as pd
 from app.ai.clients import (
     GoogleAIClient,
     GroqClient,
-    OllamaClient,
+    NvidiaClient,
     OpenRouterClient,
     ZaiClient,
 )
@@ -103,7 +103,7 @@ def load_models(filepath: str | None = None) -> list:
     client_map = {
         "Google": GoogleAIClient,
         "Groq": GroqClient,
-        "Ollama": OllamaClient,
+        "NVIDIA": NvidiaClient,
         "OpenRouter": OpenRouterClient,
         "ZAI": ZaiClient,
     }

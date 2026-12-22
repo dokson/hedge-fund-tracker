@@ -17,6 +17,15 @@ def _mock_response(status_code: int, payload):
     return resp
 
 
+def _figi_answer(job: dict) -> dict:
+    """
+    OpenFIGI's answer to one mapping job; CUSIP0011 is unknown to it.
+    """
+    if job["idValue"] == "CUSIP0011":
+        return {"warning": "No identifier found."}
+    return {"data": [{"ticker": f"T-{job['idValue']}", "securityType": "Common Stock"}]}
+
+
 class TestOpenFIGI(unittest.TestCase):
     @patch("app.stocks.libraries.openfigi.requests.post")
     def test_get_ticker_by_cusip(self, mock_post):
@@ -84,31 +93,20 @@ class TestOpenFIGI(unittest.TestCase):
         self.assertIsNone(OpenFIGI.get_ticker("000000000"))
 
     @patch("app.stocks.libraries.openfigi.requests.post")
-    def test_rate_limit_raises_unavailable(self, mock_post):
+    def test_transient_failures_raise_unavailable(self, mock_post):
         """
-        HTTP 429 is a transient failure, distinct from a confirmed miss.
+        Strict callers must distinguish transient failures from confirmed misses.
         """
-        mock_post.return_value = _mock_response(429, {"message": "Too Many Requests"})
-        with self.assertRaises(OpenFIGIUnavailableError):
-            OpenFIGI.get_ticker("000000000", raise_unavailable=True)
-
-    @patch("app.stocks.libraries.openfigi.requests.post")
-    def test_server_error_raises_unavailable(self, mock_post):
-        """
-        A 5xx response is a transient failure, distinct from a confirmed miss.
-        """
-        mock_post.return_value = _mock_response(500, {"message": "Server Error"})
-        with self.assertRaises(OpenFIGIUnavailableError):
-            OpenFIGI.get_ticker("000000000", raise_unavailable=True)
-
-    @patch("app.stocks.libraries.openfigi.requests.post")
-    def test_network_error_raises_unavailable(self, mock_post):
-        """
-        A network failure is transient, distinct from a confirmed miss.
-        """
-        mock_post.side_effect = RequestException("connection reset")
-        with self.assertRaises(OpenFIGIUnavailableError):
-            OpenFIGI.get_ticker("000000000", raise_unavailable=True)
+        cases = (
+            ("rate limit", _mock_response(429, {"message": "Too Many Requests"})),
+            ("server error", _mock_response(500, {"message": "Server Error"})),
+            ("network error", RequestException("connection reset")),
+        )
+        for cause, outcome in cases:
+            with self.subTest(cause=cause):
+                mock_post.side_effect = [outcome]
+                with self.assertRaises(OpenFIGIUnavailableError):
+                    OpenFIGI.get_ticker("000000000", raise_unavailable=True)
 
     @patch("app.stocks.libraries.openfigi.requests.post")
     def test_client_error_returns_none(self, mock_post):
@@ -118,91 +116,79 @@ class TestOpenFIGI(unittest.TestCase):
         mock_post.return_value = _mock_response(400, {"message": "Bad Request"})
         self.assertIsNone(OpenFIGI.get_ticker("000000000", raise_unavailable=True))
 
-    @patch("app.stocks.libraries.openfigi.time.sleep")
+    @patch("app.stocks.libraries.openfigi.RateLimiter")
     @patch("app.stocks.libraries.openfigi.OpenFIGI._post")
-    def test_map_cusips_batches_and_maps(self, mock_post, _mock_sleep):
+    def test_map_cusips_batches_and_maps(self, mock_post, _mock_limiter):
         """
         Maps CUSIPs in batched requests (10 jobs per request without an API
         key) and returns the best record for each resolved CUSIP; unresolved
         CUSIPs are omitted.
         """
         cusips = [f"CUSIP{i:04d}" for i in range(12)]
-        first_batch = [
-            {"data": [{"ticker": f"T{i}", "name": f"Co {i}", "securityType": "Common Stock"}]}
-            for i in range(10)
-        ]
-        second_batch = [
-            {"data": [{"ticker": "T10", "name": "Co 10", "securityType": "Common Stock"}]},
-            {"warning": "No identifier found."},
-        ]
-        mock_post.side_effect = [first_batch, second_batch]
+        mock_post.side_effect = lambda payload: [_figi_answer(job) for job in payload]
 
         with patch.object(OpenFIGI, "API_KEY", None):
             result = OpenFIGI.map_cusips(cusips)
 
-        self.assertEqual(mock_post.call_count, 2)
-        self.assertEqual(len(mock_post.call_args_list[0].args[0]), 10)
-        self.assertEqual(
-            mock_post.call_args_list[0].args[0][0],
+        batches = [call.args[0] for call in mock_post.call_args_list]
+        self.assertEqual(sorted(len(batch) for batch in batches), [2, 10])
+        self.assertIn(
             {"idType": "ID_CUSIP", "idValue": "CUSIP0000", "exchCode": "US"},
+            batches[0] + batches[1],
         )
-        self.assertEqual(result["CUSIP0000"]["ticker"], "T0")
-        self.assertEqual(result["CUSIP0010"]["name"], "Co 10")
-        self.assertNotIn("CUSIP0011", result)
+        self.assertEqual(list(result), cusips[:11])
+        for cusip, record in result.items():
+            self.assertEqual(record["ticker"], f"T-{cusip}")
 
-    @patch("app.stocks.libraries.openfigi.time.sleep")
+    @patch("app.stocks.libraries.openfigi.RateLimiter")
     @patch("app.stocks.libraries.openfigi.OpenFIGI._post")
-    def test_map_cusips_skips_failed_batches(self, mock_post, _mock_sleep):
+    def test_map_cusips_survives_failed_batches(self, mock_post, _mock_limiter):
         """
-        A batch that fails outright (no response, or a transient rate-limit /
-        network error) is skipped without losing the other batches' results.
+        A batch that got no answer is asked again and recovers; one refused or
+        unanswered twice is dropped without losing the other batches' results.
         """
-        cusips = [f"CUSIP{i:04d}" for i in range(12)]
-        second_batch = [
-            {"data": [{"ticker": "T10", "name": "Co 10", "securityType": "Common Stock"}]},
-            {"data": [{"ticker": "T11", "name": "Co 11", "securityType": "Common Stock"}]},
-        ]
-        for failure in (None, OpenFIGIUnavailableError("rate limited")):
-            with self.subTest(failure=repr(failure)):
-                mock_post.side_effect = [failure, second_batch]
+        cusips = [f"CUSIP{i:04d}" for i in range(11)]
+        unavailable = OpenFIGIUnavailableError("rate limited")
+        cases = (
+            ("recovers", [unavailable], cusips),
+            ("unanswered twice", [unavailable, unavailable], cusips[10:]),
+            ("refused", [None], cusips[10:]),
+        )
+        for name, first_batch_failures, expected in cases:
+            with self.subTest(name):
+                failures = list(first_batch_failures)
 
+                def answer(payload, failures=failures):
+                    """
+                    Fails the first batch as scripted, answers everything else.
+                    """
+                    if payload[0]["idValue"] == "CUSIP0000" and failures:
+                        failure = failures.pop(0)
+                        if failure is None:
+                            return None
+                        raise failure
+                    return [_figi_answer(job) for job in payload]
+
+                mock_post.side_effect = answer
                 with patch.object(OpenFIGI, "API_KEY", None):
                     result = OpenFIGI.map_cusips(cusips)
 
-                self.assertEqual(sorted(result), ["CUSIP0010", "CUSIP0011"])
-                self.assertEqual(result["CUSIP0011"]["ticker"], "T11")
+                self.assertEqual(list(result), expected)
 
     @patch("app.stocks.libraries.openfigi.requests.post")
-    def test_sends_api_key_when_present(self, mock_post):
-        """
-        Sends the X-OPENFIGI-APIKEY header when OPENFIGI_API_KEY is set.
-        """
+    def test_api_key_header_only_when_configured(self, mock_post):
         mock_post.return_value = _mock_response(
             200,
             [{"data": [{"ticker": "TSLA", "securityType": "Common Stock"}]}],
         )
-
-        with patch.object(OpenFIGI, "API_KEY", "test-key"):
-            OpenFIGI.get_ticker("88160R101")
-
-        headers = mock_post.call_args.kwargs["headers"]
-        self.assertEqual(headers.get("X-OPENFIGI-APIKEY"), "test-key")
-
-    @patch("app.stocks.libraries.openfigi.requests.post")
-    def test_omits_api_key_header_when_absent(self, mock_post):
-        """
-        Does not send the X-OPENFIGI-APIKEY header when no key is configured.
-        """
-        mock_post.return_value = _mock_response(
-            200,
-            [{"data": [{"ticker": "TSLA", "securityType": "Common Stock"}]}],
-        )
-
-        with patch.object(OpenFIGI, "API_KEY", None):
-            OpenFIGI.get_ticker("88160R101")
-
-        headers = mock_post.call_args.kwargs["headers"]
-        self.assertNotIn("X-OPENFIGI-APIKEY", headers)
+        for key in ("test-key", None):
+            with self.subTest(key=key), patch.object(OpenFIGI, "API_KEY", key):
+                OpenFIGI.get_ticker("88160R101")
+                headers = mock_post.call_args.kwargs["headers"]
+                if key is None:
+                    self.assertNotIn("X-OPENFIGI-APIKEY", headers)
+                else:
+                    self.assertEqual(headers.get("X-OPENFIGI-APIKEY"), key)
 
 
 if __name__ == "__main__":

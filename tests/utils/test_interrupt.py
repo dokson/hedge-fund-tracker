@@ -64,35 +64,20 @@ class TestInstallKeyboardInterruptFilter(unittest.TestCase):
 
                 previous.assert_not_called()
 
-    def test_forwards_other_unraisables(self):
+    def test_forwards_other_unraisables_once(self):
         """
-        Genuine unraisable bugs (e.g. a ValueError in a __del__) are still
-        delegated to the previous hook so they remain visible.
+        Genuine unraisable errors reach the original hook once, even after reinstallation.
         """
-        previous = _spy_hook()
-        sys.unraisablehook = previous
+        for installations in (1, 2):
+            with self.subTest(installations=installations):
+                previous = _spy_hook()
+                sys.unraisablehook = previous
+                for _ in range(installations):
+                    install_keyboardinterrupt_filter()
 
-        install_keyboardinterrupt_filter()
-        payload = _unraisable(ValueError)
-        sys.unraisablehook(payload)
-
-        previous.assert_called_once_with(payload)
-
-    def test_is_idempotent(self):
-        """
-        Installing twice must not double-wrap: a forwarded unraisable should
-        reach the genuine original hook exactly once, not be relayed through a
-        chain of filters.
-        """
-        previous = _spy_hook()
-        sys.unraisablehook = previous
-
-        install_keyboardinterrupt_filter()
-        install_keyboardinterrupt_filter()
-        payload = _unraisable(ValueError)
-        sys.unraisablehook(payload)
-
-        previous.assert_called_once_with(payload)
+                payload = _unraisable(ValueError)
+                sys.unraisablehook(payload)
+                previous.assert_called_once_with(payload)
 
 
 if __name__ == "__main__":

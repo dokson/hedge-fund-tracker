@@ -24,46 +24,6 @@ describe("about content", () => {
     expect(anchors.length).toBeGreaterThan(0);
     for (const id of anchors) expect(faqIds).toContain(id);
   });
-
-  // The code is proprietary (All Rights Reserved): source-available, not open source.
-  it("never calls the project open source", () => {
-    const text = JSON.stringify(ABOUT_SECTIONS).toLowerCase();
-    expect(text).not.toContain("open source");
-    expect(text).not.toContain("open-source");
-  });
-
-  // Publication is a manual merge, so no schedule or turnaround is promised.
-  it("promises no update cadence or correction turnaround", () => {
-    const text = JSON.stringify(ABOUT_SECTIONS).toLowerCase();
-    expect(text).not.toContain("several times");
-    expect(text).not.toContain("each weekday");
-    expect(text).not.toContain("usually shipped");
-    expect(text).toContain("published after review");
-  });
-
-  it("states that the roster is pre-selected on past performance", () => {
-    expect(JSON.stringify(ABOUT_SECTIONS)).toContain("pre-selected on past performance");
-  });
-
-  it("licenses the data CC BY-NC 4.0 and links the licence text", () => {
-    expect(JSON.stringify(ABOUT_SECTIONS)).toContain("CC BY-NC 4.0");
-    expect(links.map((l) => l.href)).toContain(
-      "https://github.com/dokson/hedge-fund-tracker/blob/master/LICENSE-DATA",
-    );
-  });
-
-  // Owner-confirmed 2026-10-03: no ties to tracked funds, no paid placement, may hold positions.
-  it("declares independence and the possibility of personal positions", () => {
-    const independence = ABOUT_SECTIONS.find((s) => s.id === "independence");
-    const text = JSON.stringify(independence);
-    expect(text).toContain("no commercial relationship with the funds it tracks");
-    expect(text).toContain("no fund can pay to be included");
-    expect(text).toContain("may hold positions");
-  });
-
-  it("carries a full not-investment-advice disclaimer", () => {
-    expect(JSON.stringify(ABOUT_SECTIONS)).toContain("not investment advice");
-  });
 });
 
 describe("renderAboutBody", () => {

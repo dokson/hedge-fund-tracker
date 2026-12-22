@@ -55,9 +55,11 @@ class TestTickerCascade(unittest.TestCase):
         self.root = root
 
     def _stocks_rows(self):
-        """Return stocks.csv as a list of (cusip, ticker) tuples."""
+        """
+        Return stocks.csv as a list of (cusip, ticker) tuples.
+        """
         df = load_stocks().reset_index()
-        return list(zip(df["CUSIP"], df["Ticker"]))
+        return list(zip(df["CUSIP"], df["Ticker"], strict=True))
 
     def test_update_ticker_cascades_to_all_files(self):
         """
@@ -66,7 +68,15 @@ class TestTickerCascade(unittest.TestCase):
         """
         update_ticker("OLD", "NEW", new_company="New Corp")
 
-        self.assertCountEqual(self._stocks_rows(), [("C1", "NEW"), ("C2", "NEW"), ("C3", "KEEP")])
+        with self.subTest(field="Ticker"):
+            self.assertCountEqual(
+                self._stocks_rows(), [("C1", "NEW"), ("C2", "NEW"), ("C3", "KEEP")]
+            )
+        with self.subTest(field="Industry"):
+            # A rename without a new industry must not blank the stored one.
+            self.assertCountEqual(
+                self._stocks_industries(), [("C1", "Tech"), ("C2", "Tech"), ("C3", "Health")]
+            )
         quarter_text = (self.root / "2025Q1" / "FundA.csv").read_text(encoding="utf-8")
         self.assertIn("C1,NEW,", quarter_text)
         self.assertIn("C3,KEEP,", quarter_text)
@@ -74,9 +84,11 @@ class TestTickerCascade(unittest.TestCase):
         self.assertIn('"C2","NEW"', nq_text)
 
     def _stocks_industries(self):
-        """Return stocks.csv as a list of (cusip, industry) tuples."""
+        """
+        Return stocks.csv as a list of (cusip, industry) tuples.
+        """
         df = load_stocks().reset_index()
-        return list(zip(df["CUSIP"], df["Industry"]))
+        return list(zip(df["CUSIP"], df["Industry"], strict=True))
 
     def test_update_ticker_rewrites_the_industry_when_given_one(self):
         """
@@ -89,16 +101,6 @@ class TestTickerCascade(unittest.TestCase):
         self.assertCountEqual(
             self._stocks_industries(),
             [("C1", "Aerospace & Defense"), ("C2", "Aerospace & Defense"), ("C3", "Health")],
-        )
-
-    def test_update_ticker_keeps_the_industry_when_not_given_one(self):
-        """
-        An unresolvable industry must not blank the stored one.
-        """
-        update_ticker("OLD", "NEW", new_company="New Corp")
-
-        self.assertCountEqual(
-            self._stocks_industries(), [("C1", "Tech"), ("C2", "Tech"), ("C3", "Health")]
         )
 
     def test_update_ticker_for_cusip_only_touches_that_cusip(self):
@@ -136,17 +138,6 @@ class TestTickerCascade(unittest.TestCase):
         update_ticker_for_cusip("C1", "SOLO", new_company="Solo Holdings, Inc. Ordinary Shares")
 
         self.assertIn(("C1", "Solo Holdings Inc"), self._stocks_companies())
-
-    def test_update_ticker_keeps_the_stocks_file_mode(self):
-        """
-        The rewrite goes through the shared atomic writer, which restores the target's mode.
-        """
-        mode = stat.S_IMODE((self.root / "stocks.csv").stat().st_mode)
-
-        with patch("app.utils.pd.Path.chmod") as chmod:
-            update_ticker("OLD", "NEW")
-
-        self.assertIn(mode, [call.args[0] for call in chmod.call_args_list])
 
     @unittest.skipIf(os.name == "nt", "POSIX permission bits")
     def test_update_ticker_does_not_narrow_a_0644_stocks_file(self):

@@ -64,42 +64,27 @@ class TestPriceSanity(unittest.TestCase):
         )
         self.assertAlmostEqual(float(frame["Return"].iloc[0]), 170.0 / 168.0 - 1)
 
-    def test_a_filed_price_is_never_corrected_here(self):
+    def test_filed_prices_are_neither_overridden_by_the_universe_nor_clipped(self):
         """
-        Filed figures are corrected once, by the filing register the loaders
-        apply; a price the register let through is the fund's own.
+        Only the filing register corrects prices. Keep both a disputed move and
+        a very large gain corroborated by the other funds.
         """
-        prev = holdings(("Q1", "QQQ", 1, 100.0))
-        curr = holdings(("Q1", "QQQ", 1, 135.0))
-        frame = position_returns(
-            prev,
-            curr,
-            {},
-            no_market,
-            start=START,
-            end=END,
-            universe_start_prices={"Q1": 100.0},
-            universe_prices={"Q1": 100.0},
-        )
-        self.assertAlmostEqual(float(frame["Return"].iloc[0]), 0.35)
-
-    def test_genuine_large_move_is_kept(self):
-        """
-        A big return reported consistently by the universe is not clipped.
-        """
-        prev = holdings(("S1", "SNDK", 1, 100.0))
-        curr = holdings(("S1", "SNDK", 1, 358.0))
-        frame = position_returns(
-            prev,
-            curr,
-            {},
-            no_market,
-            start=START,
-            end=END,
-            universe_start_prices={"S1": 101.0},
-            universe_prices={"S1": 355.0},
-        )
-        self.assertAlmostEqual(float(frame["Return"].iloc[0]), 2.58)
+        for cusip, ticker, end_price, peer_start, peer_end, expected in (
+            ("Q1", "QQQ", 135.0, 100.0, 100.0, 0.35),
+            ("S1", "SNDK", 358.0, 101.0, 355.0, 2.58),
+        ):
+            with self.subTest(ticker=ticker):
+                frame = position_returns(
+                    holdings((cusip, ticker, 1, 100.0)),
+                    holdings((cusip, ticker, 1, end_price)),
+                    {},
+                    no_market,
+                    start=START,
+                    end=END,
+                    universe_start_prices={cusip: peer_start},
+                    universe_prices={cusip: peer_end},
+                )
+                self.assertAlmostEqual(float(frame["Return"].iloc[0]), expected)
 
     def test_market_return_across_a_split_is_restated(self):
         """
@@ -200,31 +185,21 @@ class TestPositionReturns(unittest.TestCase):
         frame = position_returns(prev, curr, {"A1": 10.0}, no_market, start=START, end=END)
         self.assertAlmostEqual(frame["Return"].iloc[0], 0.10)
 
-    def test_closed_position_uses_market_return(self):
-        """
-        A position gone by quarter end takes its market return over the quarter.
-        """
+    def test_closed_position_prefers_other_funds_price_then_market_return(self):
         prev = holdings(("A1", "AAA", 10, 100))
         curr = holdings(("Z9", "ZZZ", 1, 1))
-        frame = position_returns(prev, curr, {}, lambda _t, _s, _e: 0.25, start=START, end=END)
-        self.assertAlmostEqual(frame["Return"].iloc[0], 0.25)
-
-    def test_closed_position_prefers_other_funds_reported_price(self):
-        """
-        Another fund's quarter-end filing prices the exit on the same basis.
-        """
-        prev = holdings(("A1", "AAA", 10, 100))
-        curr = holdings(("Z9", "ZZZ", 1, 1))
-        frame = position_returns(
-            prev,
-            curr,
-            {},
-            lambda _t, _s, _e: 0.99,
-            start=START,
-            end=END,
-            universe_prices={"A1": 12.0},
-        )
-        self.assertAlmostEqual(float(frame["Return"].iloc[0]), 0.20)
+        for peers, market, expected in ((None, 0.25, 0.25), ({"A1": 12.0}, 0.99, 0.20)):
+            with self.subTest(universe_prices=peers):
+                frame = position_returns(
+                    prev,
+                    curr,
+                    {},
+                    lambda _t, _s, _e, market=market: market,
+                    start=START,
+                    end=END,
+                    universe_prices=peers,
+                )
+                self.assertAlmostEqual(float(frame["Return"].iloc[0]), expected)
 
 
 class TestReportedPrices(unittest.TestCase):

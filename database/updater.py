@@ -503,7 +503,7 @@ def _run_nasdaq_ticker_update():
     """
     print("Fetching recent symbol changes from NASDAQ...")
 
-    from app.stocks.ticker_changes import detect_applicable_ticker_changes
+    from app.stocks.ticker_changes import apply_ticker_change, detect_applicable_ticker_changes
 
     result = detect_applicable_ticker_changes()
 
@@ -538,11 +538,8 @@ def _run_nasdaq_ticker_update():
         print("Cancelled.")
         return
 
-    from app.stocks.libraries.yfinance import YFinance
-
     for change in applicable:
-        company = YFinance.get_company("", ticker=change["newSymbol"]) or change["companyName"]
-        update_ticker(change["oldSymbol"], change["newSymbol"], new_company=company)
+        apply_ticker_change(change)
 
     print_centered("All ticker changes applied successfully", "-")
 
@@ -565,7 +562,7 @@ def _run_figi_reconciliation():
 
     from app.stocks.ticker_changes import detect_stale_tickers
 
-    print("Reconciling all CUSIPs against OpenFIGI (a minute or two with an API key)...")
+    print("Reconciling all CUSIPs against OpenFIGI (about a minute with an API key)...")
     result = detect_stale_tickers()
     print(
         f"Checked {result['checked']} rows ({result['resolved']} resolved by OpenFIGI): "

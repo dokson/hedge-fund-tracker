@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/me/api-keys", tags=["me", "byok"])
 SUPPORTED_PROVIDERS: Final = {
     "google",
     "groq",
-    "ollama",
+    "nvidia",
     "openrouter",
     "zai",
 }

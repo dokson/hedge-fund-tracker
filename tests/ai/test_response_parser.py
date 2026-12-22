@@ -34,35 +34,13 @@ class TestResponseParser(unittest.TestCase):
         """
         self.assertEqual(ResponseParser.parse_json('Result: {"a": {"b": 1}} end'), {"a": {"b": 1}})
 
-    def test_invalid_json_returns_empty_dict(self):
+    def test_invalid_responses_return_empty_dict(self):
         """
-        Unparseable text yields {} so callers raise their retryable error.
+        Blank, malformed, non-object and non-finite answers all signal a retry.
         """
-        with self.assertLogs("app.ai.response_parser", level="ERROR"):
-            self.assertEqual(ResponseParser.parse_json('{"a": 1,'), {})
-
-    def test_empty_text_returns_empty_dict(self):
-        """
-        An empty or blank response yields {}.
-        """
-        with self.assertLogs("app.ai.response_parser", level="ERROR"):
-            self.assertEqual(ResponseParser.parse_json(""), {})
-            self.assertEqual(ResponseParser.parse_json("   \n\t "), {})
-
-    def test_non_object_json_returns_empty_dict(self):
-        """
-        Every response type is an object, so a top-level array or scalar is invalid.
-        """
-        with self.assertLogs("app.ai.response_parser", level="ERROR"):
-            self.assertEqual(ResponseParser.parse_json("[1, 2]"), {})
-            self.assertEqual(ResponseParser.parse_json("42"), {})
-
-    def test_rejects_non_finite_constants(self):
-        """
-        NaN and Infinity are not JSON and must not reach the numeric validators.
-        """
-        with self.assertLogs("app.ai.response_parser", level="ERROR"):
-            self.assertEqual(ResponseParser.parse_json('{"a": NaN}'), {})
+        for text in ('{"a": 1,', "", "   \n\t ", "[1, 2]", "42", '{"a": NaN}'):
+            with self.subTest(text=text), self.assertLogs("app.ai.response_parser", level="ERROR"):
+                self.assertEqual(ResponseParser.parse_json(text), {})
 
 
 if __name__ == "__main__":

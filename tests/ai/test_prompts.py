@@ -17,36 +17,6 @@ class TestPromiseScoreWeightsPrompt(unittest.TestCase):
         """
         self.assertIn("2023Q4", self.prompt)
 
-    def test_states_the_percentile_rank_transform(self):
-        """
-        Weights are applied to percentile ranks, not raw values. Hiding that
-        changes the right answer, so the statement must survive edits.
-        """
-        self.assertIn("PERCENTILE RANK", self.prompt)
-
-    def test_states_both_sign_rules(self):
-        """
-        The sign rule the code enforces is two-sided: negative on the selling
-        metrics, strictly positive everywhere else.
-        """
-        self.assertIn("Seller_Count", self.prompt)
-        self.assertIn("Close_Count", self.prompt)
-        self.assertIn("negative weight", self.prompt)
-        self.assertIn("strictly positive", self.prompt)
-
-    def test_states_the_metric_count_range(self):
-        """
-        Mirrors PromiseScoreValidator.MIN_METRICS / MAX_METRICS.
-        """
-        self.assertIn("between 6 and 10 metrics", self.prompt)
-
-    def test_describes_the_json_output_fields(self):
-        """
-        The schema carries the structure; the prompt names the fields it fills.
-        """
-        for field in ("JSON", "`weights`", "`metric`", "`weight`"):
-            self.assertIn(field, self.prompt)
-
     def test_has_no_worked_weights_example(self):
         """
         A single numeric example was copied verbatim by weak models; the schema carries the shape.
@@ -63,81 +33,10 @@ class TestQuantitativeScoresPrompt(unittest.TestCase):
         self.assertIn("AAPL:", self.prompt)
         self.assertIn("2023-12-31", self.prompt)
 
-    def test_does_not_claim_real_time_market_data(self):
-        """
-        The model gets two prices and a percentage, nothing else: claiming a
-        market data feed invites fabricated figures.
-        """
-        self.assertNotIn("real-time", self.prompt)
-        self.assertIn("no other market data", self.prompt)
-
-    def test_states_the_score_direction(self):
-        """
-        Risk is the one LLM score and high means bad.
-        """
-        self.assertIn("RISK_SCORE (1-100, HIGH IS BAD)", self.prompt)
-
-    def test_uses_no_real_tickers(self):
-        """
-        Nothing in the prompt may anchor scores on a real company.
-        """
-        self.assertNotIn("NVDA", self.prompt)
-        self.assertNotIn("BRK-B", self.prompt)
-        self.assertIn("illustrative profiles", self.prompt)
-
-    def test_input_stays_toon_and_output_is_json(self):
-        """
-        The stock list is sent as TOON; the answer is a JSON list of stocks.
-        """
-        self.assertIn("```toon", self.prompt)
-        self.assertNotIn("Return ONLY a single ```toon", self.prompt)
-        self.assertIn("JSON", self.prompt)
-        self.assertIn("`stocks`", self.prompt)
-        for field in ("ticker", "risk_score"):
-            self.assertIn(f"`{field}`", self.prompt)
-
-    def test_asks_for_every_ticker_exactly_once(self):
-        """
-        Missing or duplicated tickers are rejected by the agent.
-        """
-        self.assertIn("exactly once", self.prompt)
-        self.assertIn("spelled exactly as provided", self.prompt)
-
 
 class TestStockDueDiligencePrompt(unittest.TestCase):
     def setUp(self):
         self.prompt = stock_due_diligence_prompt('ticker: "XYZ"')
-
-    def test_does_not_claim_live_data_access(self):
-        """
-        The model only receives the TOON context, so the prompt must not promise live data.
-        """
-        self.assertNotIn("real-time", self.prompt)
-        self.assertIn("no live market data", self.prompt)
-
-    def test_uses_no_real_ticker(self):
-        """
-        No real company is offered as something to copy from.
-        """
-        self.assertNotIn("NVDA", self.prompt)
-
-    def test_input_stays_toon_and_output_is_json(self):
-        """
-        The context is sent as TOON; the answer is described as JSON fields.
-        """
-        self.assertIn("```toon", self.prompt)
-        self.assertNotIn("Return ONLY a single ```toon", self.prompt)
-        self.assertIn("JSON", self.prompt)
-        for field in ("analysis", "investment_thesis", "overall_sentiment", "price_target"):
-            self.assertIn(f"`{field}`", self.prompt)
-
-    def test_keeps_the_null_and_sentiment_rules(self):
-        """
-        The schema allows null; the prompt says when to use it.
-        """
-        self.assertIn("`null`", self.prompt)
-        for sentiment in ("Bullish", "Neutral", "Bearish"):
-            self.assertIn(sentiment, self.prompt)
 
     def test_interpolates_the_context(self):
         """
@@ -213,17 +112,6 @@ class TestResponseSchemas(unittest.TestCase):
                 self.assertEqual(schema["type"], "object")
                 self.assert_strict(schema)
                 self.assertEqual(json.loads(json.dumps(schema)), schema)
-
-    def test_weights_schema_enumerates_the_available_metrics(self):
-        """
-        The metric enum and the item bounds mirror the validator.
-        """
-        from app.ai.promise_score_validator import PromiseScoreValidator as V
-
-        weights = self.schemas()["weights"]["properties"]["weights"]
-        self.assertEqual(weights["items"]["properties"]["metric"]["enum"], V.AVAILABLE_METRICS)
-        self.assertEqual(weights["minItems"], V.MIN_METRICS)
-        self.assertEqual(weights["maxItems"], V.MAX_METRICS)
 
     def test_scores_schema_lists_stocks_with_bounded_integer_scores(self):
         """

@@ -53,19 +53,14 @@ describe("getStocks", () => {
     expect(msft?.sector).toBe("Technology");
   });
 
-  it("leaves sector undefined when the Industry is not in the hierarchy", async () => {
+  it.each([
+    ["WEIRD", "NotInHierarchy"],
+    ["BLANK", undefined],
+  ])("preserves the industry but leaves sector undefined for %s", async (ticker, industry) => {
     const stocks = await getStocks();
-    const weird = stocks.find((s) => s.ticker === "WEIRD");
+    const stock = stocks.find((s) => s.ticker === ticker);
 
-    expect(weird?.industry).toBe("NotInHierarchy");
-    expect(weird?.sector).toBeUndefined();
-  });
-
-  it("leaves both industry and sector undefined when stocks.csv has empty Industry", async () => {
-    const stocks = await getStocks();
-    const blank = stocks.find((s) => s.ticker === "BLANK");
-
-    expect(blank?.industry).toBeUndefined();
-    expect(blank?.sector).toBeUndefined();
+    expect(stock?.industry).toBe(industry);
+    expect(stock?.sector).toBeUndefined();
   });
 });

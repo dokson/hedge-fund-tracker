@@ -51,11 +51,8 @@ class TestPriceCache(unittest.TestCase):
             return None
         return 100.0
 
-    def test_non_positive_or_non_finite_prices_are_not_persisted(self):
-        """
-        A zero, negative or NaN quote is a fetch failure: returned as missing, never cached.
-        """
-        for bad in (0.0, -1.0, float("nan"), float("inf")):
+    def test_recent_missing_or_invalid_prices_are_retried_not_persisted(self):
+        for bad in (None, 0.0, -1.0, float("nan"), float("inf")):
             with self.subTest(price=bad):
                 calls: list[str] = []
 
@@ -85,27 +82,18 @@ class TestPriceCache(unittest.TestCase):
         self.assertEqual(cache.get("BBB", date(2025, 5, 15)), 100.0)
         self.assertEqual(len(self.calls), 2)
 
-    def test_hit_does_not_refetch(self):
-        """
-        A second lookup of the same (ticker, date) is served from memory.
-        """
+    def test_cached_price_does_not_refetch_in_memory_or_after_reload(self):
+        day = date(2025, 5, 15)
         cache = PriceCache(path=self.path, fetch_fn=self._fetch)
-        cache.get("AAA", date(2025, 5, 15))
-        cache.get("AAA", date(2025, 5, 15))
-        self.assertEqual(len(self.calls), 1)
-
-    def test_persisted_cache_reloads_without_fetch(self):
-        """
-        A fresh instance over the same file returns cached prices with no fetch.
-        """
-        self.assertEqual(
-            PriceCache(path=self.path, fetch_fn=self._fetch).get("AAA", date(2025, 5, 15)), 100.0
-        )
-        self.calls.clear()
-        reloaded = PriceCache(path=self.path, fetch_fn=self._fetch)
-        price = reloaded.get("AAA", date(2025, 5, 15))
-        self.assertEqual(price, 100.0)
-        self.assertEqual(len(self.calls), 0)
+        self.assertEqual(cache.get("AAA", day), 100.0)
+        with self.subTest("in memory"):
+            cache.get("AAA", day)
+            self.assertEqual(len(self.calls), 1)
+        with self.subTest("after reload"):
+            self.calls.clear()
+            reloaded = PriceCache(path=self.path, fetch_fn=self._fetch)
+            self.assertEqual(reloaded.get("AAA", day), 100.0)
+            self.assertEqual(len(self.calls), 0)
 
     def _fetch_range(self, ticker: str, start: date, end: date):
         """
@@ -152,15 +140,6 @@ class TestPriceCache(unittest.TestCase):
         )
         self.assertIsNone(cache.last_in_range("MISS", start, end))
         self.assertFalse(self.path.exists())
-
-    def test_none_result_is_not_persisted(self):
-        """
-        A failed lookup (None) on a recent date is returned but not cached, so it is retried.
-        """
-        cache = PriceCache(path=self.path, fetch_fn=self._fetch, today_fn=RECENT)
-        self.assertIsNone(cache.get("MISS", date(2025, 5, 15)))
-        self.assertIsNone(cache.get("MISS", date(2025, 5, 15)))
-        self.assertEqual(len(self.calls), 2)
 
     def test_settled_miss_is_remembered_across_runs(self):
         """

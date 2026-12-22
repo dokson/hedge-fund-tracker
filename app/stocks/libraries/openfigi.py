@@ -1,5 +1,5 @@
 import os
-import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from curl_cffi import requests
 from curl_cffi.requests.exceptions import RequestException
@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from app.stocks.libraries.base_library import FinanceLibrary
 from app.stocks.utils.identifiers import normalize_ticker
 from app.utils.logger import get_logger, log_safe
+from app.utils.rate_limiter import RateLimiter
 from app.utils.strings import format_string
 
 logger = get_logger(__name__)
@@ -35,6 +36,7 @@ class OpenFIGI(FinanceLibrary):
     API_KEY = os.getenv("OPENFIGI_API_KEY")
     ENDPOINT = "https://api.openfigi.com/v3/mapping"
     TIMEOUT = 10
+    MAX_WORKERS = 6
     PREFERRED_SECURITY_TYPES = {"Common Stock", "Depositary Receipt", "ADR", "REIT", "ETP"}
 
     @staticmethod
@@ -124,38 +126,61 @@ class OpenFIGI(FinanceLibrary):
         return data[0]
 
     @staticmethod
+    def _map_batch(cusips: list[str], limiter: RateLimiter) -> dict[str, dict]:
+        """
+        Maps one request's worth of CUSIPs, omitting the unresolved ones.
+
+        Raises:
+            OpenFIGIUnavailableError: when no answer was obtained.
+        """
+        limiter.acquire()
+        responses = OpenFIGI._post(
+            [{"idType": "ID_CUSIP", "idValue": cusip, "exchCode": "US"} for cusip in cusips]
+        )
+        return {
+            cusip: OpenFIGI._best_record(response["data"])
+            for cusip, response in zip(cusips, responses or [], strict=False)
+            if isinstance(response, dict) and response.get("data")
+        }
+
+    @staticmethod
     def map_cusips(cusips: list[str]) -> dict[str, dict]:
         """
-        Maps many CUSIPs to their best US-listing record in batched requests.
+        Maps many CUSIPs to their best US-listing record in concurrent batches.
 
-        Batch size and pacing follow OpenFIGI's job limits (100 jobs/request
-        with an API key, 10 without). Unresolved CUSIPs and failed batches are
-        omitted from the result, so callers see only confirmed mappings.
+        Batch size and pacing follow OpenFIGI's limits: 100 jobs per request
+        and 25 requests per 6 seconds with an API key, 10 and 25 per minute
+        without. Batches that got no answer are asked once more; unresolved
+        CUSIPs are omitted, so callers see only confirmed mappings.
         """
         batch_size = 100 if OpenFIGI.API_KEY else 10
-        pause = 0.3 if OpenFIGI.API_KEY else 2.6
-        total_batches = -(-len(cusips) // batch_size)
+        # A window admits capacity + rate x window requests: both stay within 25.
+        limiter = (
+            RateLimiter(rate=3.5, capacity=4)
+            if OpenFIGI.API_KEY
+            else RateLimiter(rate=0.4, capacity=1)
+        )
+        pending = [cusips[i : i + batch_size] for i in range(0, len(cusips), batch_size)]
         records: dict[str, dict] = {}
-        for batch_index, start in enumerate(range(0, len(cusips), batch_size)):
-            if start:
-                time.sleep(pause)
-            if batch_index and batch_index % 10 == 0:
-                logger.progress("OpenFIGI mapping: batch %d/%d", batch_index, total_batches)
-            chunk = cusips[start : start + batch_size]
-            payload = [
-                {"idType": "ID_CUSIP", "idValue": cusip, "exchCode": "US"} for cusip in chunk
-            ]
-            try:
-                responses = OpenFIGI._post(payload)
-            except OpenFIGIUnavailableError:
-                continue
-            if not responses:
-                continue
-            for cusip, response in zip(chunk, responses, strict=False):
-                data = response.get("data") if isinstance(response, dict) else None
-                if data:
-                    records[cusip] = OpenFIGI._best_record(data)
-        return records
+        with ThreadPoolExecutor(max_workers=OpenFIGI.MAX_WORKERS) as executor:
+            for _ in range(2):
+                futures = {
+                    executor.submit(OpenFIGI._map_batch, batch, limiter): batch for batch in pending
+                }
+                pending = []
+                for done, future in enumerate(as_completed(futures), start=1):
+                    try:
+                        records.update(future.result())
+                    except OpenFIGIUnavailableError:
+                        pending.append(futures[future])
+                    if done % 20 == 0:
+                        logger.progress("OpenFIGI mapping: batch %d/%d", done, len(futures))
+        if pending:
+            logger.warning(
+                "OpenFIGI: %d CUSIP(s) left unchecked, their requests got no answer",
+                sum(len(batch) for batch in pending),
+            )
+        return {cusip: records[cusip] for cusip in cusips if cusip in records}
 
     @staticmethod
     def get_ticker(cusip: str, **kwargs) -> str | None:

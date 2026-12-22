@@ -18,6 +18,9 @@ def _normalize_to_listed_units(filings: pd.DataFrame) -> pd.DataFrame:
     """
     Restates share counts into the units of the security listed in the US, so a
     foreign issuer's ordinary shares are not priced or merged as receipts.
+
+    A US issuer has no receipts: unless its filing states a ratio, a mismatch
+    with the shares outstanding is only the provider lagging a share issue.
     """
     if "Class_Pct" not in filings.columns:
         return filings
@@ -27,11 +30,13 @@ def _normalize_to_listed_units(filings: pd.DataFrame) -> pd.DataFrame:
         ticker = row["Ticker"]
         if not ticker or pd.isna(ticker) or pd.isna(row["Class_Pct"]):
             continue
+        if row["US_Issuer"] and pd.isna(row["ADS_Ratio"]):
+            continue
 
         if ticker not in outstanding:
             outstanding[ticker] = YFinance.get_shares_outstanding(ticker)
 
-        units = listed_units(row["Shares"], row["Class_Pct"], outstanding[ticker])
+        units = listed_units(row["Shares"], row["Class_Pct"], outstanding[ticker], row["ADS_Ratio"])
         if units is None:
             continue
 

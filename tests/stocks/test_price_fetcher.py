@@ -26,29 +26,12 @@ class TestPriceFetcher(unittest.TestCase):
 
     @patch("app.stocks.price_fetcher.TradingView.get_current_price")
     @patch("app.stocks.price_fetcher.YFinance.get_current_price")
-    def test_get_current_price_falls_back_when_first_returns_none(self, mock_yf, mock_tv):
-        """
-        Falls back to TradingView when YFinance returns None.
-        """
-        mock_yf.return_value = None
+    def test_get_current_price_falls_back_after_a_miss_or_error(self, mock_yf, mock_tv):
         mock_tv.return_value = 149.99
-
-        price = PriceFetcher.get_current_price("AAPL")
-
-        self.assertEqual(price, 149.99)
-
-    @patch("app.stocks.price_fetcher.TradingView.get_current_price")
-    @patch("app.stocks.price_fetcher.YFinance.get_current_price")
-    def test_get_current_price_falls_back_when_first_raises(self, mock_yf, mock_tv):
-        """
-        Falls back to TradingView when YFinance raises an exception.
-        """
-        mock_yf.side_effect = Exception("API error")
-        mock_tv.return_value = 149.99
-
-        price = PriceFetcher.get_current_price("AAPL")
-
-        self.assertEqual(price, 149.99)
+        for outcome in (None, Exception("API error")):
+            with self.subTest(outcome=outcome):
+                mock_yf.side_effect = [outcome]
+                self.assertEqual(PriceFetcher.get_current_price("AAPL"), 149.99)
 
     @patch("app.stocks.price_fetcher.TradingView.get_current_price")
     @patch("app.stocks.price_fetcher.YFinance.get_current_price")
@@ -73,42 +56,21 @@ class TestPriceFetcher(unittest.TestCase):
 
     @patch("app.stocks.price_fetcher.TradingView.get_avg_price")
     @patch("app.stocks.price_fetcher.YFinance.get_avg_price")
-    def test_get_avg_price_returns_price_from_first_library(self, mock_yf, mock_tv):
-        """
-        Returns the historical price from YFinance without calling TradingView.
-        """
-        mock_yf.return_value = 145.50
-
-        price = PriceFetcher.get_avg_price("AAPL", date(2023, 12, 25))
-
-        self.assertEqual(price, 145.50)
-        mock_tv.assert_not_called()
+    def test_get_avg_price_uses_first_price_even_when_zero(self, mock_yf, mock_tv):
+        for price in (145.50, 0):
+            with self.subTest(price=price):
+                mock_yf.return_value = price
+                self.assertEqual(PriceFetcher.get_avg_price("AAPL", date(2023, 12, 25)), price)
+                mock_tv.assert_not_called()
 
     @patch("app.stocks.price_fetcher.TradingView.get_avg_price")
     @patch("app.stocks.price_fetcher.YFinance.get_avg_price")
-    def test_get_avg_price_falls_back_when_first_returns_none(self, mock_yf, mock_tv):
-        """
-        Falls back to TradingView when YFinance returns None for the historical date.
-        """
-        mock_yf.return_value = None
+    def test_get_avg_price_falls_back_after_a_miss_or_error(self, mock_yf, mock_tv):
         mock_tv.return_value = 145.25
-
-        price = PriceFetcher.get_avg_price("AAPL", date(2023, 12, 25))
-
-        self.assertEqual(price, 145.25)
-
-    @patch("app.stocks.price_fetcher.TradingView.get_avg_price")
-    @patch("app.stocks.price_fetcher.YFinance.get_avg_price")
-    def test_get_avg_price_falls_back_when_first_raises(self, mock_yf, mock_tv):
-        """
-        Falls back to TradingView when YFinance raises (e.g. date out of range).
-        """
-        mock_yf.side_effect = Exception("Date not available")
-        mock_tv.return_value = 145.25
-
-        price = PriceFetcher.get_avg_price("AAPL", date(2023, 12, 25))
-
-        self.assertEqual(price, 145.25)
+        for outcome in (None, Exception("Date not available")):
+            with self.subTest(outcome=outcome):
+                mock_yf.side_effect = [outcome]
+                self.assertEqual(PriceFetcher.get_avg_price("AAPL", date(2023, 12, 25)), 145.25)
 
     @patch("app.stocks.price_fetcher.TradingView.get_avg_price")
     @patch("app.stocks.price_fetcher.YFinance.get_avg_price")
@@ -128,19 +90,6 @@ class TestPriceFetcher(unittest.TestCase):
         price = PriceFetcher.get_avg_price("AAPL", date(2099, 12, 25))
 
         self.assertIsNone(price)
-
-    @patch("app.stocks.price_fetcher.TradingView.get_avg_price")
-    @patch("app.stocks.price_fetcher.YFinance.get_avg_price")
-    def test_get_avg_price_treats_zero_as_valid_price(self, mock_yf, mock_tv):
-        """
-        Returns 0 as a valid price (not treated as falsy None), since the code uses `is not None`.
-        """
-        mock_yf.return_value = 0
-
-        price = PriceFetcher.get_avg_price("AAPL", date(2023, 12, 25))
-
-        self.assertEqual(price, 0)
-        mock_tv.assert_not_called()
 
     # --- get_history ---
 
@@ -174,7 +123,10 @@ class TestPriceFetcher(unittest.TestCase):
 
     @patch("app.stocks.price_fetcher.TradingView.get_history")
     @patch("app.stocks.price_fetcher.YFinance.get_history")
-    def test_get_history_returns_empty_list_when_all_libraries_fail(self, mock_yf, mock_tv):
+    @patch("app.stocks.price_fetcher.StockAnalysis.get_history", return_value=None)
+    def test_get_history_returns_empty_list_when_all_libraries_fail(
+        self, _mock_sa, mock_yf, mock_tv
+    ):
         """
         Returns an empty list (not None) when every source fails.
         """

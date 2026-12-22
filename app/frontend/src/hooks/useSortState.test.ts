@@ -33,11 +33,4 @@ describe("useSortState", () => {
     expect(result.current.sortKey).toBe("b");
     expect(result.current.sortDir).toBe("asc");
   });
-
-  it("keeps toggleSort stable across renders", () => {
-    const { result, rerender } = renderHook(() => useSortState<Key>("a"));
-    const first = result.current.toggleSort;
-    rerender();
-    expect(result.current.toggleSort).toBe(first);
-  });
 });

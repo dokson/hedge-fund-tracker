@@ -37,6 +37,7 @@ class TestZaiFallback(unittest.TestCase):
         """
         Patches the SDK and sleeping, and builds a client on a billed model.
         """
+        self.enterContext(patch.object(ZaiClient, "_log_response"))
         patcher = patch("app.ai.clients.base_openai_client.OpenAI")
         self.create = patcher.start().return_value.chat.completions.create
         self.addCleanup(patcher.stop)

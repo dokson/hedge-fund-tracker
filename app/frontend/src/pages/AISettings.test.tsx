@@ -54,15 +54,12 @@ describe("AI Settings model search", () => {
     vi.unstubAllGlobals();
   });
 
-  it("ignores surrounding whitespace in the query", async () => {
+  it.each([
+    ["ignores surrounding whitespace in the query", "  gemini  "],
+    ["still matches other fields when a row has no description", "groq"],
+  ])("%s", async (_case, query) => {
     await openModelsTab();
-    search("  gemini  ");
-    expect(screen.getByText("1 / 2 models")).toBeTruthy();
-  });
-
-  it("still matches other fields when a row has no description", async () => {
-    await openModelsTab();
-    search("groq");
+    search(query);
     expect(screen.getByText("1 / 2 models")).toBeTruthy();
   });
 });

@@ -14,7 +14,7 @@ import {
 const CLIENT_TO_PROVIDER_ID: Record<string, string> = {
   Google: "google",
   Groq: "groq",
-  Ollama: "ollama",
+  NVIDIA: "nvidia",
   OpenRouter: "openrouter",
   ZAI: "zai",
 };

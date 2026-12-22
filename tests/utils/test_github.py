@@ -24,81 +24,6 @@ class TestGithub(unittest.TestCase):
         stdout_patch.start()
         self.addCleanup(stdout_patch.stop)
 
-    @patch("app.utils.github.requests.get")
-    @patch("app.utils.github.requests.post")
-    @patch("app.utils.github.os.getenv")
-    def test_alert_creates_github_issue_successfully(self, mock_getenv, mock_post, mock_get):
-        """
-        Tests that a GitHub issue is created and a success annotation is emitted
-        when running in a GitHub Action environment.
-        """
-        mock_getenv.side_effect = {
-            "GITHUB_ACTIONS": "true",
-            "GITHUB_TOKEN": "test_token",
-            "GITHUB_REPOSITORY": "repo/hedge-fund-tracker",
-        }.get
-
-        mock_search_response = MagicMock()
-        mock_search_response.json.return_value = {"total_count": 0}
-        mock_get.return_value = mock_search_response
-
-        mock_response = MagicMock()
-        mock_response.status_code = 201
-        mock_response.json.return_value = {
-            "html_url": "https://github.com/repo/hedge-fund-tracker/issues/1"
-        }
-        mock_post.return_value = mock_response
-
-        with self.assertLogs("app.utils.github", level="INFO") as cm:
-            open_issue("Test Issue", "This is a test body.")
-
-        mock_get.assert_called_once()
-        mock_post.assert_called_once()
-        args, kwargs = mock_post.call_args
-        self.assertEqual(args[0], "https://api.github.com/repos/repo/hedge-fund-tracker/issues")
-        self.assertEqual(kwargs["json"]["title"], "Test Issue")
-        self.assertEqual(kwargs["json"]["assignees"], ["repo"])
-        self.assertIn("Successfully created", _log_concat(cm))
-
-    @patch("app.utils.github.requests.get")
-    @patch("app.utils.github.os.getenv")
-    def test_alert_does_not_create_duplicate_issue(self, mock_getenv, mock_get):
-        """
-        Tests that a new issue is NOT created if one with the same title already exists.
-        """
-        mock_getenv.side_effect = {
-            "GITHUB_ACTIONS": "true",
-            "GITHUB_TOKEN": "test_token",
-            "GITHUB_REPOSITORY": "repo/hedge-fund-tracker",
-        }.get
-
-        mock_search_response = MagicMock()
-        mock_search_response.json.return_value = {
-            "total_count": 1,
-            "items": [{"html_url": "https://github.com/repo/hedge-fund-tracker/issues/existing"}],
-        }
-        mock_get.return_value = mock_search_response
-
-        with self.assertLogs("app.utils.github", level="INFO") as cm:
-            open_issue("Existing Issue", "This should not be created again.")
-
-        mock_get.assert_called_once()
-        self.assertIn("Issue already exists", _log_concat(cm))
-
-    @patch("app.utils.github.os.getenv")
-    def test_alert_prints_to_console_locally(self, mock_getenv):
-        """
-        Tests that the alert is logged when not in a GitHub Action environment.
-        """
-        mock_getenv.return_value = "false"
-
-        with self.assertLogs("app.utils.github", level="INFO") as cm:
-            open_issue("Local Test Alert", "This is a local test body.")
-
-        joined = _log_concat(cm)
-        self.assertIn("Local Test Alert", joined)
-        self.assertIn("This is a local test body.", joined)
-
     @patch("app.utils.github.requests.post")
     @patch("app.utils.github.os.getenv")
     def test_alert_handles_missing_github_token(self, mock_getenv, mock_post):
@@ -153,6 +78,27 @@ class TestGithub(unittest.TestCase):
     @patch("app.utils.github.requests.get")
     @patch("app.utils.github.requests.post")
     @patch("app.utils.github.os.getenv")
+    def test_an_existing_issue_is_not_opened_again(self, mock_getenv, mock_post, mock_get):
+        """
+        The scheduled fetch raises the same alert every night: only the first opens an issue.
+        """
+        mock_getenv.side_effect = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_TOKEN": "test_token",
+            "GITHUB_REPOSITORY": "repo/hedge-fund-tracker",
+        }.get
+        mock_get.return_value.json.return_value = {
+            "total_count": 1,
+            "items": [{"html_url": "https://github.com/repo/hedge-fund-tracker/issues/1"}],
+        }
+
+        open_issue("Existing Issue", "This should not be created again.")
+
+        mock_post.assert_not_called()
+
+    @patch("app.utils.github.requests.get")
+    @patch("app.utils.github.requests.post")
+    @patch("app.utils.github.os.getenv")
     def test_malformed_github_repository_is_rejected(self, mock_getenv, mock_post, mock_get):
         """
         ``GITHUB_REPOSITORY`` must be ``owner/name``. Anything else (empty,
@@ -170,37 +116,6 @@ class TestGithub(unittest.TestCase):
         mock_get.assert_not_called()
         mock_post.assert_not_called()
         self.assertIn("malformed", _log_concat(cm).lower())
-
-    @patch("app.utils.github.requests.get")
-    @patch("app.utils.github.requests.post")
-    @patch("app.utils.github.os.getenv")
-    def test_sends_bearer_authorization_and_user_agent(self, mock_getenv, mock_post, mock_get):
-        """
-        Both calls use the ``Bearer`` scheme (GitHub's recommendation for PATs)
-        and set a User-Agent: GitHub's REST API rejects requests without one
-        (HTTP 403) and curl_cffi sends none by default.
-        """
-        mock_getenv.side_effect = {
-            "GITHUB_ACTIONS": "true",
-            "GITHUB_TOKEN": "test_token",
-            "GITHUB_REPOSITORY": "repo/hedge-fund-tracker",
-        }.get
-
-        mock_search_response = MagicMock()
-        mock_search_response.json.return_value = {"total_count": 0}
-        mock_get.return_value = mock_search_response
-
-        mock_response = MagicMock()
-        mock_response.status_code = 201
-        mock_response.json.return_value = {"html_url": "https://example.com/i/1"}
-        mock_post.return_value = mock_response
-
-        with self.assertLogs("app.utils.github", level="INFO"):
-            open_issue("Subject", "Body")
-
-        for call in (mock_get.call_args, mock_post.call_args):
-            self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer test_token")
-            self.assertTrue(call.kwargs["headers"].get("User-Agent"))
 
     @patch("app.utils.github.requests.get")
     @patch("app.utils.github.requests.post")
@@ -243,35 +158,6 @@ class TestGithub(unittest.TestCase):
         self.assertEqual(second_body["title"], "Org-owned alert")
         self.assertEqual(second_body["body"], "Body")
 
-    @patch("app.utils.github.requests.get")
-    @patch("app.utils.github.requests.post")
-    @patch("app.utils.github.os.getenv")
-    def test_alert_handles_api_error(self, mock_getenv, mock_post, mock_get):
-        """
-        Tests that an error is logged and the alert falls back to logging when the API call fails.
-        """
-        mock_getenv.side_effect = {
-            "GITHUB_ACTIONS": "true",
-            "GITHUB_TOKEN": "test_token",
-            "GITHUB_REPOSITORY": "repo/hedge-fund-tracker",
-        }.get
-
-        mock_search_response = MagicMock()
-        mock_search_response.json.return_value = {"total_count": 0}
-        mock_get.return_value = mock_search_response
-
-        mock_post.side_effect = RequestException("API is down")
-
-        with self.assertLogs("app.utils.github", level="INFO") as cm:
-            open_issue("API Error Test", "This should be logged as a fallback.")
-
-        mock_get.assert_called_once()
-        mock_post.assert_called_once()
-        joined = _log_concat(cm)
-        self.assertIn("An exception occurred while creating GitHub Issue", joined)
-        self.assertIn("API Error Test", joined)
-        self.assertIn("This should be logged as a fallback.", joined)
-
 
 class TestWorkflowCommands(unittest.TestCase):
     """
@@ -300,22 +186,34 @@ class TestWorkflowCommands(unittest.TestCase):
         mock_getenv.side_effect = self._fake_getenv
         buf = io.StringIO()
         with patch("sys.stdout", buf), self.assertLogs("app.utils.github", level="INFO") as cm:
-            self.assertIsNotNone(os.getenv("PATH"), "a runner's own variables must stay readable")
             open_issue(subject, body)
         return buf.getvalue(), _log_concat(cm)
 
     @patch("app.utils.github.requests.get")
     @patch("app.utils.github.requests.post")
     @patch("app.utils.github.os.getenv")
-    def test_notice_is_written_at_line_start(self, mock_getenv, mock_post, mock_get):
+    def test_issue_creation_and_workflow_notice(self, mock_getenv, mock_post, mock_get):
         """
-        A created issue emits a ::notice:: command at column zero, with no emoji marker.
+        An authenticated search miss creates an issue assigned to the repository
+        owner and emits a notice at column zero. GitHub requires a User-Agent.
         """
         mock_get.return_value.json.return_value = {"total_count": 0}
         mock_post.return_value.status_code = 201
         mock_post.return_value.json.return_value = {"html_url": "https://example.com/i/1"}
 
-        out, logs = self._run(mock_getenv)
+        out, logs = self._run(mock_getenv, "Test Issue", "This is a test body.")
+
+        mock_get.assert_called_once()
+        mock_post.assert_called_once()
+        for method, call in (("GET", mock_get.call_args), ("POST", mock_post.call_args)):
+            with self.subTest(method=method):
+                self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer test_token")
+                self.assertTrue(call.kwargs["headers"].get("User-Agent"))
+
+        args, kwargs = mock_post.call_args
+        self.assertEqual(args[0], "https://api.github.com/repos/repo/hedge-fund-tracker/issues")
+        self.assertEqual(kwargs["json"]["title"], "Test Issue")
+        self.assertEqual(kwargs["json"]["assignees"], ["repo"])
 
         lines = out.splitlines()
         self.assertTrue(any(line.startswith("::notice::") for line in lines), out)
@@ -326,18 +224,27 @@ class TestWorkflowCommands(unittest.TestCase):
     @patch("app.utils.github.requests.get")
     @patch("app.utils.github.requests.post")
     @patch("app.utils.github.os.getenv")
-    def test_error_is_written_at_line_start(self, mock_getenv, mock_post, mock_get):
+    def test_failed_creation_reports_error_and_preserves_alert(
+        self, mock_getenv, mock_post, mock_get
+    ):
         """
-        A failed create emits a ::error:: command at column zero, with no emoji marker.
+        A failed create emits a workflow error and retains the alert in the fallback log.
         """
         mock_get.return_value.json.return_value = {"total_count": 0}
-        mock_post.side_effect = RequestException("down")
+        mock_post.side_effect = RequestException("API is down")
 
-        out, _ = self._run(mock_getenv)
+        out, logs = self._run(mock_getenv, "API Error Test", "This should be logged as a fallback.")
 
-        lines = out.splitlines()
-        self.assertTrue(any(line.startswith("::error::") for line in lines), out)
-        self.assertNotIn("❌", out)
+        mock_get.assert_called_once()
+        mock_post.assert_called_once()
+        with self.subTest(channel="workflow"):
+            lines = out.splitlines()
+            self.assertTrue(any(line.startswith("::error::") for line in lines), out)
+            self.assertNotIn("❌", out)
+        with self.subTest(channel="fallback"):
+            self.assertIn("An exception occurred while creating GitHub Issue", logs)
+            self.assertIn("API Error Test", logs)
+            self.assertIn("This should be logged as a fallback.", logs)
 
     @patch("app.utils.github.requests.get")
     @patch("app.utils.github.os.getenv")

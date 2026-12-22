@@ -19,39 +19,20 @@ class TestCusipToIsin(unittest.TestCase):
             ("02079K305", "US02079K3059"),  # Alphabet Class A
             ("02079K107", "US02079K1079"),  # Alphabet Class C
             ("023135106", "US0231351067"),  # Amazon.com Inc
+            ("88160r101", "US88160R1014"),  # Lowercase
+            ("  037833100 ", "US0378331005"),  # Surrounding whitespace
         ]
         for cusip, expected in cases:
             with self.subTest(cusip=cusip):
                 self.assertEqual(cusip_to_isin(cusip), expected)
 
-    def test_lowercase_cusip_is_normalised(self):
+    def test_rejects_invalid_cusips(self):
         """
-        Accepts lowercase letters in the CUSIP and uppercases internally.
+        Reject wrong lengths and non-alphanumeric characters, including internal spaces.
         """
-        self.assertEqual(cusip_to_isin("88160r101"), "US88160R1014")
-
-    def test_strips_whitespace(self):
-        """
-        Trims leading/trailing whitespace.
-        """
-        self.assertEqual(cusip_to_isin("  037833100 "), "US0378331005")
-
-    def test_rejects_wrong_length(self):
-        """
-        Rejects CUSIPs that are not exactly 9 characters.
-        """
-        for bad in ["", "1234", "0378331000", "03783310"]:
+        for bad in ("", "1234", "0378331000", "03783310", "037833 10", "037-33100"):
             with self.subTest(value=bad), self.assertRaises(ValueError):
                 cusip_to_isin(bad)
-
-    def test_rejects_non_alphanumeric(self):
-        """
-        Rejects CUSIPs containing non-alphanumeric characters.
-        """
-        with self.assertRaises(ValueError):
-            cusip_to_isin("037833 10")
-        with self.assertRaises(ValueError):
-            cusip_to_isin("037-33100")
 
 
 class TestNormalizeTicker(unittest.TestCase):
@@ -60,34 +41,16 @@ class TestNormalizeTicker(unittest.TestCase):
     (OpenFIGI, TradingView) collapse back to the underlying equity ticker.
     """
 
-    def test_bond_descriptor_collapses_to_issuer_prefix(self):
+    def test_bond_identifiers_collapse_to_issuer_prefix(self):
         """
-        OpenFIGI returns bond tickers like "INFN 2.5 03/01/27"; we want "INFN".
+        OpenFIGI appends coupon and maturity, TradingView a numeric identifier.
         """
-        self.assertEqual(normalize_ticker("INFN 2.5 03/01/27"), "INFN")
-        self.assertEqual(normalize_ticker("INFN 3.75 08/01/28"), "INFN")
+        for raw in ("INFN 2.5 03/01/27", "INFN 3.75 08/01/28", "INFN5636215", "INFN5153317"):
+            with self.subTest(raw=raw):
+                self.assertEqual(normalize_ticker(raw), "INFN")
 
-    def test_trailing_digit_descriptor_collapses_to_issuer_prefix(self):
-        """
-        TradingView returns bond identifiers like "INFN5636215"; we want "INFN".
-        """
-        self.assertEqual(normalize_ticker("INFN5636215"), "INFN")
-        self.assertEqual(normalize_ticker("INFN5153317"), "INFN")
-
-    def test_plain_equity_tickers_are_preserved(self):
-        """
-        Common-stock tickers pass through untouched.
-        """
-        for ticker in ["AAPL", "MSFT", "TSLA", "JNJ", "QQQ", "GOOGL"]:
-            with self.subTest(ticker=ticker):
-                self.assertEqual(normalize_ticker(ticker), ticker)
-
-    def test_share_class_with_dot_or_dash_is_preserved(self):
-        """
-        Tickers using dot or dash for share-class (BRK.A, BRK.B, BF-B) are kept intact —
-        that is the convention Yahoo Finance expects.
-        """
-        for ticker in ["BRK.A", "BRK.B", "BF-B"]:
+    def test_equity_tickers_and_share_class_separators_are_preserved(self):
+        for ticker in ("AAPL", "MSFT", "TSLA", "JNJ", "QQQ", "GOOGL", "BRK.A", "BRK.B", "BF-B"):
             with self.subTest(ticker=ticker):
                 self.assertEqual(normalize_ticker(ticker), ticker)
 
@@ -135,16 +98,11 @@ class TestNormalizeCompanyName(unittest.TestCase):
             ("Lakefront Biotherapeutics American Depositary Shares", "Lakefront Biotherapeutics"),
             ("Northwind Maritime Group Common Shares", "Northwind Maritime Group"),
             ("Cutter Lane Capital Depositary Shares", "Cutter Lane Capital"),
+            ("Velos Holdings Corp. Class A Ordinary shares", "Velos Holdings Corp. Class A"),
         ]
         for raw, expected in cases:
             with self.subTest(raw=raw):
                 self.assertEqual(normalize_company_name(raw), expected)
-
-    def test_descriptor_stripping_is_case_insensitive(self):
-        self.assertEqual(
-            normalize_company_name("Velos Holdings Corp. Class A Ordinary shares"),
-            "Velos Holdings Corp. Class A",
-        )
 
     def test_keeps_share_class_when_dropping_the_descriptor(self):
         """

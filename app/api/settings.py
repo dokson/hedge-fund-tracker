@@ -26,7 +26,7 @@ MANAGED_ENV_KEYS: Final = frozenset(
     {
         "GOOGLE_API_KEY",
         "GROQ_API_KEY",
-        "OLLAMA_API_KEY",
+        "NVIDIA_API_KEY",
         "OPENROUTER_API_KEY",
         "OPENFIGI_API_KEY",
         "ZAI_API_KEY",

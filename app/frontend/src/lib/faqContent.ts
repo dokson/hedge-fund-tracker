@@ -44,7 +44,7 @@ export const FAQ_META = {
  * line and as schema `dateModified` — content freshness is a ranking and
  * AI-citation signal, so bump this whenever the answers are revised.
  */
-export const FAQ_LAST_UPDATED = "2026-11-01";
+export const FAQ_LAST_UPDATED = "2026-12-22";
 
 export const FAQ_SECTIONS: FaqSection[] = [
   {
@@ -141,7 +141,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
         id: "what-is-promise-score",
         question: "What is the Promise Score?",
         answer: [
-          "The Promise Score is a ranking produced by a language model from the institutional filing data on this site: how many tracked funds hold a stock, how large those positions are, and how they changed over recent quarters. It runs in two steps — the model first proposes how much weight to give each of those inputs, then scores every stock using those weights.",
+          "The Promise Score is a 0 to 100 rating built from the institutional filing data on this site: how many tracked funds hold a stock, how large those positions are, and how they changed in the selected quarter. It runs in two steps: a language model proposes how much weight each of those inputs gets, then the code ranks every stock on each input and combines the ranks with those weights. The model never scores a stock's Promise itself.",
           "It is a way of sorting a long list into a shorter one. It is not a forecast and not investment advice: nothing in it looks at fundamentals, valuation or price, and the weights are the model's judgment rather than a tested result. Do your own research before acting on it.",
         ],
       },

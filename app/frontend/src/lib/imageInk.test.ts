@@ -8,7 +8,7 @@ import {
 } from "./imageInk";
 
 /** RGBA bytes for a run of identical pixels. */
-const pixels = (count: number, rgba: [number, number, number, number]) =>
+const pixels = (count: number, rgba: readonly [number, number, number, number]) =>
   new Uint8ClampedArray(Array.from({ length: count }, () => rgba).flat());
 
 describe("hasVisibleInk", () => {
@@ -28,21 +28,19 @@ describe("hasVisibleInk", () => {
 });
 
 describe("hasLightTransparentInk", () => {
-  it("uses a dark plate for predominantly light artwork over transparency", () => {
-    const data = pixels(16, [0, 0, 0, 0]);
-    data.set(pixels(8, [255, 255, 255, 255]), 0);
-    data.set([255, 153, 0, 255], 4 * 8);
+  it.each([
+    { tone: "light", ink: [255, 255, 255, 255], accent: [255, 153, 0, 255], darkPlate: true },
+    { tone: "colored", ink: [20, 80, 200, 255], accent: [255, 255, 255, 255], darkPlate: false },
+  ] as const)(
+    "chooses a plate for mostly $tone ink over transparency",
+    ({ ink, accent, darkPlate }) => {
+      const data = pixels(16, [0, 0, 0, 0]);
+      data.set(pixels(8, ink), 0);
+      data.set(accent, 4 * 8);
 
-    expect(hasLightTransparentInk(data)).toBe(true);
-  });
-
-  it("keeps a white plate for dark and colored transparent artwork", () => {
-    const data = pixels(16, [0, 0, 0, 0]);
-    data.set(pixels(8, [20, 80, 200, 255]), 0);
-    data.set([255, 255, 255, 255], 4 * 8);
-
-    expect(hasLightTransparentInk(data)).toBe(false);
-  });
+      expect(hasLightTransparentInk(data)).toBe(darkPlate);
+    },
+  );
 
   it("does not treat a baked-in white background as transparent light artwork", () => {
     const data = pixels(16, [255, 255, 255, 255]);

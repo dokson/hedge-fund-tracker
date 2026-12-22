@@ -150,13 +150,72 @@ def xml_to_dataframe_13f(
     )
 
 
+_NUMBER_WORDS = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "twelve": 12,
+    "fifteen": 15,
+    "twenty": 20,
+    "twenty-five": 25,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "one-hundred": 100,
+}
+_MAX_ADS_RATIO = 1000
+
+# "ADSs, each representing twenty-five common shares", "ADR Representing 1 Ord Shs".
+_ADS_RATIO_RE = re.compile(
+    r"\b(?:deposit[ao]ry\s+(?:shares?|receipts?)|AD[SR]s?)\b[^.;]{0,60}?"
+    r"\brepresent(?:s|ing)\s+([\w-]+)\s[^.;]{0,40}?\b(?:shares?|shs)\b",
+    re.IGNORECASE,
+)
+
+
+def _stated_ads_ratio(title, text):
+    """
+    The ordinary shares per depositary receipt a 13D/G declares, or None.
+
+    The title of the class describes the security itself; elsewhere in the text a
+    ratio counts only when it is the only one, since other issuers may be cited.
+    """
+    for source in (title or "", text):
+        ratios = set()
+        for word in _ADS_RATIO_RE.findall(source):
+            ratio = int(word) if word.isdecimal() else _NUMBER_WORDS.get(word.lower())
+            if ratio and ratio <= _MAX_ADS_RATIO:
+                ratios.add(ratio)
+        if ratios:
+            return ratios.pop() if len(ratios) == 1 else None
+    return None
+
+
 def xml_to_dataframe_schedule(xml_content):
     """
     Parses the XML content of a Schedule 13G/D filing and returns the data as a Pandas DataFrame.
     """
     soup_xml = BeautifulSoup(_sanitize_xml(xml_content), "lxml")
 
-    columns = ["Company", "CUSIP", "CIK", "Shares", "Class_Pct", "Owner_CIK", "Owner", "Date"]
+    columns = [
+        "Company",
+        "CUSIP",
+        "CIK",
+        "Shares",
+        "Class_Pct",
+        "Owner_CIK",
+        "Owner",
+        "Date",
+        "ADS_Ratio",
+        "US_Issuer",
+    ]
 
     data = []
 
@@ -167,6 +226,13 @@ def xml_to_dataframe_schedule(xml_content):
     date = _get_tag_text(form_data, "dateofevent") or _get_tag_text(
         form_data, "eventdaterequiresfilingthisstatement"
     )
+    ads_ratio = _stated_ads_ratio(
+        _get_tag_text(form_data, "securitiesclasstitle"),
+        form_data.get_text(" ") if form_data else "",
+    )
+    # EDGAR writes a US state as two letters, any other place with a digit in it.
+    issuer_info = form_data.find("issuerinfo") if form_data else None
+    us_issuer = (_get_tag_text(issuer_info, "stateorcountry") or "").isalpha()
 
     for reporting_person in soup_xml.find_all(
         "coverpageheaderreportingpersondetails"
@@ -185,7 +251,20 @@ def xml_to_dataframe_schedule(xml_content):
         )
         owner_name = _get_tag_text(reporting_person, "reportingpersonname")
 
-        data.append([company, cusip, cik, shares, class_pct, owner_cik, owner_name, date])
+        data.append(
+            [
+                company,
+                cusip,
+                cik,
+                shares,
+                class_pct,
+                owner_cik,
+                owner_name,
+                date,
+                ads_ratio,
+                us_issuer,
+            ]
+        )
 
     df = pd.DataFrame(data, columns=columns)
 
@@ -194,6 +273,7 @@ def xml_to_dataframe_schedule(xml_content):
     df["CIK"] = df["CIK"].str.strip()
     df["Shares"] = pd.to_numeric(df["Shares"], errors="coerce").fillna(0).astype(int)
     df["Class_Pct"] = pd.to_numeric(df["Class_Pct"], errors="coerce")
+    df["ADS_Ratio"] = pd.to_numeric(df["ADS_Ratio"], errors="coerce")
     df["Owner_CIK"] = df["Owner_CIK"].str.strip()
     df["Owner"] = df["Owner"].str.upper()
     df["Date"] = pd.to_datetime(df["Date"], format="%m/%d/%Y", errors="coerce")

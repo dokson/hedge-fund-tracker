@@ -77,7 +77,7 @@ def _build_ai_client(
     from app.ai.clients import (
         GoogleAIClient,
         GroqClient,
-        OllamaClient,
+        NvidiaClient,
         OpenRouterClient,
         ZaiClient,
     )
@@ -85,7 +85,7 @@ def _build_ai_client(
     client_map: dict[str, Callable[..., AIClient]] = {
         "google": GoogleAIClient,
         "groq": GroqClient,
-        "ollama": OllamaClient,
+        "nvidia": NvidiaClient,
         "openrouter": OpenRouterClient,
         "zai": ZaiClient,
     }

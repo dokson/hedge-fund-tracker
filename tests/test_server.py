@@ -36,45 +36,25 @@ class TestDfToJsonSafeRecords(unittest.TestCase):
     'Infinity' / 'NaN' that browsers reject.
     """
 
-    def test_replaces_infinity_with_none(self):
+    def test_json_safe_records(self):
         """
-        Positive and negative infinity values must be converted to None.
-        """
-        from app.api.common import _df_to_json_safe_records
-
-        df = pd.DataFrame({"a": [1.0, np.inf, -np.inf]})
-        records = _df_to_json_safe_records(df)
-        self.assertEqual(records, [{"a": 1.0}, {"a": None}, {"a": None}])
-
-    def test_replaces_nan_with_none(self):
-        """
-        NaN must be converted to None even on float64 columns (regression test for
-        the dtype bug where .where(..., None) was silently a no-op on numeric dtypes).
+        Non-finite floats become null even in float64 columns, where replacing
+        NaN with None used to silently fail. Strings and empty results survive.
         """
         from app.api.common import _df_to_json_safe_records
 
-        df = pd.DataFrame({"a": [1.0, np.nan]})
-        records = _df_to_json_safe_records(df)
-        self.assertEqual(records, [{"a": 1.0}, {"a": None}])
-
-    def test_preserves_string_columns(self):
-        """
-        Non-numeric columns must pass through untouched.
-        """
-        from app.api.common import _df_to_json_safe_records
-
-        df = pd.DataFrame({"a": [1.0, np.inf], "b": ["x", "y"]})
-        records = _df_to_json_safe_records(df)
-        self.assertEqual(records, [{"a": 1.0, "b": "x"}, {"a": None, "b": "y"}])
-
-    def test_empty_dataframe_returns_empty_list(self):
-        """
-        An empty DataFrame must produce an empty record list, not raise.
-        """
-        from app.api.common import _df_to_json_safe_records
-
-        records = _df_to_json_safe_records(pd.DataFrame())
-        self.assertEqual(records, [])
+        cases = (
+            ({"a": [1.0, np.inf, -np.inf]}, [{"a": 1.0}, {"a": None}, {"a": None}]),
+            ({"a": [1.0, np.nan]}, [{"a": 1.0}, {"a": None}]),
+            (
+                {"a": [1.0, np.inf], "b": ["x", "y"]},
+                [{"a": 1.0, "b": "x"}, {"a": None, "b": "y"}],
+            ),
+            ({}, []),
+        )
+        for columns, expected in cases:
+            with self.subTest(columns=columns):
+                self.assertEqual(_df_to_json_safe_records(pd.DataFrame(columns)), expected)
 
 
 class TestServer(unittest.TestCase):
@@ -246,78 +226,38 @@ class TestValidateDeploymentSecrets(unittest.TestCase):
     (secure-cookie) posture, while staying silent for the local tool.
     """
 
-    def test_no_raise_in_local_posture(self):
-        """COOKIE_SECURE unset (local) → dev defaults are tolerated."""
-        from unittest.mock import patch
-
-        from app.server import _validate_deployment_secrets
-
-        with patch("app.auth.backend.COOKIE_SECURE", False):
-            _validate_deployment_secrets()  # must not raise
-
-    def test_raises_on_dev_secret_in_production(self):
-        """COOKIE_SECURE set + a dev-default secret → refuse to start."""
-        from unittest.mock import patch
-
-        from app.server import _validate_deployment_secrets
-
-        with (
-            patch("app.auth.backend.COOKIE_SECURE", True),
-            patch("app.auth.manager.RESET_PASSWORD_TOKEN_SECRET", "dev-only-change-in-production"),
-            patch("app.auth.manager.VERIFICATION_TOKEN_SECRET", "a-real-strong-secret"),
-            self.assertRaises(RuntimeError),
-        ):
-            _validate_deployment_secrets()
-
-    def test_raises_on_env_example_placeholder_in_production(self):
+    def test_signing_secret_policy(self):
         """
-        A placeholder copied from .env.example overrides the dev default, so it
-        is not caught by the "dev-only" prefix — but it is just as public.
+        Local defaults are allowed. Production refuses public values and a
+        shared key that would let a verification token reset a password.
         """
+        from contextlib import nullcontext
         from unittest.mock import patch
 
         from app.server import _validate_deployment_secrets
 
-        with (
-            patch("app.auth.backend.COOKIE_SECURE", True),
-            patch("app.auth.manager.RESET_PASSWORD_TOKEN_SECRET", "a-real-strong-secret"),
-            patch(
-                "app.auth.manager.VERIFICATION_TOKEN_SECRET",
+        cases = (
+            ("local", False, "dev-only-change-in-production", "a-real-strong-secret", False),
+            ("dev default", True, "dev-only-change-in-production", "a-real-strong-secret", True),
+            (
+                "example placeholder",
+                True,
+                "a-real-strong-secret",
                 "REPLACE_ME_with_a_DIFFERENT_random_32_byte_secret",
+                True,
             ),
-            self.assertRaises(RuntimeError),
-        ):
-            _validate_deployment_secrets()
-
-    def test_raises_on_identical_signing_secrets_in_production(self):
-        """
-        Reusing one secret for both token purposes lets a verification token be
-        replayed as a password-reset token.
-        """
-        from unittest.mock import patch
-
-        from app.server import _validate_deployment_secrets
-
-        with (
-            patch("app.auth.backend.COOKIE_SECURE", True),
-            patch("app.auth.manager.RESET_PASSWORD_TOKEN_SECRET", "the-same-strong-secret"),
-            patch("app.auth.manager.VERIFICATION_TOKEN_SECRET", "the-same-strong-secret"),
-            self.assertRaises(RuntimeError),
-        ):
-            _validate_deployment_secrets()
-
-    def test_no_raise_with_strong_secrets_in_production(self):
-        """COOKIE_SECURE set + non-default secrets → start normally."""
-        from unittest.mock import patch
-
-        from app.server import _validate_deployment_secrets
-
-        with (
-            patch("app.auth.backend.COOKIE_SECURE", True),
-            patch("app.auth.manager.RESET_PASSWORD_TOKEN_SECRET", "strong-reset-secret"),
-            patch("app.auth.manager.VERIFICATION_TOKEN_SECRET", "strong-verify-secret"),
-        ):
-            _validate_deployment_secrets()  # must not raise
+            ("shared key", True, "the-same-strong-secret", "the-same-strong-secret", True),
+            ("distinct keys", True, "strong-reset-secret", "strong-verify-secret", False),
+        )
+        for case, secure, reset, verify, rejected in cases:
+            with (
+                self.subTest(case=case),
+                patch("app.auth.backend.COOKIE_SECURE", secure),
+                patch("app.auth.manager.RESET_PASSWORD_TOKEN_SECRET", reset),
+                patch("app.auth.manager.VERIFICATION_TOKEN_SECRET", verify),
+                self.assertRaises(RuntimeError) if rejected else nullcontext(),
+            ):
+                _validate_deployment_secrets()
 
 
 # Make `queue` available to the SSE isolation test without polluting module top

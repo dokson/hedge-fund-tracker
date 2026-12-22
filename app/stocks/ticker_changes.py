@@ -15,7 +15,7 @@ from app.stocks.classification import resolve_industry
 from app.stocks.libraries.nasdaq import Nasdaq
 from app.stocks.libraries.openfigi import OpenFIGI
 from app.stocks.libraries.yfinance import YFinance
-from app.stocks.utils.identifiers import normalize_ticker
+from app.stocks.utils.identifiers import normalize_company_name, normalize_ticker
 from app.utils.logger import get_logger, log_safe
 
 logger = get_logger(__name__)
@@ -29,6 +29,14 @@ _MAX_CHANGE_AGE_DAYS = 90
 # NASDAQ renames a deleted line to digits plus "D" (e.g. 2703355D): never a
 # tradable ticker, even when the security lives on under a new CUSIP.
 _DELETED_LINE_SYMBOL = re.compile(r"\d+D")
+
+
+# What NASDAQ appends to the issuer: "Nexpu Ltd. Class A Ordinary Shares".
+_SHARE_DESCRIPTOR = re.compile(
+    r"(?:\s+class\s+[a-z])?\s+(?:common|ordinary|american\s+depositary)\s+(?:stock|shares?)"
+    r"(?:\s+of\s+beneficial\s+interest)?\s*$",
+    re.IGNORECASE,
+)
 
 
 class TickerChange(TypedDict):
@@ -354,31 +362,45 @@ def detect_stale_tickers() -> StaleTickerReport:
     return {"checked": len(stocks), "resolved": len(records), "candidates": candidates}
 
 
+def apply_ticker_change(change: TickerChange) -> AppliedChange:
+    """
+    Applies one verified NASDAQ change across the database.
+
+    Yahoo's name is preferred for its cleaner form, but only when it names the
+    company NASDAQ reports: for a reassigned symbol Yahoo can keep serving the
+    previous occupant for months. Its industry would then be wrong too, so the
+    stored one is kept.
+    """
+    old, new = change["oldSymbol"], change["newSymbol"]
+    company = normalize_company_name(_SHARE_DESCRIPTOR.sub("", change["companyName"]))
+    yahoo_company = YFinance.get_company("", ticker=new)
+    industry = ""
+    if yahoo_company and company and not company_names_match(yahoo_company, company):
+        logger.warning(
+            "Yahoo names %s '%s', NASDAQ '%s': using NASDAQ's name and keeping the industry",
+            log_safe(new),
+            log_safe(yahoo_company),
+            log_safe(company),
+        )
+    else:
+        company = yahoo_company or company
+        # A rename often follows a reverse merger, so the stored industry
+        # describes a business the issuer has left.
+        industry = resolve_industry(new, company)
+    update_ticker(old, new, new_company=company, new_industry=industry or None)
+    return {"old": old, "new": new, "companyName": company}
+
+
 def apply_ticker_changes() -> ApplyReport:
     """
-    Detect applicable NASDAQ ticker changes and apply each across the database,
-    enriching the new company name from YFinance when available.
+    Detect applicable NASDAQ ticker changes and apply each across the database.
 
     Shape: ``{"applied": [{"old", "new", "companyName"}, ...],
     "skipped": [...], "message": str}``.
     """
     changes = Nasdaq.get_symbol_changes()
     applicable, skipped = _classify_changes(changes)
-    applied: list[AppliedChange] = []
-    for change in applicable:
-        company = YFinance.get_company("", ticker=change["newSymbol"]) or change["companyName"]
-        # A rename often follows a reverse merger, so the stored industry
-        # describes a business the issuer has left.
-        industry = resolve_industry(change["newSymbol"], company)
-        update_ticker(
-            change["oldSymbol"],
-            change["newSymbol"],
-            new_company=company,
-            new_industry=industry or None,
-        )
-        applied.append(
-            {"old": change["oldSymbol"], "new": change["newSymbol"], "companyName": company}
-        )
+    applied = [apply_ticker_change(change) for change in applicable]
 
     if not applied:
         message = "No applicable ticker changes found on NASDAQ."

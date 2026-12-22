@@ -30,9 +30,8 @@ class TestSplitsRegistry(unittest.TestCase):
         )
 
     def test_returns_empty_when_the_registry_is_absent(self):
-        with tempfile.TemporaryDirectory() as folder:
-            with patch("app.database.DB_FOLDER", folder):
-                self.assertEqual(load_split_factors(), {})
+        with tempfile.TemporaryDirectory() as folder, patch("app.database.DB_FOLDER", folder):
+            self.assertEqual(load_split_factors(), {})
 
     def test_saved_registry_round_trips(self):
         rows = [
@@ -52,14 +51,13 @@ class TestSplitsRegistry(unittest.TestCase):
             },
         ]
 
-        with tempfile.TemporaryDirectory() as folder:
-            with patch("app.database.DB_FOLDER", folder):
-                save_split_factors(rows)
-                self.assertEqual(
-                    load_split_factors(),
-                    {"2025Q4": {"64110L106": 10.0}, "2026Q2": {"146869102": 5.0}},
-                )
-                saved = Path(folder, SPLITS_FILE).read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as folder, patch("app.database.DB_FOLDER", folder):
+            save_split_factors(rows)
+            self.assertEqual(
+                load_split_factors(),
+                {"2025Q4": {"64110L106": 10.0}, "2026Q2": {"146869102": 5.0}},
+            )
+            saved = Path(folder, SPLITS_FILE).read_text(encoding="utf-8")
 
         # Chronological order keeps the committed file's diffs append-only.
         self.assertLess(saved.index("NFLX"), saved.index("CVNA"))
@@ -69,7 +67,6 @@ class TestSplitsRegistry(unittest.TestCase):
         self.assertIn("2025-11-17", saved)
 
 
-
 class TestIncrementalSave(unittest.TestCase):
     EXISTING = (
         "Quarter,Date,CUSIP,Ticker,Factor\n"
@@ -77,7 +74,10 @@ class TestIncrementalSave(unittest.TestCase):
         "2026Q1,2026-03-23,861896108,SNEX,1.5\n"
     )
 
-    def test_replacing_one_quarter_leaves_the_others_alone(self):
+    def test_rescan_replaces_only_the_named_quarter(self):
+        """
+        Other quarters survive even when a rescan removes every split in its quarter.
+        """
         fresh = [
             {
                 "Quarter": "2026Q1",
@@ -88,25 +88,16 @@ class TestIncrementalSave(unittest.TestCase):
             }
         ]
 
-        with tempfile.TemporaryDirectory() as folder:
-            Path(folder, SPLITS_FILE).write_text(self.EXISTING, encoding="utf-8")
-            with patch("app.database.DB_FOLDER", folder):
-                save_split_factors(fresh, replacing=["2026Q1"])
-                factors = load_split_factors()
-
-        self.assertEqual(
-            factors,
-            {"2025Q4": {"64110L106": 10.0}, "2026Q1": {"946760105": 4.0}},
+        cases = (
+            (fresh, {"2025Q4": {"64110L106": 10.0}, "2026Q1": {"946760105": 4.0}}),
+            ([], {"2025Q4": {"64110L106": 10.0}}),
         )
-
-    def test_a_rescanned_quarter_with_no_splits_loses_its_rows(self):
-        with tempfile.TemporaryDirectory() as folder:
-            Path(folder, SPLITS_FILE).write_text(self.EXISTING, encoding="utf-8")
-            with patch("app.database.DB_FOLDER", folder):
-                save_split_factors([], replacing=["2026Q1"])
-                factors = load_split_factors()
-
-        self.assertEqual(factors, {"2025Q4": {"64110L106": 10.0}})
+        with tempfile.TemporaryDirectory() as folder, patch("app.database.DB_FOLDER", folder):
+            for rows, expected in cases:
+                with self.subTest(rows=rows):
+                    Path(folder, SPLITS_FILE).write_text(self.EXISTING, encoding="utf-8")
+                    save_split_factors(rows, replacing=["2026Q1"])
+                    self.assertEqual(load_split_factors(), expected)
 
     def test_saving_without_replacing_rewrites_the_whole_registry(self):
         fresh = [

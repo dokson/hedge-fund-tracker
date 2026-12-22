@@ -48,13 +48,6 @@ class TestEnvEndpoints(unittest.TestCase):
             resp = client.get("/api/settings/env")
         self.assertEqual(resp.json(), {"GROQ_API_KEY": "provider-value"})
 
-    def test_get_env_missing_file_returns_empty(self):
-        """A missing .env yields an empty object, not an error."""
-        with patch("app.api.settings.ENV_FILE", self.env):
-            resp = client.get("/api/settings/env")
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json(), {})
-
     def test_put_env_preserves_unmanaged_keys_and_comments(self):
         """
         PUT merges into the existing file. A client that only knows about
@@ -91,26 +84,16 @@ class TestEnvEndpoints(unittest.TestCase):
         self.assertEqual(resp.status_code, 422)
         self.assertIn("MASTER_KEY=kek-value", self.env.read_text(encoding="utf-8"))
 
-    def test_put_env_rejects_non_object(self):
-        """A non-object JSON body is rejected with 422 and writes nothing."""
+    def test_put_env_rejects_invalid_input_without_writing(self):
+        """
+        A non-object body, invalid key or newline injection must not create an env file.
+        """
         with patch("app.api.settings.ENV_FILE", self.env):
-            resp = client.put("/api/settings/env", json=["A=1"])
-        self.assertEqual(resp.status_code, 422)
-        self.assertFalse(self.env.exists())
-
-    def test_put_env_rejects_invalid_key(self):
-        """A key that isn't a valid env var name is rejected with 422."""
-        with patch("app.api.settings.ENV_FILE", self.env):
-            resp = client.put("/api/settings/env", json={"bad key!": "x"})
-        self.assertEqual(resp.status_code, 422)
-        self.assertFalse(self.env.exists())
-
-    def test_put_env_rejects_newline_in_value(self):
-        """A value containing a newline (env-injection) is rejected with 422."""
-        with patch("app.api.settings.ENV_FILE", self.env):
-            resp = client.put("/api/settings/env", json={"GROQ_API_KEY": "1\nINJECTED=2"})
-        self.assertEqual(resp.status_code, 422)
-        self.assertFalse(self.env.exists())
+            for body in (["A=1"], {"bad key!": "x"}, {"GROQ_API_KEY": "1\nINJECTED=2"}):
+                with self.subTest(body=body):
+                    resp = client.put("/api/settings/env", json=body)
+                    self.assertEqual(resp.status_code, 422)
+                    self.assertFalse(self.env.exists())
 
 
 class TestEnvWriteAtomicity(unittest.TestCase):

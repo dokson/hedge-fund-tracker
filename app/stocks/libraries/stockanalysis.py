@@ -1,12 +1,13 @@
 import json
 from datetime import date
 
-from curl_cffi import requests
+from curl_cffi.requests import Response
 from curl_cffi.requests.exceptions import RequestException
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.stocks.libraries.base_library import FinanceLibrary
 from app.stocks.lookup_status import note_provider_failure
+from app.stocks.utils.browser_http import browser_get
 from app.utils.logger import get_logger, log_safe
 from app.utils.metrics import PRICE_LOOKUP_FAILURES
 
@@ -22,7 +23,7 @@ class StockAnalysis(FinanceLibrary):
     reads from Tiingo / S&P Global Market Intelligence rather than a live feed.
 
     The site sits behind Cloudflare, which answers 403 to a client that does not
-    look like a browser, for every symbol: requests impersonate Chrome, and a 403
+    look like a browser, for every symbol: requests use ``browser_get``, and a 403
     that still comes back disables the provider for the rest of the process.
     A symbol unknown on the US listing is looked up again on the OTC one, where
     names delisted to the pink sheets (bankruptcies, foreign ADRs) keep their history,
@@ -68,12 +69,12 @@ class StockAnalysis(FinanceLibrary):
             "StockAnalysis: retrying %s (attempt #%d)...", rs.args[0], rs.attempt_number
         ),
     )
-    def _get(url: str) -> requests.Response:
+    def _get(url: str) -> Response:
         """
         One API request; a timeout or connection failure is retried, since the
         price cache would otherwise record the miss for good.
         """
-        return requests.get(url, impersonate="chrome", timeout=10)
+        return browser_get(url)
 
     @staticmethod
     def _fetch_history(ticker: str, api_range: str, api_period: str) -> list[dict]:

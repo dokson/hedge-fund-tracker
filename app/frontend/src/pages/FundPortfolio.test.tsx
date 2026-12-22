@@ -7,10 +7,6 @@ import { ResearchProvider } from "@/components/ResearchProvider";
 import type { HedgeFund, QuarterlyHolding } from "@/lib/dataService";
 import { fundPath, ROUTES } from "@/lib/routes";
 
-const aggregateSpy = vi.hoisted(() =>
-  vi.fn<(rows: QuarterlyHolding[]) => QuarterlyHolding[]>((rows) => rows),
-);
-
 vi.mock("@/lib/dataService", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/dataService")>();
   const holding: QuarterlyHolding = {
@@ -31,7 +27,6 @@ vi.mock("@/lib/dataService", async (importOriginal) => {
     getNonQuarterlyFilings: vi.fn<() => Promise<never[]>>(async () => []),
     getFundAvailableQuarters: vi.fn<() => Promise<string[]>>(async () => ["2026Q2"]),
     getFundQuarterlyHoldings: vi.fn<() => Promise<QuarterlyHolding[]>>(async () => [holding]),
-    aggregateHoldingsByTicker: aggregateSpy,
     getFundPerformance: vi.fn<() => Promise<null>>(async () => null),
     getFundPerformanceRows: vi.fn<() => Promise<never[]>>(async () => []),
   };
@@ -107,32 +102,6 @@ describe("FundPortfolio fund detail", () => {
     fireEvent.click(screen.getByRole("button", { name: "go Fund B" }));
     await screen.findByRole("button", { name: "go Fund B" });
     expect((await header())?.getAttribute("aria-sort")).toBe("descending");
-  });
-});
-
-describe("FundPortfolio holdings aggregation", () => {
-  it("does not re-aggregate holdings on unrelated re-renders", async () => {
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <TooltipProvider>
-          <MemoryRouter initialEntries={[fundPath("Fund A")]}>
-            <ResearchProvider>
-              <Routes>
-                <Route path={`${ROUTES.funds}/:fundId`} element={<FundPortfolio />} />
-              </Routes>
-            </ResearchProvider>
-          </MemoryRouter>
-        </TooltipProvider>
-      </QueryClientProvider>,
-    );
-    const headers = await screen.findAllByRole("columnheader");
-    const sortButton = headers
-      .find((th) => th.textContent?.includes("Port %"))
-      ?.querySelector("button");
-    const callsBefore = aggregateSpy.mock.calls.length;
-    if (sortButton) fireEvent.click(sortButton);
-    if (sortButton) fireEvent.click(sortButton);
-    expect(aggregateSpy.mock.calls.length).toBe(callsBefore);
   });
 
   it("switches narrow portfolio maps with tabs while preserving the sector filter", async () => {

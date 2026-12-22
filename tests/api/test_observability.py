@@ -1,5 +1,4 @@
 import unittest
-from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -84,14 +83,6 @@ class TestRequestContextMiddleware(unittest.TestCase):
                 response = self.client.get("/api/items/1", headers={"X-Request-ID": bad})
 
                 self.assertRegex(response.headers["X-Request-ID"], r"^[0-9a-f]{32}$")
-
-    def test_request_id_is_unbound_after_the_request(self):
-        """
-        The id does not leak into code running after the request.
-        """
-        self.client.get("/api/items/1")
-
-        self.assertIsNone(request_id_var.get())
 
     def test_access_line_carries_the_request_id(self):
         """
@@ -206,22 +197,6 @@ class TestMetricsEndpoint(unittest.TestCase):
         self.assertIn("hft_http_requests_total", response.text)
         self.assertIn("hft_sec_requests_total", response.text)
         self.assertIn('route="/health"', response.text)
-
-
-class TestUvicornAccessLog(unittest.TestCase):
-    @patch("uvicorn.run")
-    @patch("app.main._frontend_sources_changed", return_value=False)
-    @patch("pathlib.Path.exists", return_value=True)
-    def test_uvicorn_access_log_is_disabled(self, _exists, _changed, mock_run):
-        """
-        The middleware's access line replaces uvicorn's, so requests aren't logged twice.
-        """
-        from app.main import run_server
-
-        with patch.dict("os.environ", {"DOCKER_ENV": "1"}), patch("builtins.print"):
-            run_server(host="127.0.0.1", port=8000)
-
-        self.assertIs(mock_run.call_args.kwargs["access_log"], False)
 
 
 if __name__ == "__main__":

@@ -74,17 +74,13 @@ describe("AI request errors", () => {
     );
   });
 
-  it("keeps a plain string detail as the message", async () => {
-    stubErrorFetch(400, { detail: "Unknown provider" });
+  it.each([
+    [400, { detail: "Unknown provider" }, "Unknown provider"],
+    [500, {}, "Server error 500"],
+  ])("uses the detail or falls back to HTTP status %d", async (status, body, message) => {
+    stubErrorFetch(status, body);
     await expect(runDueDiligenceStream("XYZ", "2026Q2", "m", "p", () => {})).rejects.toThrow(
-      "Unknown provider",
-    );
-  });
-
-  it("falls back to the status when there is no detail", async () => {
-    stubErrorFetch(500, {});
-    await expect(runDueDiligenceStream("XYZ", "2026Q2", "m", "p", () => {})).rejects.toThrow(
-      "Server error 500",
+      message,
     );
   });
 });

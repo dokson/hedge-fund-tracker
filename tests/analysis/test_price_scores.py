@@ -99,20 +99,11 @@ class TestPercentileScores(unittest.TestCase):
         self.assertEqual(scores["A"], 26)
         self.assertEqual(scores["C"], 100)
 
-    def test_single_stock_and_missing_values_are_neutral(self):
-        """
-        One ranked value has no peers; a missing value is not ranked.
-        """
-        scores = ps.percentile_scores({"A": 0.5, "B": None}, higher_is_better=True)
-        self.assertEqual(scores, {"A": 50, "B": 50})
-
-    def test_all_equal_values_are_neutral(self):
-        """
-        No dispersion means no ranking information.
-        """
-        self.assertEqual(
-            ps.percentile_scores({"A": 1.0, "B": 1.0}, higher_is_better=True), {"A": 50, "B": 50}
-        )
+    def test_without_rankable_differences_scores_are_neutral(self):
+        for values in ({"A": 0.5, "B": None}, {"A": 1.0, "B": 1.0}):
+            with self.subTest(values=values):
+                scores = ps.percentile_scores(values, higher_is_better=True)
+                self.assertEqual(scores, {"A": 50, "B": 50})
 
 
 class TestScoreHistories(unittest.TestCase):

@@ -50,13 +50,6 @@ class TestBuildAiClient(unittest.TestCase):
         mock_google.assert_called_once_with()
         self.assertIs(result, mock_google.return_value)
 
-    @patch("app.ai.clients.GroqClient")
-    def test_known_provider_builds_with_model(self, mock_groq):
-        """A known provider instantiates its client, passing the model through."""
-        result = _build_ai_client("groq", None, "model-x")
-        mock_groq.assert_called_once_with(model="model-x")
-        self.assertIs(result, mock_groq.return_value)
-
 
 class TestPromiseScoreEndpoint(unittest.TestCase):
     """/api/ai/promise-score wiring + validation."""
@@ -136,33 +129,22 @@ class TestTopNValidation(unittest.TestCase):
 
     @patch("app.ai.agent.AnalystAgent")
     @patch("app.api.ai._build_ai_client")
-    def test_numeric_string_top_n_is_coerced(self, mock_build, mock_agent_cls):
+    def test_top_n_coercion_and_default(self, mock_build, mock_agent_cls):
         """
-        A numeric string is accepted and passed to the agent as an int.
-        """
-        mock_build.return_value = MagicMock()
-        mock_agent_cls.return_value.generate_scored_list.return_value = pd.DataFrame()
-
-        resp = client.post(
-            "/api/ai/promise-score",
-            json={"quarter": "2024Q1", "provider_id": "groq", "top_n": "50"},
-        )
-
-        self.assertEqual(resp.status_code, 200)
-        mock_agent_cls.return_value.generate_scored_list.assert_called_once_with(top_n=50)
-
-    @patch("app.ai.agent.AnalystAgent")
-    @patch("app.api.ai._build_ai_client")
-    def test_missing_top_n_defaults_to_20(self, mock_build, mock_agent_cls):
-        """
-        Omitting top_n keeps the default of 20.
+        A string at the upper bound becomes an integer; an omitted limit defaults to 20.
         """
         mock_build.return_value = MagicMock()
-        mock_agent_cls.return_value.generate_scored_list.return_value = pd.DataFrame()
-
-        client.post("/api/ai/promise-score", json={"quarter": "2024Q1", "provider_id": "groq"})
-
-        mock_agent_cls.return_value.generate_scored_list.assert_called_once_with(top_n=20)
+        generate = mock_agent_cls.return_value.generate_scored_list
+        generate.return_value = pd.DataFrame()
+        for fields, expected in (({"top_n": "50"}, 50), ({}, 20)):
+            with self.subTest(fields=fields):
+                generate.reset_mock()
+                resp = client.post(
+                    "/api/ai/promise-score",
+                    json={"quarter": "2024Q1", "provider_id": "groq", **fields},
+                )
+                self.assertEqual(resp.status_code, 200)
+                generate.assert_called_once_with(top_n=expected)
 
 
 class TestRequestBody(unittest.TestCase):

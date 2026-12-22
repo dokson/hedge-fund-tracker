@@ -22,23 +22,16 @@ function renderHeader(active: boolean, direction: "asc" | "desc") {
 describe("ColumnHeader sort announcement", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("announces the direction the click leads to, not the current one", () => {
+  it.each([
+    { active: true, direction: "desc", next: /ascending/ },
+    { active: false, direction: "asc", next: /descending/ },
+  ] as const)("announces $next after a click (active: $active)", ({ active, direction, next }) => {
     vi.useFakeTimers();
-    renderHeader(true, "desc");
+    renderHeader(active, direction);
     fireEvent.click(screen.getByRole("button", { name: "Value" }));
     vi.runAllTimers();
     const spoken = screen.getByRole("status").textContent ?? "";
     expect(spoken).toMatch(/Value/);
-    expect(spoken).toMatch(/ascending/);
-  });
-
-  it("announces descending when another column is picked, whatever its last direction", () => {
-    vi.useFakeTimers();
-    renderHeader(false, "asc");
-    fireEvent.click(screen.getByRole("button", { name: "Value" }));
-    vi.runAllTimers();
-    const spoken = screen.getByRole("status").textContent ?? "";
-    expect(spoken).toMatch(/Value/);
-    expect(spoken).toMatch(/descending/);
+    expect(spoken).toMatch(next);
   });
 });

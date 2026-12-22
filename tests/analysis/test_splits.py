@@ -169,19 +169,14 @@ class TestSplitsForTransition(unittest.TestCase):
             ],
         )
 
-    def test_ignores_a_split_dated_outside_the_quarter(self):
-        rows = splits_for_transition(
-            self._positions(), "2026Q2", lambda _ticker: [(date(2026, 3, 31), 10.0)]
-        )
-
-        self.assertEqual(rows, [])
-
-    def test_provider_saying_no_split_overrules_the_filings(self):
-        # Share counts that look like a split but Yahoo reports none: this is
-        # what keeps ordinary accumulation from being erased as a split.
-        rows = splits_for_transition(self._positions(), "2026Q2", lambda _ticker: [])
-
-        self.assertEqual(rows, [])
+    def test_no_provider_split_in_the_quarter_overrules_the_filings(self):
+        positions = self._positions()
+        for reported in ([(date(2026, 3, 31), 10.0)], []):
+            with self.subTest(reported=reported):
+                rows = splits_for_transition(
+                    positions, "2026Q2", lambda _ticker, reported=reported: reported
+                )
+                self.assertEqual(rows, [])
 
     def test_compounds_two_splits_in_the_same_quarter(self):
         rows = splits_for_transition(
@@ -285,25 +280,17 @@ class TestIncrementalRebuild(unittest.TestCase):
 
     @patch("app.analysis.splits.splits_for_transition", return_value=[])
     @patch("app.analysis.splits.get_all_quarters")
-    def test_scans_every_transition_by_default(self, mock_quarters, mock_transition):
+    def test_scans_only_requested_transitions_or_all_by_default(
+        self, mock_quarters, mock_transition
+    ):
         mock_quarters.return_value = self.QUARTERS
-
         with patch("app.analysis.splits._quarter_positions", self._positions):
-            rebuild_split_registry(provider=lambda _t: [])
-
-        scanned = [call.args[1] for call in mock_transition.call_args_list]
-        self.assertEqual(scanned, ["2026Q1", "2026Q2"])
-
-    @patch("app.analysis.splits.splits_for_transition", return_value=[])
-    @patch("app.analysis.splits.get_all_quarters")
-    def test_scans_only_the_requested_quarters(self, mock_quarters, mock_transition):
-        mock_quarters.return_value = self.QUARTERS
-
-        with patch("app.analysis.splits._quarter_positions", self._positions):
-            rebuild_split_registry(provider=lambda _t: [], quarters=["2026Q2"])
-
-        scanned = [call.args[1] for call in mock_transition.call_args_list]
-        self.assertEqual(scanned, ["2026Q2"])
+            for requested, expected in ((None, ["2026Q1", "2026Q2"]), (["2026Q2"], ["2026Q2"])):
+                with self.subTest(quarters=requested):
+                    mock_transition.reset_mock()
+                    rebuild_split_registry(provider=lambda _t: [], quarters=requested)
+                    scanned = [call.args[1] for call in mock_transition.call_args_list]
+                    self.assertEqual(scanned, expected)
 
 
 class TestFactorsBetween(unittest.TestCase):
@@ -312,27 +299,19 @@ class TestFactorsBetween(unittest.TestCase):
         "2026Q2": {"AAA000001": 3.0},
     }
 
-    def test_consecutive_quarters_take_only_the_recent_quarters_splits(self):
-        self.assertEqual(
-            factors_between(self.REGISTRY, "2026Q1", "2026Q2"),
-            {"AAA000001": 3.0},
-        )
-
-    def test_a_skipped_quarter_compounds_every_split_it_spans(self):
-        # A fund that filed nothing for 2026Q1 compares 2026Q2 against 2025Q4,
-        # so both quarters' splits sit between the two filings.
-        self.assertEqual(
-            factors_between(self.REGISTRY, "2025Q4", "2026Q2"),
-            {"AAA000001": 6.0, "BBB000002": 10.0},
-        )
+    def test_compounds_splits_since_the_previous_filing(self):
+        # Skipping 2026Q1 includes its splits in the comparison against 2025Q4.
+        for previous, expected in (
+            ("2026Q1", {"AAA000001": 3.0}),
+            ("2025Q4", {"AAA000001": 6.0, "BBB000002": 10.0}),
+            (None, {}),
+        ):
+            with self.subTest(previous=previous):
+                self.assertEqual(factors_between(self.REGISTRY, previous, "2026Q2"), expected)
 
     def test_spans_a_year_boundary(self):
         registry = {"2026Q1": {"AAA000001": 2.0}}
-
         self.assertEqual(factors_between(registry, "2025Q3", "2026Q1"), {"AAA000001": 2.0})
-
-    def test_no_previous_quarter_means_no_factors(self):
-        self.assertEqual(factors_between(self.REGISTRY, None, "2026Q2"), {})
 
 
 if __name__ == "__main__":

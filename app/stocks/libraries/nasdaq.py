@@ -1,10 +1,10 @@
 from datetime import date, timedelta
 
-from curl_cffi import requests
 from curl_cffi.requests.exceptions import RequestException
 
 from app.stocks.libraries.base_library import FinanceLibrary
 from app.stocks.lookup_status import note_provider_failure
+from app.stocks.utils.browser_http import browser_get
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -17,7 +17,6 @@ class Nasdaq(FinanceLibrary):
     """
 
     BASE_URL = "https://api.nasdaq.com/api/quote"
-    HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
     ASSET_CLASSES = ["mutualfunds"]
 
     SYMBOL_CHANGE_URL = "https://api.nasdaq.com/api/quote/list-type-extended/symbolchangehistory"
@@ -29,8 +28,7 @@ class Nasdaq(FinanceLibrary):
         Returns a list of dicts with 'oldSymbol', 'newSymbol', and 'companyName' keys.
         """
         try:
-            resp = requests.get(Nasdaq.SYMBOL_CHANGE_URL, headers=Nasdaq.HEADERS, timeout=10)
-            data = resp.json().get("data")
+            data = browser_get(Nasdaq.SYMBOL_CHANGE_URL).json().get("data")
             if not data:
                 return []
             return data.get("symbolChangeHistoryTable", {}).get("rows", [])
@@ -55,32 +53,36 @@ class Nasdaq(FinanceLibrary):
         return None
 
     @staticmethod
-    def _fetch_historical(ticker: str, date_obj: date) -> dict[str, str] | None:
+    def _historical_rows(ticker: str, start: date, end: date, limit: int) -> list[dict[str, str]]:
         """
-        Fetches a single day of historical data from the Nasdaq API, trying all asset classes.
-        Returns the first row of data found, or None.
+        Fetches the daily rows between two dates, newest first, from every asset class.
+        Returns an empty list when there is no data or the request fails.
         """
-        from_str = date_obj.strftime("%Y-%m-%d")
-        to_str = (date_obj + timedelta(days=1)).strftime("%Y-%m-%d")
-        expected_date = date_obj.strftime("%m/%d/%Y")
+        rows: list[dict[str, str]] = []
         for asset_class in Nasdaq.ASSET_CLASSES:
+            url = (
+                f"{Nasdaq.BASE_URL}/{ticker}/historical?assetclass={asset_class}"
+                f"&fromdate={start.isoformat()}&todate={end.isoformat()}&limit={limit}"
+            )
             try:
-                url = (
-                    f"{Nasdaq.BASE_URL}/{ticker}/historical"
-                    f"?assetclass={asset_class}&fromdate={from_str}&todate={to_str}&limit=5"
-                )
-                resp = requests.get(url, headers=Nasdaq.HEADERS, timeout=10)
-                data = resp.json().get("data")
-                if data and data.get("tradesTable", {}).get("rows"):
-                    for row in data["tradesTable"]["rows"]:
-                        if row.get("date") == expected_date:
-                            return row
+                data = browser_get(url).json().get("data")
+                if data:
+                    rows.extend(data.get("tradesTable", {}).get("rows") or [])
             except RequestException:
                 note_provider_failure()
-                continue
             except Exception:
                 continue
-        return None
+        return rows
+
+    @staticmethod
+    def _fetch_historical(ticker: str, date_obj: date) -> dict[str, str] | None:
+        """
+        Fetches a single day of historical data from the Nasdaq API.
+        Returns the row of that exact date, or None.
+        """
+        expected_date = date_obj.strftime("%m/%d/%Y")
+        rows = Nasdaq._historical_rows(ticker, date_obj, date_obj + timedelta(days=1), limit=5)
+        return next((row for row in rows if row.get("date") == expected_date), None)
 
     @staticmethod
     def _parse_price(value: str | None) -> float | None:
@@ -118,21 +120,8 @@ class Nasdaq(FinanceLibrary):
         Uses a 5-day window to find the latest trading day.
         """
         today = date.today()
-        date_str_from = (today - timedelta(days=5)).strftime("%Y-%m-%d")
-        date_str_to = today.strftime("%Y-%m-%d")
-
-        for asset_class in Nasdaq.ASSET_CLASSES:
-            try:
-                url = (
-                    f"{Nasdaq.BASE_URL}/{ticker}/historical"
-                    f"?assetclass={asset_class}&fromdate={date_str_from}&todate={date_str_to}&limit=1"
-                )
-                resp = requests.get(url, headers=Nasdaq.HEADERS, timeout=10)
-                data = resp.json().get("data")
-                if data and data.get("tradesTable", {}).get("rows"):
-                    close = Nasdaq._parse_price(data["tradesTable"]["rows"][0].get("close"))
-                    if close is not None:
-                        return round(close, 2)
-            except Exception:
-                continue
+        for row in Nasdaq._historical_rows(ticker, today - timedelta(days=5), today, limit=1):
+            close = Nasdaq._parse_price(row.get("close"))
+            if close is not None:
+                return round(close, 2)
         return None

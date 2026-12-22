@@ -33,40 +33,22 @@ describe("fetchQuarterAnalysis", () => {
     vi.unstubAllGlobals();
   });
 
-  it("reconstructs Infinity for an all-new stock whose Delta was nulled by JSON", () => {
-    // The backend serializer replaces ±Infinity with null (JSON has no inf);
-    // an all-new position must come back as Infinity ("NEW"), not 0%.
-    mockAnalysisFetch([{ ...BASE_ROW, Delta: null }]);
-    return fetchQuarterAnalysis("2026Q2").then((rows) => {
-      expect(rows?.[0].delta).toBe(Infinity);
-    });
+  // The backend serializes Infinity as null: all-new positions must read as NEW, not 0%.
+  it.each([
+    [null, 1, Infinity],
+    [0, 3, 0],
+    [7.6, 2, 7.6],
+  ])("decodes Delta %s with %d holders", async (Delta, Holder_Count, expected) => {
+    mockAnalysisFetch([{ ...BASE_ROW, Delta, Holder_Count }]);
+    const rows = await fetchQuarterAnalysis("2026Q2");
+    expect(rows?.[0].delta).toBe(expected);
   });
 
-  it("keeps a genuine zero delta at 0 when holders are not all new", () => {
-    mockAnalysisFetch([
-      { ...BASE_ROW, Delta: 0, Holder_Count: 3, New_Holder_Count: 1, Close_Count: 0 },
-    ]);
-    return fetchQuarterAnalysis("2026Q2").then((rows) => {
-      expect(rows?.[0].delta).toBe(0);
-    });
-  });
-
-  it("passes finite deltas through untouched", () => {
-    mockAnalysisFetch([
-      { ...BASE_ROW, Delta: 7.6, Holder_Count: 2, New_Holder_Count: 1, Close_Count: 0 },
-    ]);
-    return fetchQuarterAnalysis("2026Q2").then((rows) => {
-      expect(rows?.[0].delta).toBeCloseTo(7.6);
-    });
-  });
-
-  it("rejects a row that is not an object", async () => {
-    mockAnalysisFetch([BASE_ROW, "not a row"]);
-    await expect(fetchQuarterAnalysis("2026Q2")).rejects.toThrow(/Malformed quarter analysis/);
-  });
-
-  it("rejects a row whose numeric field has the wrong type", async () => {
-    mockAnalysisFetch([{ ...BASE_ROW, Total_Value: "1000" }]);
+  it.each([
+    { problem: "non-object row", rows: [BASE_ROW, "not a row"] },
+    { problem: "non-numeric total", rows: [{ ...BASE_ROW, Total_Value: "1000" }] },
+  ])("rejects a $problem", async ({ rows }) => {
+    mockAnalysisFetch(rows);
     await expect(fetchQuarterAnalysis("2026Q2")).rejects.toThrow(/Malformed quarter analysis/);
   });
 
