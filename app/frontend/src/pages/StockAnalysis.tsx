@@ -53,6 +53,7 @@ import { CardSortBar } from "@/components/ui/CardSortBar";
 import { useResearchState } from "@/hooks/useResearchState";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { StockPriceChart } from "@/components/StockPriceChart";
+import { CrowdAttentionPanel } from "@/components/CrowdAttentionPanel";
 import { IS_GH_PAGES_MODE } from "@/lib/config";
 import { useNavigate } from "react-router";
 import { AnalysisProgress } from "@/components/ui/AnalysisProgress";
@@ -483,6 +484,7 @@ export default function StockAnalysis() {
 
           {/* The static build has no backend: no chart, and no apology card either. */}
           {!IS_GH_PAGES_MODE && <StockPriceChart ticker={ticker} />}
+          {!IS_GH_PAGES_MODE && <CrowdAttentionPanel ticker={ticker} />}
 
           <section
             aria-labelledby="holders-heading"

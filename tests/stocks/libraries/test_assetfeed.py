@@ -1,0 +1,124 @@
+import unittest
+from collections.abc import Sequence
+from datetime import date, timedelta
+from unittest.mock import MagicMock, patch
+
+from app.stocks.libraries.assetfeed import AssetFeed, AssetFeedError
+
+
+def _window() -> list[str]:
+    """
+    Seven days ending the day before yesterday, the latest a delayed feed may reach.
+    """
+    end = date.today() - timedelta(days=2)
+    return [(end - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
+
+
+def _response(status_code: int, payload: object):
+    """
+    Builds a requests.Response-like mock with the given status code and JSON payload.
+    """
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.ok = 200 <= status_code < 300
+    resp.json.return_value = payload
+    return resp
+
+
+def _chart(values: Sequence[int | None]):
+    """
+    A successful get_chart_data answer holding one value per day of the window.
+    """
+    series = [{"date": day, "value": value} for day, value in zip(_window(), values, strict=True)]
+    return _response(200, {"success": True, "data": {"series": series}, "meta": None})
+
+
+MENTIONS = [120, 95, 130, 20, 15, 110, 105]
+SENTIMENT = [55, 61, None, 40, 45, 0, None]
+
+
+@patch.object(AssetFeed, "API_KEY", "test-key")
+@patch("app.stocks.libraries.assetfeed.requests.get")
+class TestAssetFeed(unittest.TestCase):
+    def setUp(self):
+        """
+        Each test starts with nothing cached.
+        """
+        AssetFeed.clear_cache()
+
+    def test_merges_both_series_by_date_and_keeps_null_days_unknown(self, mock_get):
+        """
+        A null day stays None, while a real 0 stays 0.
+        """
+        mock_get.side_effect = [_chart(MENTIONS), _chart(SENTIMENT)]
+
+        days = AssetFeed.get_daily_attention("AAA")
+
+        self.assertEqual([d["date"] for d in days], _window())
+        self.assertEqual([d["mentions"] for d in days], MENTIONS)
+        self.assertEqual([d["sentiment"] for d in days], SENTIMENT)
+        requested = [call.kwargs["params"] for call in mock_get.call_args_list]
+        self.assertEqual([p["kind"] for p in requested], ["mentions", "index"])
+        self.assertEqual({p["days"] for p in requested}, {7})
+        self.assertEqual(mock_get.call_args.kwargs["headers"], {"Authorization": "Bearer test-key"})
+
+    def test_a_kind_without_data_leaves_the_other_one(self, mock_get):
+        """
+        The API answers 422 when a stock has no data of one kind.
+        """
+        mock_get.side_effect = [_chart(MENTIONS), _response(422, {"success": False})]
+
+        days = AssetFeed.get_daily_attention("AAA")
+
+        self.assertEqual([d["mentions"] for d in days], MENTIONS)
+        self.assertFalse(any("sentiment" in d for d in days))
+
+    def test_a_day_without_a_mood_value_is_not_reported_as_null(self, mock_get):
+        """
+        null means too few posts; a day AssetFeed sent no value for must not claim that.
+        """
+        index = _chart(SENTIMENT)
+        index.json.return_value["data"]["series"].pop()
+        mock_get.side_effect = [_chart(MENTIONS), index]
+
+        days = AssetFeed.get_daily_attention("AAA")
+
+        self.assertEqual(len(days), 7)
+        self.assertNotIn("sentiment", days[-1])
+        self.assertIsNone(days[2]["sentiment"])
+
+    def test_a_repeat_lookup_does_not_spend_more_requests(self, mock_get):
+        """
+        Page reloads are served from the cache: a key has a limited request quota.
+        """
+        mock_get.side_effect = [_chart(MENTIONS), _chart(SENTIMENT)]
+
+        first = AssetFeed.get_daily_attention("AAA")
+
+        self.assertEqual(AssetFeed.get_daily_attention("AAA"), first)
+        self.assertEqual(mock_get.call_count, 2)
+
+    def test_a_refused_request_raises_once_and_is_not_retried_at_once(self, mock_get):
+        """
+        A spent limit is reported as an error, and reloading does not hammer the API.
+        """
+        mock_get.return_value = _response(429, {"success": False})
+
+        for _ in range(2):
+            with self.assertRaisesRegex(AssetFeedError, "request limit"):
+                AssetFeed.get_daily_attention("AAA")
+
+        self.assertEqual(mock_get.call_count, 1)
+
+    def test_a_malformed_answer_raises(self, mock_get):
+        """
+        A 200 without a series is an error, not an empty week.
+        """
+        mock_get.return_value = _response(200, {"success": True, "data": None})
+
+        with self.assertRaises(AssetFeedError):
+            AssetFeed.get_daily_attention("AAA")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -32,6 +32,8 @@ services:
       MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
       RESET_PASSWORD_TOKEN_SECRET: ${RESET_PASSWORD_TOKEN_SECRET:?RESET_PASSWORD_TOKEN_SECRET required}
       VERIFICATION_TOKEN_SECRET: ${VERIFICATION_TOKEN_SECRET:?VERIFICATION_TOKEN_SECRET required}
+      # Optional: daily mentions and sentiment on the stock page.
+      ASSETFEED_API_KEY: ${ASSETFEED_API_KEY:-}
       # Optional BYOK provider credentials (legacy env-var path; deprecated).
       FMP_API_KEY: ${FMP_API_KEY:-}
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
