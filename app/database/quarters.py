@@ -251,9 +251,7 @@ def load_fund_holdings(fund: str, quarter: str) -> pd.DataFrame:
         df["Value"] = get_numeric_series(df["Value"]).fillna(0)
 
     # Calculate price per share from the report
-    df["Reported_Price"] = df.apply(
-        lambda r: r["Value"] / r["Shares"] if r["Shares"] > 0 else 0, axis=1
-    )
+    df["Reported_Price"] = (df["Value"] / df["Shares"]).where(df["Shares"] > 0, 0.0)
 
     return df
 

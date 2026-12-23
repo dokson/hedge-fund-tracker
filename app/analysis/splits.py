@@ -293,11 +293,17 @@ def latest_scannable_quarter() -> str | None:
 
 
 def rebuild_split_registry(
-    provider: SplitProvider | None = None, quarters: list[str] | None = None
+    provider: SplitProvider | None = None,
+    quarters: list[str] | None = None,
+    funds: list[str] | None = None,
 ) -> list[dict[str, object]]:
     """
     Scans quarter transitions and returns one registry row per split. Pass the
     same ``quarters`` to ``save_split_factors`` as ``replacing``.
+
+    With ``funds``, only the securities those funds hold are looked up, though
+    every holder still counts towards confirming a factor. Such a scan is
+    partial: save it with ``add_split_factors``.
     """
     if provider is None:
         from app.stocks.libraries.yfinance import YFinance
@@ -312,6 +318,9 @@ def rebuild_split_registry(
         if current.empty or previous.empty:
             continue
         paired = current.merge(previous, on=["Fund", "CUSIP"], suffixes=("", "_previous"))
+        if funds is not None:
+            held = paired.loc[paired["Fund"].isin(funds), "CUSIP"]
+            paired = paired[paired["CUSIP"].isin(held)]
         registry.extend(splits_for_transition(paired, quarter, lookup))
     return registry
 

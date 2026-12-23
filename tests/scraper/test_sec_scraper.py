@@ -19,6 +19,7 @@ from app.scraper.sec_scraper import (
     complete_new_holdings,
     fetch_latest_two_13f_filings,
     fetch_non_quarterly_after_date,
+    filed_13f_quarters,
     get_latest_13f_filing_date,
     reset_session,
     scraper_session,
@@ -475,16 +476,45 @@ class TestSecScraper(unittest.TestCase):
 
         self.assertEqual(get_latest_13f_filing_date("0000000123"), "2026-05-20")
 
+    @patch("app.scraper.sec_scraper._get_request")
+    def test_filed_quarters_come_from_the_reported_period(self, mock_get_request):
+        """
+        A late filing counts for the quarter it reports; an unavailable list is not "no filings".
+        """
+        mock_get_request.return_value = _submissions(
+            (
+                "0000000001-26-000003",
+                "13F-HR",
+                "2026-05-18",
+                "2026-05-18T10:00:00.000Z",
+                "2026-03-31",
+            ),
+            (
+                "0000000001-26-000002",
+                "13F-HR",
+                "2026-05-18",
+                "2026-05-18T09:00:00.000Z",
+                "2025-12-31",
+            ),
+            ("0000000001-26-000001", "4", "2026-05-01", "2026-05-01T09:00:00.000Z", "2026-04-30"),
+        )
+        self.assertEqual(filed_13f_quarters("0000000123", "2025-03-31"), {"2025Q4", "2026Q1"})
+
+        mock_get_request.return_value = None
+        self.assertIsNone(filed_13f_quarters("0000000123", "2025-03-31"))
+
 
 def _page(*filings):
     """
-    The parallel arrays of a submissions API page for (accession, form, filed, accepted) rows.
+    The parallel arrays of a submissions API page for (accession, form, filed, accepted) rows,
+    each with an optional fifth field, the reported period.
     """
     return {
         "accessionNumber": [f[0] for f in filings],
         "form": [f[1] for f in filings],
         "filingDate": [f[2] for f in filings],
         "acceptanceDateTime": [f[3] for f in filings],
+        "reportDate": [f[4] if len(f) > 4 else "" for f in filings],
     }
 
 

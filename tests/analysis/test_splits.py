@@ -293,6 +293,37 @@ class TestIncrementalRebuild(unittest.TestCase):
                     self.assertEqual(scanned, expected)
 
 
+class TestFundScopedScan(unittest.TestCase):
+    @staticmethod
+    def _positions(quarter):
+        """
+        AAA split 2:1 in 2026Q2 and is held by both funds; BBB also did, but only Beta holds it.
+        """
+        shares, price = (200, 50.0) if quarter == "2026Q2" else (100, 100.0)
+        rows = [("Alpha", "AAA"), ("Beta", "AAA"), ("Beta", "BBB")]
+        return pd.DataFrame(
+            [
+                {"Fund": f, "CUSIP": c, "Ticker": c, "Shares": shares, "Value": shares * price}
+                for f, c in rows
+            ]
+        )
+
+    @patch("app.analysis.splits.PROVIDER_PACING_SECONDS", 0)
+    @patch("app.analysis.splits.get_all_quarters", return_value=["2026Q2", "2026Q1"])
+    def test_looks_up_only_the_securities_the_fund_holds(self, _quarters):
+        asked = []
+
+        def provider(ticker):
+            asked.append(ticker)
+            return [(date(2026, 5, 8), 2.0)]
+
+        with patch("app.analysis.splits._quarter_positions", self._positions):
+            found = rebuild_split_registry(provider=provider, funds=["Alpha"])
+
+        self.assertEqual(asked, ["AAA"])
+        self.assertEqual([(row["CUSIP"], row["Factor"]) for row in found], [("AAA", 2.0)])
+
+
 class TestFactorsBetween(unittest.TestCase):
     REGISTRY = {
         "2026Q1": {"AAA000001": 2.0, "BBB000002": 10.0},

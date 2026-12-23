@@ -31,6 +31,10 @@ EVAL_TOP_N_POSITIONS = 100
 # two filings is their mean, so one bad row would set it.
 MIN_REPORTERS = 3
 
+# Share of a fund's start book that may stay unpriced (counted flat) before the
+# quarter's return is worth a warning; ``unpriced_weight`` records any amount.
+MATERIAL_UNPRICED_WEIGHT = 0.01
+
 CSV_FIELDS = [
     "fund",
     "quarter",
@@ -235,6 +239,16 @@ def build_fund_performance(
             fund_return = holding_based_return(frame)
             if fund_return is None:
                 continue
+            unpriced = unpriced_weight(frame)
+            if unpriced >= MATERIAL_UNPRICED_WEIGHT:
+                names = frame.loc[~frame["Priced"].astype(bool), "Ticker"].astype(str)
+                logger.warning(
+                    "%s %s: %.1f%% of the book has no price and counts as flat (%s)",
+                    log_safe(fund),
+                    log_safe(quarter),
+                    unpriced * 100,
+                    log_safe(", ".join(names)),
+                )
             if quarter not in benchmark:
                 bench = benchmark_return_fn(start, end)
                 if bench is None:
@@ -257,7 +271,7 @@ def build_fund_performance(
                     "benchmark_return": bench_return,
                     "fund_cum_return": fund_cum,
                     "benchmark_cum_return": bench_cum,
-                    "unpriced_weight": unpriced_weight(frame),
+                    "unpriced_weight": unpriced,
                     "nasdaq_return": nasdaq_return,
                     "nasdaq_cum_return": nasdaq_cum if nasdaq_return_fn is not None else None,
                 }
@@ -334,7 +348,6 @@ def cached_market_return(cache: PriceSource | None = None) -> MarketReturnFn:
         first = source.get(ticker, start)
         last = source.get(ticker, end) or source.last_in_range(ticker, start, end)
         if first is None or last is None:
-            logger.warning("No market prices for %s, left unpriced", log_safe(ticker))
             return None
         return last / first - 1
 

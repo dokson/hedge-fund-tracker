@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import TypeIs
 
+import app.database as _db
 from app.stocks.lookup_status import tracking
 from app.utils.logger import get_logger
 
@@ -25,6 +26,18 @@ def _is_valid_price(price: float | None) -> TypeIs[float]:
     return price is not None and math.isfinite(price) and price > 0
 
 
+def load_delisted_prices() -> dict[tuple[str, str], float]:
+    """
+    The committed (ticker, date) -> price quotes of acquired or delisted stocks
+    no provider serves any more (``delisted_prices.csv``), empty when absent.
+    """
+    path = _db._safe_db_join(_db.DELISTED_PRICES_FILE)
+    if not path.is_file():
+        return {}
+    with path.open(newline="", encoding="utf-8") as handle:
+        return {(r["Ticker"], r["Date"]): float(r["Price"]) for r in csv.DictReader(handle)}
+
+
 class PriceCache:
     """
     Persistent (ticker, date) -> price cache backing the backtest price lookups.
@@ -36,7 +49,8 @@ class PriceCache:
     date older than MISS_SETTLE_DAYS is recorded too (blank price), because a
     historical price that no provider has will not appear later; a recent miss,
     or one where a provider could not answer (``app.stocks.lookup_status``), is
-    retried on the next run.
+    retried on the next run. ``delisted_prices.csv`` is consulted before
+    everything else, recorded misses included.
     """
 
     def __init__(
@@ -45,6 +59,7 @@ class PriceCache:
         fetch_fn: Callable[[str, date], float | None] | None = None,
         range_fetch_fn: Callable[[str, date, date], float | None] | None = None,
         today_fn: Callable[[], date] = date.today,
+        delisted: dict[tuple[str, str], float] | None = None,
     ) -> None:
         """
         Load any existing cache file and store the fallback price fetchers.
@@ -53,6 +68,7 @@ class PriceCache:
         self._fetch_fn = fetch_fn or self._default_fetch_fn
         self._range_fetch_fn = range_fetch_fn or self._default_range_fetch_fn
         self._today_fn = today_fn
+        self._delisted = load_delisted_prices() if delisted is None else delisted
         self._misses: set[tuple[str, str]] = set()
         self._cache: dict[tuple[str, str], float] = self._load()
 
@@ -129,6 +145,8 @@ class PriceCache:
         """
         day_iso = day.isoformat()
         key = (ticker, day_iso)
+        if key in self._delisted:
+            return self._delisted[key]
         if key in self._cache:
             return self._cache[key]
         if key in self._misses:
@@ -147,6 +165,13 @@ class PriceCache:
         """
         Return the last bar's price in (start, end], cached per (ticker, window).
         """
+        traded = [
+            day
+            for name, day in self._delisted
+            if name == ticker and start < date.fromisoformat(day) <= end
+        ]
+        if traded:
+            return self._delisted[(ticker, max(traded))]
         # The window key never parses as a date, so it cannot shadow a daily price.
         key_day = f"{start.isoformat()}..{end.isoformat()}"
         key = (ticker, key_day)

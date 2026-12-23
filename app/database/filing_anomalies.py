@@ -247,13 +247,16 @@ def apply_restatements(
     with the register's restated figures, re-weighting the ``Portfolio%`` of
     every filing that changed. The saved CSVs are never touched.
     """
+    if holdings.empty:
+        return holdings
     register = _load_register() if register is None else _with_kind(register)
     restated = register[
         (register["Quarter"] == quarter)
+        & register["Fund"].isin(holdings["Fund"].unique())
         & register["Status"].isin(_APPLIED)
         & register["Kind"].isin(_RESTATED_KINDS)
     ]
-    if restated.empty or holdings.empty:
+    if restated.empty:
         return holdings
     out = holdings.copy()
     changed: set[str] = set()

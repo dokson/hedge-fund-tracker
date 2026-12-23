@@ -18,6 +18,7 @@ from app.utils.pd import atomic_to_csv
 logger = get_logger(__name__)
 
 __all__ = [
+    "add_split_factors",
     "load_split_factors",
     "save_split_factors",
 ]
@@ -57,9 +58,7 @@ def load_split_factors() -> dict[str, dict[str, float]]:
     return factors
 
 
-def save_split_factors(
-    splits: list[dict[str, object]], replacing: list[str] | None = None
-) -> None:
+def save_split_factors(splits: list[dict[str, object]], replacing: list[str] | None = None) -> None:
     """
     Writes the split registry, ordered by quarter then CUSIP so regenerating it
     leaves the committed file's history append-only.
@@ -75,5 +74,25 @@ def save_split_factors(
             kept = kept[~kept["Quarter"].isin(replacing)]
             fresh = pd.concat([kept, fresh], ignore_index=True)
 
-    registry = fresh.sort_values(["Quarter", "CUSIP"], kind="stable")
+    _write_registry(fresh)
+
+
+def add_split_factors(splits: list[dict[str, object]]) -> None:
+    """
+    Adds the splits of a partial scan to the registry, replacing the rows of the
+    same quarter and CUSIP and carrying every other row over.
+    """
+    if not splits:
+        return
+    merged = pd.concat(
+        [_load_registry(), pd.DataFrame(splits, columns=_COLUMNS)], ignore_index=True
+    )
+    _write_registry(merged.drop_duplicates(subset=["Quarter", "CUSIP"], keep="last"))
+
+
+def _write_registry(registry: pd.DataFrame) -> None:
+    """
+    Writes the registry ordered by quarter then CUSIP.
+    """
+    registry = registry.sort_values(["Quarter", "CUSIP"], kind="stable")
     atomic_to_csv(registry, _db._safe_db_join(SPLITS_FILE), index=False, quoting=csv.QUOTE_ALL)

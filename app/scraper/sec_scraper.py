@@ -18,6 +18,7 @@ from app.scraper.amendments import NEW_HOLDINGS, amendment_type, consolidate_per
 from app.utils.logger import get_logger, log_safe
 from app.utils.metrics import SEC_REQUESTS
 from app.utils.rate_limiter import RateLimiter
+from app.utils.strings import get_quarter
 
 logger = get_logger(__name__)
 
@@ -465,8 +466,8 @@ def _list_filings(
 ) -> Iterator[dict[str, str]]:
     """
     A CIK's filings of the given types, newest accepted first, as ``{"href", "type",
-    "filing_date"}`` entries whose ``href`` is the filing's index page; only those filed after
-    ``filed_after`` (YYYY-MM-DD) when given.
+    "filing_date", "report_date"}`` entries whose ``href`` is the filing's index page; only
+    those filed after ``filed_after`` (YYYY-MM-DD) when given.
 
     Read from EDGAR's submissions API rather than the browse-edgar pages, which answer 503
     for minutes at a time under load. The API's index holds the last year (at least 1000
@@ -490,15 +491,19 @@ def _list_filings(
             page["form"],
             page["filingDate"],
             page["acceptanceDateTime"],
+            page["reportDate"],
             strict=True,
         )
-        for accession, form, filed, _ in sorted(rows, key=lambda row: row[3], reverse=True):
+        for accession, form, filed, _, reported in sorted(
+            rows, key=lambda row: row[3], reverse=True
+        ):
             if form in form_types and (filed_after is None or filed > filed_after):
                 folder = accession.replace("-", "")
                 yield {
                     "href": f"/Archives/edgar/data/{number}/{folder}/{accession}-index.htm",
                     "type": form_types[form],
                     "filing_date": filed,
+                    "report_date": reported,
                 }
 
     index = _get_submissions_page(f"CIK{number:010d}.json")
@@ -613,6 +618,18 @@ def fetch_non_quarterly_after_date(cik: str, start_date: str | None) -> list[dic
             filings.append(filing_data)
 
     return filings
+
+
+def filed_13f_quarters(cik: str, filed_after: str) -> set[str] | None:
+    """
+    The quarters ('YYYYQN') the CIK reported in the 13F-HRs it filed after ``filed_after``
+    (YYYY-MM-DD), or None when its filing list cannot be downloaded.
+    """
+    try:
+        filings = _list_filings(cik, ("13F-HR",), filed_after)
+        return {get_quarter(filing["report_date"]) for filing in filings}
+    except _ListingError:
+        return None
 
 
 def get_latest_13f_filing_date(cik: str) -> str | None:

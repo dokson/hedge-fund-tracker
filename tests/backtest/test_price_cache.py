@@ -51,6 +51,25 @@ class TestPriceCache(unittest.TestCase):
             return None
         return 100.0
 
+    def test_delisted_quotes_win_over_a_recorded_miss(self):
+        """
+        An acquired stock is priced at its last trade even after providers' misses were settled.
+        """
+        self.path.write_text(
+            'ticker,date,price\n"GONE","2025-06-30",""\n"GONE","2025-06-30..2025-09-30",""\n',
+            encoding="utf-8",
+        )
+        quotes = {
+            ("GONE", "2025-06-30"): 138.0,
+            ("GONE", "2025-07-16"): 147.0,
+            ("GONE", "2025-07-17"): 149.0,
+        }
+        cache = PriceCache(path=self.path, fetch_fn=self._fetch, delisted=quotes)
+        start, end = date(2025, 6, 30), date(2025, 9, 30)
+        self.assertEqual(cache.get("GONE", start), 138.0)
+        self.assertEqual(cache.last_in_range("GONE", start, end), 149.0)
+        self.assertEqual(self.calls, [])
+
     def test_recent_missing_or_invalid_prices_are_retried_not_persisted(self):
         for bad in (None, 0.0, -1.0, float("nan"), float("inf")):
             with self.subTest(price=bad):

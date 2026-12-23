@@ -85,6 +85,7 @@ class TestFetchFundFilings(unittest.TestCase):
                     "form": ["13F-HR"],
                     "filingDate": ["2026-05-14"],
                     "acceptanceDateTime": ["2026-05-14T09:00:00.000Z"],
+                    "reportDate": ["2026-03-31"],
                 }
             }
         }
