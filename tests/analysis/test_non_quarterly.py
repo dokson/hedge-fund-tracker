@@ -153,6 +153,64 @@ class TestGetNonQuarterlyFilingsDataframe(unittest.TestCase):
         self.assertEqual(sorted(result["CUSIP"]), ["CUSIP0001", "CUSIP0002"])
 
 
+@patch("app.stocks.ticker_resolver.TickerResolver.get_libraries", return_value=[])
+@patch("app.stocks.ticker_resolver.FMP.get_cusip", return_value=None)
+@patch(
+    "app.stocks.ticker_resolver.load_stocks",
+    return_value=pd.DataFrame(
+        {"CUSIP": ["CUSIP0001"], "Ticker": ["TICK"], "Company": ["Target Co"]}
+    ).set_index("CUSIP"),
+)
+@patch("app.stocks.ticker_resolver.open_issue")
+class TestForm4Resolution(unittest.TestCase):
+    FORM = {
+        "type": "4",
+        "date": "2026-05-05",
+        "accepted_on": "2026-05-05 10:00:00",
+        "xml_content": b"""
+            <ownershipDocument>
+              <issuer><issuerName>Acme</issuerName><issuerTradingSymbol>ACME</issuerTradingSymbol>
+                <issuerCik>0009999999</issuerCik></issuer>
+              <periodOfReport>2026-05-04</periodOfReport>
+              <nonDerivativeTable><nonDerivativeHolding>
+                <sharesOwnedFollowingTransaction>100</sharesOwnedFollowingTransaction>
+              </nonDerivativeHolding></nonDerivativeTable>
+              <reportingOwner><rptOwnerCik>0001111111</rptOwnerCik>
+                <rptOwnerName>Example Capital Management</rptOwnerName></reportingOwner>
+            </ownershipDocument>""",
+    }
+
+    def test_form_4_without_a_cusip_keeps_the_filed_ticker_and_price(self, issue, *_):
+        """
+        A reverse lookup miss must not trigger a second issue or lose the priced position.
+        """
+        schedule = {**self.FORM, "type": "SCHEDULE"}
+        with (
+            patch(
+                "app.analysis.non_quarterly.xml_to_dataframe_schedule",
+                return_value=_schedule_df(DENOMINATION, FUND_CIK),
+            ),
+            patch("app.analysis.non_quarterly.PriceFetcher.get_avg_price", return_value=12.0),
+        ):
+            result = get_non_quarterly_filings_dataframe(
+                [schedule, self.FORM], DENOMINATION, FUND_CIK
+            )
+        assert result is not None
+        self.assertCountEqual(result["Ticker"], ["TICK", "ACME"])
+        row = result.set_index("Ticker").loc["ACME"]
+        self.assertTrue(pd.isna(row["CUSIP"]))
+        self.assertEqual(row["Value"], format_value(1200))
+        self.assertEqual(issue.call_count, 1)
+
+    def test_self_filing_does_not_raise_a_missing_cusip_alert(self, issue, *_):
+        """
+        A fund's own shares are not a holding to add to the stock master.
+        """
+        result = get_non_quarterly_filings_dataframe([self.FORM], DENOMINATION, "0009999999")
+        self.assertIsNone(result)
+        issue.assert_not_called()
+
+
 class TestUpdateQuarterWithNqFilings(unittest.TestCase):
     @staticmethod
     def _quarter_df():

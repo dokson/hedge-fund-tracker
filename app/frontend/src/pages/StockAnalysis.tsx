@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { StarButton } from "@/components/StarButton";
 import { useStarred } from "@/hooks/useStarred";
@@ -20,6 +20,9 @@ import { getSectorStyle, sectorPillStyle, SECTOR_PILL } from "@/lib/sectorStyle"
 import { isQuarter, type Quarter } from "@/lib/quarters";
 import { useAvailableQuarters } from "@/hooks/useAvailableQuarters";
 import { useQuarterAnalysis } from "@/hooks/useQuarterAnalysis";
+import { useDelistedStocks } from "@/hooks/useDelistedStocks";
+import { DelistedChip } from "@/components/DelistedChip";
+import { DelistingPanel } from "@/components/DelistingPanel";
 import { FundCell } from "@/components/EntityLinks";
 import {
   Select,
@@ -52,11 +55,20 @@ import { announce } from "@/lib/announce";
 import { CardSortBar } from "@/components/ui/CardSortBar";
 import { useResearchState } from "@/hooks/useResearchState";
 import { CompanyLogo } from "@/components/CompanyLogo";
-import { StockPriceChart } from "@/components/StockPriceChart";
+import { PriceChartLoading } from "@/components/PriceChartLoading";
+import { TradingViewChart } from "@/components/TradingViewChart";
 import { IS_GH_PAGES_MODE } from "@/lib/config";
 import { useNavigate } from "react-router";
 import { AnalysisProgress } from "@/components/ui/AnalysisProgress";
 import { MetaLine, MetaSep } from "@/components/ui/TextLink";
+
+// Static imports pull Recharts into the TradingView path, even when neither chart renders.
+const FiledPriceChart = lazy(async () => ({
+  default: (await import("@/components/FiledPriceChart")).FiledPriceChart,
+}));
+const StockPriceChart = lazy(async () => ({
+  default: (await import("@/components/StockPriceChart")).StockPriceChart,
+}));
 
 type SortKey = "shares" | "value" | "deltaValue" | "portfolioPct" | "annualReturn";
 type HoldingFilter = "all" | MoveFilter;
@@ -178,6 +190,8 @@ export default function StockAnalysis() {
     isLoading: scoreLoading,
     error: scoreErrorDetail,
   } = useQuarterAnalysis(quarter);
+  const delistedStocks = useDelistedStocks();
+  const delisted = delistedStocks?.get(ticker);
   const scoreRow = quarterRows.find((r) => r.ticker === ticker);
   const smartScore: SmartScoreView | undefined =
     scoreRow?.smartScore !== undefined
@@ -278,7 +292,17 @@ export default function StockAnalysis() {
   const toggleMoves = (key: MoveFilter) => applyFilter(holdingFilter === key ? "all" : key);
 
   const holdersTitle = `Holders by Shares (${holdings.length} funds)`;
-  const scorePanel = (
+  // TradingView matches by symbol alone: once a stock is delisted, its ticker can show another company.
+  const staticChart =
+    IS_GH_PAGES_MODE &&
+    (delisted ? (
+      <Suspense fallback={<PriceChartLoading />}>
+        <FiledPriceChart ticker={ticker} company={company} />
+      </Suspense>
+    ) : (
+      delistedStocks && <TradingViewChart ticker={ticker} />
+    ));
+  const scorePanel = !delisted && (
     // Quarter-analysis score and the stock's independently merged holder view need not
     // have the same disclosure coverage.
     <QueryState
@@ -294,7 +318,7 @@ export default function StockAnalysis() {
 
   return (
     <div className="space-y-3 max-w-screen-2xl">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex min-w-0 items-center gap-1">
           <Button
             variant="ghost"
@@ -307,20 +331,76 @@ export default function StockAnalysis() {
           </Button>
           <Breadcrumb trail={[{ label: "Stocks", to: ROUTES.stocks }]} current={ticker} />
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() =>
-            document.getElementById("holders-heading")?.scrollIntoView({ block: "start" })
-          }
-        >
-          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-          Holders
-        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              document.getElementById("holders-heading")?.scrollIntoView({ block: "start" })
+            }
+          >
+            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+            Holders
+          </Button>
+          <Select
+            value={quarter ?? ""}
+            onValueChange={(v) => {
+              if (isQuarter(v)) setSelectedQuarter(v);
+            }}
+          >
+            <SelectTrigger className="w-28 bg-card" aria-label="Quarter">
+              {/* The label itself, not Radix's match: before the quarter list loads there is no
+                  item to match and the trigger would read blank. */}
+              <SelectValue placeholder="Quarter">{quarter?.replace("Q", " Q")}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {quarters.toReversed().map((q) => (
+                <SelectItem key={q} value={q}>
+                  {q.replace("Q", " Q")}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {/* The static build has no AI backend: a button to a disabled page would mislead. */}
+          {!IS_GH_PAGES_MODE && (
+            <Button
+              variant="outline"
+              className="whitespace-nowrap text-magenta"
+              onClick={() => navigate(aiDiligenceFor(ticker))}
+            >
+              <Brain className="h-4 w-4" aria-hidden="true" /> AI Due Diligence
+            </Button>
+          )}
+        </div>
       </div>
       <PageHeader
         title={ticker}
-        description={company === ticker ? undefined : company}
+        titleAside={
+          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+            {company !== ticker && <span>{company}</span>}
+            <DelistedChip ticker={ticker} />
+            {sector && (
+              <span
+                className={SECTOR_PILL}
+                style={sectorPillStyle(sectorStyle)}
+                title={`Yahoo Finance sector: ${sector}`}
+              >
+                <SectorIcon className="h-3 w-3" aria-hidden="true" />
+                {sector}
+              </span>
+            )}
+            {industry && (
+              <button
+                type="button"
+                onClick={() => navigate(stocksByIndustry(industry))}
+                className="inline-flex min-h-6 items-center text-xs font-medium text-muted-foreground transition-colors duration-[120ms] hover:text-foreground hover:underline"
+                title={`Browse all ${industry} stocks`}
+              >
+                {industry}
+              </button>
+            )}
+          </span>
+        }
         leading={
           <LogoPlate size="lg">
             <CompanyLogo ticker={ticker} size={40} eager />
@@ -344,66 +424,9 @@ export default function StockAnalysis() {
             />
           </>
         }
-      >
-        {(sector || industry) && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-            {sector && (
-              <span
-                className={SECTOR_PILL}
-                style={sectorPillStyle(sectorStyle)}
-                title={`Yahoo Finance sector: ${sector}`}
-              >
-                <SectorIcon className="h-3 w-3" aria-hidden="true" />
-                {sector}
-              </span>
-            )}
-            {industry && (
-              <button
-                type="button"
-                onClick={() => navigate(stocksByIndustry(industry))}
-                className="inline-flex min-h-6 items-center text-xs font-medium text-muted-foreground transition-colors duration-[120ms] hover:text-foreground hover:underline"
-                title={`Browse all ${industry} stocks`}
-              >
-                {industry}
-              </button>
-            )}
-          </div>
-        )}
-      </PageHeader>
-      <div className="flex flex-wrap justify-end gap-3">
-        <div className="flex gap-3 w-full sm:w-auto">
-          <Select
-            value={quarter ?? ""}
-            onValueChange={(v) => {
-              if (isQuarter(v)) setSelectedQuarter(v);
-            }}
-          >
-            <SelectTrigger className="flex-1 sm:flex-none sm:w-36 bg-card" aria-label="Quarter">
-              {/* The label itself, not Radix's match: before the quarter list loads there is no
-                  item to match and the trigger would read blank. */}
-              <SelectValue placeholder="Quarter">{quarter?.replace("Q", " Q")}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {quarters.toReversed().map((q) => (
-                <SelectItem key={q} value={q}>
-                  {q.replace("Q", " Q")}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {/* The static build has no AI backend: a button to a disabled page would mislead. */}
-          {!IS_GH_PAGES_MODE && (
-            <Button
-              variant="outline"
-              className="h-9 flex-1 sm:flex-none whitespace-nowrap text-magenta"
-              onClick={() => navigate(aiDiligenceFor(ticker))}
-            >
-              <Brain className="h-4 w-4" aria-hidden="true" /> AI Due Diligence
-            </Button>
-          )}
-        </div>
-      </div>
+      />
 
+      {delisted && <DelistingPanel ticker={ticker} delisted={delisted} />}
       {/* With no holders to show, the score still explains itself above the message. */}
       {(isError || isLoading || holdings.length === 0) && scorePanel}
       {isError ? (
@@ -413,10 +436,13 @@ export default function StockAnalysis() {
           <AnalysisProgress msg={progress.msg} pct={progress.pct} />
         </div>
       ) : holdings.length === 0 ? (
-        <div className="surface p-8 text-center text-muted-foreground">
-          No fund holds {ticker} in {quarter?.replace("Q", " Q") ?? "this quarter"}. Try a different
-          quarter.
-        </div>
+        <>
+          <div className="surface p-8 text-center text-muted-foreground">
+            No fund holds {ticker} in {quarter?.replace("Q", " Q") ?? "this quarter"}. Try a
+            different quarter.
+          </div>
+          {staticChart}
+        </>
       ) : (
         <>
           <MetaLine className="block">
@@ -466,7 +492,7 @@ export default function StockAnalysis() {
                   "—"
                 )
               }
-              hint="out of 10, see below"
+              hint={delisted ? "delisted, not scored" : "out of 10, see below"}
             />
           </StatGrid>
 
@@ -481,8 +507,13 @@ export default function StockAnalysis() {
 
           {scorePanel}
 
-          {/* The static build has no backend: no chart, and no apology card either. */}
-          {!IS_GH_PAGES_MODE && <StockPriceChart ticker={ticker} />}
+          {IS_GH_PAGES_MODE ? (
+            staticChart
+          ) : (
+            <Suspense fallback={<PriceChartLoading />}>
+              <StockPriceChart ticker={ticker} />
+            </Suspense>
+          )}
 
           <section
             aria-labelledby="holders-heading"

@@ -3,6 +3,7 @@ from datetime import date
 from yfinance.exceptions import YFRateLimitError
 
 from app.stocks.libraries import FinanceLibrary, Nasdaq, StockAnalysis, TradingView, YFinance
+from app.stocks.libraries.yfinance import ExitQuote
 from app.stocks.lookup_status import note_provider_failure
 from app.utils.logger import get_logger, log_safe
 from app.utils.metrics import PRICE_LOOKUP_FAILURES, PRICE_RATE_LIMITED
@@ -91,13 +92,18 @@ class PriceFetcher:
         return []
 
     @staticmethod
-    def get_avg_price(ticker: str, date_obj: date) -> float | None:
+    def get_avg_price(
+        ticker: str, date_obj: date, *, exit_quote: ExitQuote | None = None
+    ) -> float | None:
         """
         Gets the average price for a ticker on a specific date by querying libraries in order.
         """
         for library in PriceFetcher.get_libraries():
             try:
-                price = library.get_avg_price(ticker, date_obj)
+                if library is YFinance and exit_quote is not None:
+                    price = YFinance.get_avg_price(ticker, date_obj, exit_quote=exit_quote)
+                else:
+                    price = library.get_avg_price(ticker, date_obj)
                 if price is not None:
                     return price
             except Exception as exc:

@@ -278,6 +278,18 @@ class TestGenerateScoredListPriceScores(unittest.TestCase):
             self.addCleanup(patcher.stop)
             patcher.start()
 
+    def test_delisted_leader_is_excluded_before_ranking(self):
+        """
+        A removed stock must neither occupy a slot nor skew the remaining stocks' ranks.
+        """
+        with (
+            patch("app.ai.agent.load_delisted_tickers", return_value=frozenset({"MSFT"})),
+            patch.object(self.agent, "_get_ai_scores", return_value={}),
+        ):
+            result = self.agent.generate_scored_list(2)
+        self.assertEqual(result["Ticker"].tolist(), ["GOOGL", "AAPL"])
+        self.assertEqual(result["Promise_Score"].tolist(), [100.0, 0.0])
+
     def test_merges_computed_scores_with_llm_risk(self):
         """
         Each row carries the computed price scores and industry next to the LLM's risk;
@@ -434,11 +446,12 @@ class TestRunStockDueDiligence(unittest.TestCase):
         mock_price.return_value = 150.0
         mock_avg_price.return_value = None  # filing date price not available
         self.mock_ai_client.generate_content.return_value = "mock_response"
-        mock_parse.return_value = {"thesis": "Buy"}
+        mock_parse.return_value = {**_due_diligence_response(), "ticker": "AAPL"}
 
         result = self.agent.run_stock_due_diligence("AAPL")
 
-        self.assertIn("thesis", result)
+        self.assertEqual(result["filing_date_price"], "N/A")
+        self.assertIn("thesis", result["investment_thesis"])
 
     @patch("app.ai.agent.encode")
     @patch("app.ai.agent.ResponseParser.parse_json")
@@ -457,7 +470,7 @@ class TestRunStockDueDiligence(unittest.TestCase):
         mock_avg_price.return_value = 145.0
         self.mock_ai_client.generate_content.return_value = "mock_response"
         self.mock_ai_client.get_model_name.return_value = "test-model"
-        mock_parse.return_value = {"thesis": "Buy"}
+        mock_parse.return_value = {**_due_diligence_response(), "ticker": "AAA\nFAKE LOG LINE"}
 
         with self.assertLogs("app.ai.agent", level="DEBUG") as cm:
             self.agent.run_stock_due_diligence("AAA\nFAKE LOG LINE")
@@ -583,6 +596,7 @@ class TestStructuredResponses(unittest.TestCase):
             ("unknown metric", _weights_response(_six_weights(UnknownMetric=1.0))),
             ("wrong sign", _weights_response(_six_weights(Seller_Count=0.6))),
             ("zero", _weights_response(_six_weights(Net_Buyers=0.0))),
+            ("boolean", _weights_response(_six_weights(Net_Buyers=True))),
             ("non-numeric", _weights_response(_six_weights(Net_Buyers="0.30Max_Portfolio_Pct"))),
             ("too few", _weights_response({"Net_Buyers": 0.5, "Holder_Count": 0.5})),
         ):
@@ -614,6 +628,7 @@ class TestStructuredResponses(unittest.TestCase):
                 [_stock_scores("AAA"), _stock_scores("AAA", risk_score=90)],
             ),
             ("missing stock", ("AAA", "BBB-B"), [_stock_scores("AAA")]),
+            ("extra stock", ("AAA",), [_stock_scores("AAA"), _stock_scores("BBB")]),
             ("no ticker", ("AAA",), [no_ticker]),
             ("scalar entry", ("AAPL",), [95]),
             ("empty", ("AAPL",), []),
@@ -627,7 +642,7 @@ class TestStructuredResponses(unittest.TestCase):
         """
         Reject strings, booleans and values outside 1-100 before they reach numeric columns.
         """
-        for bad_value in ("high", 0, 101, 250, True):
+        for bad_value in ("high", 0, 101, 250, True, 54.5):
             with self.subTest(bad_value=bad_value), self.assertRaises(RetryError):
                 self.response = {"stocks": [_stock_scores("AAPL", risk_score=bad_value)]}
                 self.scores("AAPL")
@@ -664,7 +679,23 @@ class TestStructuredResponses(unittest.TestCase):
         wrong_sentiment["investment_thesis"]["overall_sentiment"] = "Very Bullish"
         non_object = _due_diligence_response()
         non_object["analysis"] = "n/a"
-        for case, response in (("sentiment", wrong_sentiment), ("section", non_object)):
+        valid = _due_diligence_response()
+        incomplete = _due_diligence_response()
+        del incomplete["analysis"]["valuation"]
+        for case, response in (
+            ("sentiment", wrong_sentiment),
+            ("section", non_object),
+            ("wrong ticker", {**valid, "ticker": "BBB"}),
+            ("no company", {k: v for k, v in valid.items() if k != "company"}),
+            ("blank company", {**valid, "company": " "}),
+            ("null section", {**valid, "analysis": None}),
+            ("missing section", {k: v for k, v in valid.items() if k != "investment_thesis"}),
+            ("missing field", incomplete),
+            (
+                "invalid price target",
+                {**valid, "investment_thesis": {**valid["investment_thesis"], "price_target": 15}},
+            ),
+        ):
             with self.subTest(case=case), self.assertRaises(RetryError):
                 self.response = response
                 self.agent.run_stock_due_diligence("AAA")

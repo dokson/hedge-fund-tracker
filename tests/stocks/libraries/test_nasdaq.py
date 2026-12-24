@@ -3,6 +3,7 @@ from datetime import date
 from unittest.mock import MagicMock, patch
 
 from app.stocks.libraries.nasdaq import Nasdaq
+from app.stocks.lookup_status import tracking
 
 
 def _make_api_response(rows, total_records=None):
@@ -50,6 +51,25 @@ class TestNasdaqParsePrice(unittest.TestCase):
 
 
 class TestNasdaqFetchHistorical(unittest.TestCase):
+    @patch("app.stocks.libraries.nasdaq.browser_get")
+    def test_unanswered_history_is_not_a_settled_miss(self, mock_get):
+        """
+        An HTTP failure, JSON error status or block page is not an unknown symbol.
+        """
+        for status, code, error, failed in (
+            (429, 400, None, True),
+            (503, 400, None, True),
+            (200, 503, None, True),
+            (200, 200, ValueError("block page"), True),
+            (200, 400, None, False),
+        ):
+            with self.subTest(status=status, code=code), tracking() as lookup:
+                mock_get.return_value.status_code = status
+                mock_get.return_value.json.side_effect = error
+                mock_get.return_value.json.return_value = {"data": None, "status": {"rCode": code}}
+                self.assertIsNone(Nasdaq.get_avg_price("AAA", date(2025, 3, 31)))
+                self.assertEqual(lookup.failed, failed)
+
     @patch("app.stocks.libraries.nasdaq.browser_get")
     def test_returns_matching_row_for_date(self, mock_get):
         """

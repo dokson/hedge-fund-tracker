@@ -83,6 +83,14 @@ class OpenFIGI(FinanceLibrary):
             raise OpenFIGIUnavailableError("invalid JSON response") from exc
 
     @staticmethod
+    def _mapping_job(cusip: str) -> dict[str, str]:
+        """
+        OpenFIGI indexes letter-prefixed CUSIPs as international CINS identifiers.
+        """
+        id_type = "ID_CINS" if cusip[:1].isalpha() else "ID_CUSIP"
+        return {"idType": id_type, "idValue": cusip, "exchCode": "US"}
+
+    @staticmethod
     def _lookup_by_cusip(cusip: str, raise_unavailable: bool = False) -> dict | None:
         """
         Looks up a CUSIP and returns the best-matching record, preferring
@@ -96,7 +104,7 @@ class OpenFIGI(FinanceLibrary):
         in which case ``OpenFIGIUnavailableError`` propagates.
         """
         try:
-            results = OpenFIGI._post([{"idType": "ID_CUSIP", "idValue": cusip, "exchCode": "US"}])
+            results = OpenFIGI._post([OpenFIGI._mapping_job(cusip)])
         except OpenFIGIUnavailableError:
             if raise_unavailable:
                 raise
@@ -134,9 +142,7 @@ class OpenFIGI(FinanceLibrary):
             OpenFIGIUnavailableError: when no answer was obtained.
         """
         limiter.acquire()
-        responses = OpenFIGI._post(
-            [{"idType": "ID_CUSIP", "idValue": cusip, "exchCode": "US"} for cusip in cusips]
-        )
+        responses = OpenFIGI._post([OpenFIGI._mapping_job(cusip) for cusip in cusips])
         return {
             cusip: OpenFIGI._best_record(response["data"])
             for cusip, response in zip(cusips, responses or [], strict=False)

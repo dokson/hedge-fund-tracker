@@ -4,7 +4,27 @@ from unittest.mock import patch
 import pandas as pd
 
 from app.analysis.quarterly_report import generate_comparison
+from app.scraper.xml_processor import xml_to_dataframe_13f
 from app.utils.strings import format_percentage, format_value
+
+
+class TestEmptyReport(unittest.TestCase):
+    def test_empty_book_without_prior_holdings_has_only_a_zero_total(self):
+        """
+        Zeroed placeholder filings are valid even if the fund held nothing before.
+        """
+        empty = xml_to_dataframe_13f(
+            b"<informationTable><infoTable><nameOfIssuer>NONE</nameOfIssuer>"
+            b"<cusip>000000000</cusip><value>0</value><sshPrnamt>0</sshPrnamt>"
+            b"</infoTable></informationTable>"
+        )
+        for previous in (None, empty):
+            with self.subTest(initial=previous is None):
+                report = generate_comparison(empty, previous)
+                self.assertEqual(report["CUSIP"].tolist(), ["Total"])
+                self.assertEqual(report.loc[0, "Value"], format_value(0))
+                self.assertEqual(report.loc[0, "Delta_Value"], format_value(0))
+                self.assertEqual(report.loc[0, "Delta"], format_percentage(0, True))
 
 
 @patch("app.stocks.ticker_resolver.TickerResolver.resolve_ticker")

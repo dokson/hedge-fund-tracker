@@ -15,6 +15,7 @@ from typing import Final
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.common import _json_object
 from app.api.paths import ENV_FILE
 from app.auth.dependencies import require_local_or_superuser
 from app.patterns import ENV_KEY_RE
@@ -87,9 +88,7 @@ async def put_env(request: Request) -> dict[str, bool]:
             to string values, or if any value contains a newline (which would
             inject extra `.env` lines).
     """
-    data = await request.json()
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=422, detail="Body must be a JSON object")
+    data = await _json_object(request)
 
     updates: dict[str, str] = {}
     for key, value in data.items():

@@ -47,6 +47,7 @@ __all__ = [
     "apply_restatements",
     "check_filings",
     "corrections_for",
+    "load_filing_register",
     "merge_anomalies",
     "save_filing_anomalies",
 ]
@@ -76,18 +77,22 @@ _RESTATED_KINDS = frozenset({"value", "shares", "carried"})
 _DRIFT_TOLERANCE = 0.01
 
 
-def _load_register() -> pd.DataFrame:
+def load_filing_register(*, strict: bool = False) -> pd.DataFrame:
     """
-    The register as stored, empty with every column when absent or unreadable.
+    Read the register, empty when absent. Writers require a readable existing register.
     """
     filepath = _db._safe_db_join(FILING_ANOMALIES_FILE)
-    if not filepath.is_file():
-        return pd.DataFrame(columns=COLUMNS)
     try:
         frame = pd.read_csv(filepath, dtype=str, keep_default_na=False)
+    except FileNotFoundError:
+        return pd.DataFrame(columns=COLUMNS)
     except OSError, pd.errors.ParserError, pd.errors.EmptyDataError:
+        if strict:
+            raise
         logger.error("while reading '%s'", FILING_ANOMALIES_FILE, exc_info=True)
         return pd.DataFrame(columns=COLUMNS)
+    if strict and not {*_KEY, "Status"}.issubset(frame.columns):
+        raise ValueError("Missing filing register key or status columns")
     return _with_kind(frame)
 
 
@@ -194,7 +199,7 @@ def save_filing_anomalies(anomalies: list[CusipAnomaly]) -> pd.DataFrame:
     from app.database.quarters import load_hedge_funds
 
     tracked = {str(fund["Fund"]) for fund in load_hedge_funds()}
-    merged = merge_anomalies(_load_register(), anomalies, tracked)
+    merged = merge_anomalies(load_filing_register(strict=True), anomalies, tracked)
     atomic_to_csv(
         merged, _db._safe_db_join(FILING_ANOMALIES_FILE), index=False, quoting=csv.QUOTE_ALL
     )
@@ -224,7 +229,7 @@ def corrections_for(fund: str, quarter: str) -> dict[tuple[str, str], str]:
     The corrected rows (automatic or by hand) of one filing as (filed CUSIP, upper-cased filed
     name) -> CUSIP to book the row under; empty when there are none.
     """
-    register = _load_register()
+    register = load_filing_register()
     rows = register[
         (register["Fund"] == fund)
         & (register["Quarter"] == quarter)
@@ -249,7 +254,10 @@ def apply_restatements(
     """
     if holdings.empty:
         return holdings
-    register = _load_register() if register is None else _with_kind(register)
+    if register is None:
+        register = load_filing_register()
+    elif not register.columns.equals(pd.Index(COLUMNS)):
+        register = _with_kind(register)
     restated = register[
         (register["Quarter"] == quarter)
         & register["Fund"].isin(holdings["Fund"].unique())
@@ -258,23 +266,28 @@ def apply_restatements(
     ]
     if restated.empty:
         return holdings
-    out = holdings.copy()
-    changed: set[str] = set()
-    for _, fix in restated.iterrows():
-        rows = (out["Fund"] == fix["Fund"]) & (out["CUSIP"].astype(str) == fix["Filed_CUSIP"])
-        if not rows.any():
-            continue
-        for column in ("Shares", "Delta_Shares"):
-            count = int(fix[column])
-            numeric = pd.api.types.is_numeric_dtype(out[column])
-            out.loc[rows, column] = count if numeric else str(count)
-        for column in ("Value", "Delta_Value"):
-            amount = float(fix[column])
-            numeric = pd.api.types.is_numeric_dtype(out[column])
-            out.loc[rows, column] = round(amount) if numeric else format_value(amount)
-        out.loc[rows, "Delta"] = fix["Delta"]
-        changed.add(fix["Fund"])
-    for fund in changed:
+    # A later correction supersedes an earlier one, including on duplicate holding rows.
+    keys = ["Fund", "Filed_CUSIP"]
+    fixes = restated.drop_duplicates(keys, keep="last").set_index(keys)
+    positions = pd.MultiIndex.from_arrays([holdings["Fund"], holdings["CUSIP"].astype(str)])
+    indexer = fixes.index.get_indexer(positions)
+    matched = indexer >= 0
+    if not matched.any():
+        return holdings
+
+    corrections = fixes.iloc[indexer[matched]]
+    out = holdings.copy(deep=False)
+    for column in ("Shares", "Delta_Shares"):
+        counts = corrections[column].astype(int)
+        if not pd.api.types.is_numeric_dtype(out[column]):
+            counts = counts.astype(str)
+        out.loc[matched, column] = counts.to_numpy()
+    for column in ("Value", "Delta_Value"):
+        amounts = corrections[column].astype(float)
+        formatter = round if pd.api.types.is_numeric_dtype(out[column]) else format_value
+        out.loc[matched, column] = [formatter(amount) for amount in amounts]
+    out.loc[matched, "Delta"] = corrections["Delta"].to_numpy()
+    for fund in out.loc[matched, "Fund"].unique():
         rows = out["Fund"] == fund
         values = get_numeric_series(out.loc[rows, "Value"]).fillna(0)
         total = values.sum()

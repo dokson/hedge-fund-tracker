@@ -74,6 +74,8 @@ def generate_comparison(
     share basis before any delta is taken; otherwise a split reads as a
     purchase of several times the position's own size.
     """
+    if df_recent.empty and (df_previous is None or df_previous.empty):
+        return _total_row(0, 0, 0)
     if df_previous is None:
         df_previous = pd.DataFrame(columns=df_recent.columns)
 
@@ -181,8 +183,15 @@ def generate_comparison(
         ]
     ]
 
-    # Final Total row
-    total_row = pd.DataFrame(
+    total_row = _total_row(total_portfolio_value, total_delta_value, total_delta)
+    return pd.concat([df_comparison, total_row], ignore_index=True)
+
+
+def _total_row(total_portfolio_value, total_delta_value, total_delta) -> pd.DataFrame:
+    """
+    Build the final comparison row, including when neither period holds any positions.
+    """
+    return pd.DataFrame(
         [
             {
                 "CUSIP": "Total",
@@ -197,5 +206,3 @@ def generate_comparison(
             }
         ]
     )
-
-    return pd.concat([df_comparison, total_row], ignore_index=True)

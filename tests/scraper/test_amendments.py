@@ -81,6 +81,20 @@ class TestConsolidatePeriod(unittest.TestCase):
         (out,) = consolidate_period([restated, ORIGINAL])
         self.assertIs(out, restated)
 
+    def test_unreadable_table_is_not_a_zero_value_report(self):
+        """
+        A failed XML response must not make a partial amendment look like the entire book.
+        """
+        added = filing("2024-12-31", "2025-04-09", info_table(("C", 50)), "NEW HOLDINGS")
+        for bad in (ORIGINAL, added):
+            with self.subTest(published=bad["date"]), self.assertRaises(ValueError):
+                consolidate_period(
+                    [
+                        {**version, "xml_content": b"<error/>"} if version is bad else version
+                        for version in (added, ORIGINAL)
+                    ]
+                )
+
     def test_new_holdings_without_its_original_is_kept_as_filed(self):
         """
         With nothing to merge into, the amendment is all there is.

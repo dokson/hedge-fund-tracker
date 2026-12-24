@@ -2,6 +2,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import lru_cache, partial
 
 import pandas as pd
 
@@ -191,11 +192,12 @@ def run_backtest(
     cumulative return; strategy rows also carry stock count, excess vs the anchor
     benchmark, and turnover. Dependencies are injectable for testing.
     """
-    if price_fn is None or last_price_fn is None:
-        cache = PriceCache()
-        price_fn = price_fn or cache.get
-        last_price_fn = last_price_fn or cache.last_in_range
-    price = price_fn
+    cache = PriceCache() if price_fn is None or last_price_fn is None else None
+    if last_price_fn is None:
+        assert cache is not None
+        last_price_fn = cache.last_in_range
+    analysis_for = lru_cache(maxsize=1)(analysis_fn or _prepare_quarter_pit)
+    count_for = lru_cache(maxsize=1)(fund_count_fn or count_funds_in_quarter)
     filing_prices = filing_price_fn or filing_implied_prices
     resolved_as_of = as_of or date.today()
     resolved_quarters = quarters if quarters is not None else sorted(get_all_quarters())
@@ -212,6 +214,12 @@ def run_backtest(
         exit_date = quarter_entry_date(quarter_out)
         if exit_date > resolved_as_of:
             continue  # window not yet consolidated
+
+        if price_fn is None:
+            assert cache is not None
+            price = partial(cache.get, window_end=exit_date)
+        else:
+            price = price_fn
 
         common = {
             "quarter_in": quarter_in,
@@ -247,10 +255,10 @@ def run_backtest(
         anchor_ret = bench_ret.get(anchor) if anchor else None
         for spec in strategies:
             threshold = min_holders_for_quarter(
-                quarter_in, divisor=spec.min_holders_divisor, fund_count_fn=fund_count_fn
+                quarter_in, divisor=spec.min_holders_divisor, fund_count_fn=count_for
             )
             screen = build_screen(
-                quarter_in, spec, threshold=threshold, analysis_fn=analysis_fn, top_n=top_n
+                quarter_in, spec, threshold=threshold, analysis_fn=analysis_for, top_n=top_n
             )
             window = _window_return(
                 screen,

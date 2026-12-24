@@ -1,11 +1,10 @@
 from datetime import date, timedelta
 
-from curl_cffi.requests.exceptions import RequestException
-
 from app.stocks.libraries.base_library import FinanceLibrary
-from app.stocks.lookup_status import note_provider_failure
+from app.stocks.lookup_status import failed_response, note_provider_failure
 from app.stocks.utils.browser_http import browser_get
 from app.utils.logger import get_logger
+from app.utils.metrics import PRICE_LOOKUP_FAILURES
 
 logger = get_logger(__name__)
 
@@ -65,13 +64,18 @@ class Nasdaq(FinanceLibrary):
                 f"&fromdate={start.isoformat()}&todate={end.isoformat()}&limit={limit}"
             )
             try:
-                data = browser_get(url).json().get("data")
+                response = browser_get(url)
+                if failed_response("Nasdaq", response.status_code):
+                    continue
+                payload = response.json()
+                if failed_response("Nasdaq", payload.get("status", {}).get("rCode")):
+                    continue
+                data = payload["data"]
                 if data:
                     rows.extend(data.get("tradesTable", {}).get("rows") or [])
-            except RequestException:
-                note_provider_failure()
             except Exception:
-                continue
+                note_provider_failure()
+                PRICE_LOOKUP_FAILURES.labels(provider="Nasdaq").inc()
         return rows
 
     @staticmethod

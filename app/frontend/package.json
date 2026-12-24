@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "lint": "oxlint --type-aware --deny-warnings",
+    "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "lint:fix": "oxlint --type-aware --fix",
     "format": "cd ../.. && oxfmt",
     "format:check": "cd ../.. && oxfmt --check",

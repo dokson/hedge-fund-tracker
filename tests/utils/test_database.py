@@ -531,7 +531,10 @@ class TestDatabase(unittest.TestCase):
         target = Path(self.test_db_folder) / "2025Q1" / "Fund_A.csv"
         original = target.read_text(encoding="utf-8")
 
-        with unittest.mock.patch("app.utils.pd.tempfile.mkstemp", side_effect=OSError("disk full")):
+        with (
+            unittest.mock.patch("app.utils.pd.tempfile.mkstemp", side_effect=OSError("disk full")),
+            self.assertRaises(OSError),
+        ):
             save_comparison(pd.DataFrame({"CUSIP": ["999"]}), "2025-03-31", "Fund A")
 
         self.assertEqual(target.read_text(encoding="utf-8"), original)

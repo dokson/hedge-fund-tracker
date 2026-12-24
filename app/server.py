@@ -10,9 +10,8 @@ os.environ.setdefault("COLUMNS", "80")
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.admin import router as admin_router
@@ -208,21 +207,9 @@ def _is_spa_route(path: str) -> bool:
     than receive index.html: the browser would parse HTML as a module, the page
     stays blank and nothing shows up in the network log.
     """
-    if path.startswith(("/api/", "/database/")):
+    if path.startswith(("/api/", "/database/", "/auth/", "/users/")):
         return False
     return "." not in path.rsplit("/", 1)[-1]
-
-
-@app.exception_handler(StarletteHTTPException)
-async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> Response:
-    """
-    Serve the SPA shell for 404s on client-side routes; JSON error body otherwise.
-    """
-    if exc.status_code == 404 and _is_spa_route(request.url.path):
-        index = _FRONTEND_ROOT / "index.html"
-        if index.exists():
-            return FileResponse(str(index))
-    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
 
 # Not rate limited: one SPA page view fans out to many asset requests.

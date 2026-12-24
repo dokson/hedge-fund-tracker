@@ -15,7 +15,7 @@ from app.utils.strings import VALUE_FORMAT_MAP, escape_csv_formula
 
 # Free-text columns that carry untrusted external strings (issuer/company names)
 # and so need CSV-formula-injection escaping before being written to disk.
-_CSV_TEXT_COLUMNS = ("Company", "Industry")
+_CSV_TEXT_COLUMNS = ("Company", "Industry", "Security", "Details")
 
 
 def escape_csv_text_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -33,7 +33,7 @@ def escape_csv_text_columns(df: pd.DataFrame) -> pd.DataFrame:
 def escape_csv_text_rows(rows: list[dict]) -> list[dict]:
     """
     Row-dict counterpart of ``escape_csv_text_columns``: formula-escapes the
-    free-text fields (Company / Industry) and leaves every other field as is.
+    free-text fields (``_CSV_TEXT_COLUMNS``) and leaves every other field as is.
     """
     return [
         {

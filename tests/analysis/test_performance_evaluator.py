@@ -49,7 +49,7 @@ class TestPerformanceEvaluator(unittest.TestCase):
             ]
         )
 
-        def side_effect(fund, quarter):
+        def side_effect(fund, quarter, *, register):
             if quarter == "2024Q4":
                 return df_prev
             if quarter == "2025Q1":
@@ -88,6 +88,9 @@ class TestPerformanceEvaluator(unittest.TestCase):
             assert isinstance(top_contributors, list)
             self.assertEqual(len(top_contributors), 2)
             self.assertEqual(top_contributors[0]["Ticker"], "T1")
+            self.assertAlmostEqual(top_contributors[0]["Weight"], 100 / 3)
+            self.assertAlmostEqual(top_contributors[0]["Weighted_Return"], 10 / 3)
+            self.assertAlmostEqual(result["top_detractors"][0]["Weight"], 200 / 3)
 
     @patch("app.analysis.performance_evaluator.load_fund_holdings")
     @patch("app.analysis.performance_evaluator.get_previous_quarter")
@@ -121,7 +124,7 @@ class TestPerformanceEvaluator(unittest.TestCase):
             [{"CUSIP": "OTHER", "Shares": 10, "Value": 100, "Reported_Price": 10.0}]
         )
 
-        def side_effect(fund, quarter):
+        def side_effect(fund, quarter, *, register):
             if quarter == "2024Q4":
                 return df_prev
             if quarter == "2025Q1":

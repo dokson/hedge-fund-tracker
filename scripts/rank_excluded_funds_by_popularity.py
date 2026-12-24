@@ -465,8 +465,9 @@ def main() -> int:
         fieldnames = reader.fieldnames or []
         rows = list(reader)
 
-    end_dt = datetime.now(UTC).replace(day=1) - timedelta(days=1)
-    start_dt = (end_dt.replace(day=1) - timedelta(days=365)).replace(day=1)
+    current_month = datetime.now(UTC).replace(day=1)
+    end_dt = current_month - timedelta(days=1)
+    start_dt = current_month.replace(year=current_month.year - 1)
     start = start_dt.strftime("%Y%m%d")
     end = end_dt.strftime("%Y%m%d")
     print(f"Pageviews window: {start} -> {end}")

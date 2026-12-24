@@ -65,21 +65,12 @@ class PriceCache:
         Load any existing cache file and store the fallback price fetchers.
         """
         self._path = Path(path) if path is not None else Path(CACHE_DIR) / CACHE_FILE
-        self._fetch_fn = fetch_fn or self._default_fetch_fn
+        self._fetch_fn = fetch_fn
         self._range_fetch_fn = range_fetch_fn or self._default_range_fetch_fn
         self._today_fn = today_fn
         self._delisted = load_delisted_prices() if delisted is None else delisted
         self._misses: set[tuple[str, str]] = set()
         self._cache: dict[tuple[str, str], float] = self._load()
-
-    @staticmethod
-    def _default_fetch_fn(ticker: str, day: date) -> float | None:
-        """
-        Default lookup via the project's free price-fetch chain.
-        """
-        from app.stocks.price_fetcher import PriceFetcher
-
-        return PriceFetcher.get_avg_price(ticker, day)
 
     @staticmethod
     def _default_range_fetch_fn(ticker: str, start: date, end: date) -> float | None:
@@ -139,9 +130,9 @@ class PriceCache:
         self._misses.add((ticker, key_day))
         self._append(ticker, key_day, None)
 
-    def get(self, ticker: str, day: date) -> float | None:
+    def get(self, ticker: str, day: date, *, window_end: date | None = None) -> float | None:
         """
-        Return the price for (ticker, day), using the cache before fetching.
+        Look up a daily price, also warming a cold exit date when Yahoo can supply both.
         """
         day_iso = day.isoformat()
         key = (ticker, day_iso)
@@ -151,27 +142,44 @@ class PriceCache:
             return self._cache[key]
         if key in self._misses:
             return None
+        exit_quote = None
         with tracking() as status:
-            price = self._fetch_fn(ticker, day)
+            if self._fetch_fn is not None:
+                price = self._fetch_fn(ticker, day)
+            else:
+                from app.stocks.libraries.yfinance import ExitQuote
+                from app.stocks.price_fetcher import PriceFetcher
+
+                if window_end is not None and day < window_end:
+                    end_key = (ticker, window_end.isoformat())
+                    if (
+                        end_key not in self._delisted
+                        and end_key not in self._cache
+                        and end_key not in self._misses
+                    ):
+                        exit_quote = ExitQuote(window_end)
+                price = PriceFetcher.get_avg_price(ticker, day, exit_quote=exit_quote)
         if not _is_valid_price(price):
             if not status.failed:
                 self._record_miss(ticker, day_iso, day)
             return None
         self._cache[key] = price
         self._append(ticker, day_iso, price)
+        # An absent exit bar is not a miss: its own full chain must still run.
+        if exit_quote is not None and _is_valid_price(exit_quote.price):
+            end_iso = exit_quote.day.isoformat()
+            self._cache[ticker, end_iso] = exit_quote.price
+            self._append(ticker, end_iso, exit_quote.price)
         return price
 
     def last_in_range(self, ticker: str, start: date, end: date) -> float | None:
         """
         Return the last bar's price in (start, end], cached per (ticker, window).
         """
-        traded = [
-            day
-            for name, day in self._delisted
-            if name == ticker and start < date.fromisoformat(day) <= end
-        ]
-        if traded:
-            return self._delisted[(ticker, max(traded))]
+        # Earlier manual quotes are quarter-end closes, not the last trade.
+        traded = max((day for name, day in self._delisted if name == ticker), default=None)
+        if traded is not None and start < date.fromisoformat(traded) <= end:
+            return self._delisted[(ticker, traded)]
         # The window key never parses as a date, so it cannot shadow a daily price.
         key_day = f"{start.isoformat()}..{end.isoformat()}"
         key = (ticker, key_day)

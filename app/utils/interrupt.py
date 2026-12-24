@@ -40,6 +40,6 @@ def install_keyboardinterrupt_filter() -> Callable[..., Any]:
             return
         previous(unraisable)
 
-    hook._kbi_filter = True  # type: ignore[attr-defined]
+    hook._kbi_filter = True
     sys.unraisablehook = hook
     return hook

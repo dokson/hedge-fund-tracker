@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select
 
@@ -51,11 +52,14 @@ def _serialize_user(user: User) -> dict:
 async def export_my_data(user: User = Depends(current_active_verified_user)) -> JSONResponse:
     """
     GDPR Art. 15 (right of access). Returns every row we have referencing
-    this user. API keys are masked (only `last4`); secrets/ciphertext are
-    omitted entirely. Future tables (api_keys, starred_items, ...) extend
-    this dict.
+    this user. Include metadata for revoked keys but no key material.
     """
+    from app.api.starred import list_starred_for_user
+    from app.auth.api_keys import list_for_user
+
     async with AsyncSessionLocal() as session:
+        keys = await list_for_user(session, user, include_revoked=True)
+        stars = await list_starred_for_user(session, user)
         audit_rows = (
             (await session.execute(select(AuditLog).where(AuditLog.user_id == user.id)))
             .scalars()
@@ -65,8 +69,8 @@ async def export_my_data(user: User = Depends(current_active_verified_user)) -> 
     payload = {
         "exported_at": datetime.now(UTC).isoformat(),
         "user": _serialize_user(user),
-        "api_keys": [],  # populated in Phase 2
-        "starred_items": [],  # populated in Phase 3
+        "api_keys": [jsonable_encoder(key, exclude={"last4"}) for key in keys],
+        "starred_items": [star.model_dump(mode="json") for star in stars],
         "audit_log": [
             {
                 "id": str(row.id),

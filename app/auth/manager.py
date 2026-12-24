@@ -13,8 +13,8 @@ from collections.abc import AsyncGenerator, Coroutine
 from typing import Any
 
 from fastapi import Depends, Request
-from fastapi_users import BaseUserManager, UUIDIDMixin  # pyright: ignore[reportMissingImports]
-from fastapi_users.db import SQLAlchemyUserDatabase  # pyright: ignore[reportMissingImports]
+from fastapi_users import BaseUserManager, UUIDIDMixin
+from fastapi_users.db import SQLAlchemyUserDatabase
 
 from app.auth import api_keys as api_keys_svc
 from app.auth.email import send_password_reset_email, send_verification_email

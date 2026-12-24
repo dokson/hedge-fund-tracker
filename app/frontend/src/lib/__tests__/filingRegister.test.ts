@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { applyRestatements, type RegisterRow } from "../data/filingRegister";
+import { applyRestatements } from "../data/holdings";
 import { parseValueString } from "../data/format";
+import type { RegisterRow } from "../data/registerRow";
 import type { QuarterlyHolding } from "../data/types";
 
 const here = dirname(fileURLToPath(import.meta.url));

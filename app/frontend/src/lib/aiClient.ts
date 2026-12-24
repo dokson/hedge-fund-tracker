@@ -1,6 +1,6 @@
 /**
  * AI Client — proxies all AI calls through the local Python backend.
- * API keys are managed in .env and read server-side.
+ * Uses account keys or the local server's .env fallback.
  *
  * Provider/model metadata is kept here for display purposes in the UI.
  */
@@ -94,7 +94,10 @@ export function parseSSEEvent(json: string): SSEEvent | null {
   return null;
 }
 
-async function _readSSEStream(res: Response, onLog: (line: string) => void): Promise<unknown> {
+export async function _readSSEStream(
+  res: Response,
+  onLog: (line: string) => void,
+): Promise<unknown> {
   if (!res.body) throw new Error("Response body is not readable");
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -126,7 +129,7 @@ async function _readSSEStream(res: Response, onLog: (line: string) => void): Pro
  * Builds an Error from a failed FastAPI response. `detail` is a string for
  * HTTPException but a list of `{loc, msg}` objects for request-validation errors.
  */
-async function responseError(res: Response): Promise<Error> {
+export async function responseError(res: Response): Promise<Error> {
   const body: unknown = await res.json().catch(() => null);
   const detail =
     typeof body === "object" && body !== null && "detail" in body ? body.detail : undefined;
@@ -195,22 +198,15 @@ export async function runDueDiligenceStream(
   return _readSSEStream(res, onLog);
 }
 
-// ─── Env-based provider status ─────────────────────────────────────────────────
+export interface ProviderAccess {
+  local: boolean;
+  keys: { provider: string; id: string }[];
+  env: string[];
+}
 
-export async function getConfiguredProviders(): Promise<
-  { provider: AIProvider; hasKey: boolean }[]
-> {
-  if (IS_GH_PAGES_MODE) {
-    return AI_PROVIDERS.map((provider) => ({ provider, hasKey: false }));
-  }
-  try {
-    const res = await fetch(`${API_BASE}/api/settings/env`);
-    const env: Record<string, string> = res.ok ? await res.json() : {};
-    return AI_PROVIDERS.map((provider) => ({
-      provider,
-      hasKey: Boolean(env[provider.envKey]),
-    }));
-  } catch {
-    return AI_PROVIDERS.map((provider) => ({ provider, hasKey: false }));
-  }
+export async function getConfiguredProviders(signal?: AbortSignal): Promise<ProviderAccess> {
+  if (IS_GH_PAGES_MODE) return { local: false, keys: [], env: [] };
+  const res = await fetch(`${API_BASE}/api/ai/providers`, { signal, cache: "no-store" });
+  if (!res.ok) throw await responseError(res);
+  return res.json();
 }

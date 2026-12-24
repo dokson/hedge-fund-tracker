@@ -559,22 +559,31 @@ def delta_label(shares: int, delta_shares: int) -> str:
     return format_percentage(delta_shares / previous * 100, True)
 
 
-def rows_from_quarter_file(quarter: str, fund: str, df: pd.DataFrame) -> list[FiledRow]:
+def _quarter_rows(
+    quarter: str, holdings: pd.DataFrame, closed: dict[tuple[str, str], dict[str, float]]
+) -> list[FiledRow]:
     """
-    The priced rows of one saved quarter CSV; the Total line and positions with
-    no shares or value carry no price and are skipped.
+    Parse the quarter's filed figures once, recording closures as well as priced positions.
     """
-    holdings = df[df["CUSIP"] != "Total"]
     values = get_numeric_series(holdings["Value"])
     shares = pd.to_numeric(holdings["Shares"], errors="coerce")
     extra = holdings.reindex(columns=["Delta_Shares", "Delta"])
-    deltas = pd.to_numeric(extra["Delta_Shares"], errors="coerce")
+    deltas = pd.to_numeric(extra["Delta_Shares"], errors="coerce").fillna(0)
     labels = extra["Delta"].astype(object).fillna("")
     rows: list[FiledRow] = []
-    for cusip, company, value, count, delta, label in zip(
-        holdings["CUSIP"], holdings["Company"], values, shares, deltas, labels, strict=True
+    for fund, cusip, company, value, count, delta, label in zip(
+        holdings["Fund"],
+        holdings["CUSIP"],
+        holdings["Company"],
+        values,
+        shares,
+        deltas,
+        labels,
+        strict=True,
     ):
-        if pd.notna(count) and count > 0 and pd.notna(value) and value > 0:
+        if label == "CLOSE":
+            closed[(fund, quarter)][str(cusip)] = float(-delta)
+        if cusip != "Total" and count > 0 and value > 0:
             rows.append(
                 FiledRow(
                     quarter=quarter,
@@ -583,21 +592,11 @@ def rows_from_quarter_file(quarter: str, fund: str, df: pd.DataFrame) -> list[Fi
                     company=str(company),
                     price=float(value) / float(count),
                     shares=float(count),
-                    delta_shares=float(delta) if pd.notna(delta) else 0.0,
+                    delta_shares=float(delta),
                     delta=str(label),
                 )
             )
     return rows
-
-
-def closed_from_quarter_file(df: pd.DataFrame) -> dict[str, float]:
-    """
-    The CUSIPs a saved quarter CSV marks as closed, with the share count the
-    fund held before (the CLOSE row's negated share delta).
-    """
-    rows = df[df["Delta"] == "CLOSE"]
-    sold = pd.to_numeric(rows["Delta_Shares"], errors="coerce").fillna(0)
-    return {str(c): float(-d) for c, d in zip(rows["CUSIP"], sold, strict=True)}
 
 
 def scan_database() -> list[CusipAnomaly]:
@@ -614,11 +613,15 @@ def scan_database() -> list[CusipAnomaly]:
     rows: list[FiledRow] = []
     closed: dict[tuple[str, str], dict[str, float]] = {}
     for quarter in get_all_quarters():
+        frames = []
         for file in get_all_quarter_files(quarter):
             fund = Path(file).stem.replace("_", " ")
             df = pd.read_csv(file, dtype=str)
-            rows += rows_from_quarter_file(quarter, fund, df)
-            closed[(fund, quarter)] = closed_from_quarter_file(df)
+            df["Fund"] = fund
+            frames.append(df)
+            closed[(fund, quarter)] = {}
+        if frames:
+            rows.extend(_quarter_rows(quarter, pd.concat(frames, ignore_index=True), closed))
     registry = load_split_factors()
     by_cusip: dict[str, set[float]] = defaultdict(set)
     for quarter_factors in registry.values():

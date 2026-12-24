@@ -10,9 +10,8 @@ from app.analysis.filing_anomalies import (
     CusipAnomaly,
     CusipAnomalyDetector,
     FiledRow,
-    closed_from_quarter_file,
+    _quarter_rows,
     render_anomalies_markdown,
-    rows_from_quarter_file,
 )
 
 DETECTOR = CusipAnomalyDetector()
@@ -434,7 +433,7 @@ class TestRowsFromQuarterFile(unittest.TestCase):
                 "Value": ["161.33K", "0", "161.33K"],
             }
         )
-        rows = rows_from_quarter_file("2025Q4", "Segra", df)
+        rows = _quarter_rows("2025Q4", df.assign(Fund="Segra"), {})
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0].cusip, rows[0].shares), ("AAA", 1000.0))
         self.assertAlmostEqual(rows[0].price, 161.33)
@@ -456,7 +455,9 @@ class TestClosedFromQuarterFile(unittest.TestCase):
                 "Delta": ["NEW", "CLOSE", ""],
             }
         )
-        self.assertEqual(closed_from_quarter_file(df), {"478160104": 559_800.0})
+        closed = {("Segra", "2025Q4"): {}}
+        _quarter_rows("2025Q4", df.assign(Fund="Segra", Shares=0, Value="0", Company=""), closed)
+        self.assertEqual(closed[("Segra", "2025Q4")], {"478160104": 559_800.0})
 
 
 class TestMarkdown(unittest.TestCase):

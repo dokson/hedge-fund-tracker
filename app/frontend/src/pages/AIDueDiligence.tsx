@@ -102,7 +102,7 @@ export default function AIDueDiligence() {
       if (!quarter) throw new Error("No quarters available");
       const t = inputTicker.toUpperCase();
       const raw = await runDueDiligenceStream(t, quarter, modelId, providerId, onLog, signal);
-      const result = toDueDiligenceReport(raw);
+      const result = toDueDiligenceReport(raw, t);
       if (!result) throw new Error("The AI returned a malformed due-diligence report — try again.");
       setGeneratedAt(new Date().toISOString().split("T")[0]);
       return result;

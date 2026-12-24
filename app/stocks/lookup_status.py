@@ -14,7 +14,9 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-__all__ = ["LookupStatus", "note_provider_failure", "tracking"]
+from app.utils.metrics import PRICE_LOOKUP_FAILURES, PRICE_RATE_LIMITED
+
+__all__ = ["LookupStatus", "failed_response", "note_provider_failure", "tracking"]
 
 
 @dataclass
@@ -36,6 +38,19 @@ def note_provider_failure() -> None:
     status = _current.get()
     if status is not None:
         status.failed = True
+
+
+def failed_response(provider: str, status: int | None) -> bool:
+    """
+    Record HTTP or API failures, not ordinary unknown-symbol replies (400/404).
+    """
+    if not isinstance(status, int) or (status < 500 and status not in (401, 403, 408, 429)):
+        return False
+    note_provider_failure()
+    PRICE_LOOKUP_FAILURES.labels(provider=provider).inc()
+    if status == 429:
+        PRICE_RATE_LIMITED.labels(provider=provider).inc()
+    return True
 
 
 @contextmanager

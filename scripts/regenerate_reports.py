@@ -130,20 +130,23 @@ def regenerate_fund(fund: dict) -> int:
     # Oldest first: if multiple writes ever target the same quarter (e.g. a
     # future change weakening the dedupe), the newest version wins.
     regenerated = 0
+    last_filing = last_frame = None
     for current, previous in reversed(pairs):
         quarter = get_quarter(current["reference_date"])
         previous_quarter = get_quarter(previous["reference_date"]) if previous else None
         df_current = xml_to_dataframe_13f(
             current["xml_content"], corrections=corrections_for(fund_name, quarter)
         )
-        df_previous = (
-            xml_to_dataframe_13f(
-                previous["xml_content"],
-                corrections=corrections_for(fund_name, previous_quarter),
-            )
-            if previous and previous_quarter
-            else None
-        )
+        df_previous = None
+        if previous is not None and previous_quarter:
+            if previous is last_filing:
+                df_previous = last_frame
+            else:
+                df_previous = xml_to_dataframe_13f(
+                    previous["xml_content"],
+                    corrections=corrections_for(fund_name, previous_quarter),
+                )
+        last_filing, last_frame = current, df_current
         comparison = generate_comparison(
             df_current, df_previous, factors_between(split_registry, previous_quarter, quarter)
         )

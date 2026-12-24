@@ -2,6 +2,10 @@
 declare const __GH_PAGES_MODE__: boolean;
 declare const __APP_VERSION__: string;
 
+/** The deployment this page came from, which names its data folder; empty outside GH Pages. */
+export const PAGES_BUILD =
+  document.querySelector<HTMLMetaElement>('meta[name="pages-build"]')?.content ?? "";
+
 export const IS_GH_PAGES_MODE =
   typeof __GH_PAGES_MODE__ !== "undefined" ? __GH_PAGES_MODE__ : false;
 

@@ -14,6 +14,7 @@ import { useBack } from "@/hooks/useBack";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import {
   getHedgeFunds,
+  getFundBoards,
   getStocks,
   getFundQuarterlyHoldings,
   getFundAvailableQuarters,
@@ -56,7 +57,9 @@ import { LogoPlate } from "@/components/LogoPlate";
 import type { Tone } from "@/lib/tone";
 import { toneClass } from "@/lib/tone";
 import { pctFrac, pp } from "@/lib/performanceFormat";
-import { portfolioStats } from "@/lib/fundRanking";
+import { fundMeta, latestFilingDates, portfolioStats, type FundMeta } from "@/lib/data/holdings";
+import { IS_GH_PAGES_MODE } from "@/lib/config";
+import { QueryState } from "@/components/ui/QueryState";
 import { useFundRanking } from "@/hooks/useFundRanking";
 import { QuarterMoves } from "@/components/QuarterMoves";
 import type { MoveFilter } from "@/lib/moves";
@@ -86,12 +89,6 @@ function deferBelowViewport(element: HTMLDivElement | null) {
 }
 
 // ────────────────────────── Fund Grid ──────────────────────────
-
-interface FundMeta {
-  aum: number;
-  holdings: number;
-  latestQuarter: string | null;
-}
 
 const FRESHNESS_TONE: Record<FilingFreshness, Tone> = {
   current: "positive",
@@ -316,9 +313,10 @@ function FundGrid() {
   const { latestQuarter: overallLatestQuarter } = useAvailableQuarters();
 
   // Load AUM + latest filed quarter for each fund (single sweep, cached).
-  const { data: fundMetaMap = new Map<string, FundMeta>() } = useQuery({
+  const { data: fundMetaMap = new Map<string, FundMeta>(), error: bookError } = useQuery({
     queryKey: ["fundMetaMap", funds.length],
     queryFn: async () => {
+      if (IS_GH_PAGES_MODE) return (await getFundBoards()).grid;
       const metaMap = new Map<string, FundMeta>();
       await Promise.all(
         funds.map(async (fund) => {
@@ -327,15 +325,7 @@ function FundGrid() {
             if (quarters.length === 0) return;
             const latest = quarters[quarters.length - 1];
             const holdings = await getFundQuarterlyHoldings(latest, fund.fund);
-            const positions = holdings.filter(
-              (h) => h.cusip !== "Total" && h.delta !== "CLOSE" && parseValueString(h.value) > 0,
-            );
-            const total = positions.reduce((sum, h) => sum + parseValueString(h.value), 0);
-            metaMap.set(fund.fund, {
-              aum: total,
-              holdings: positions.length,
-              latestQuarter: latest,
-            });
+            metaMap.set(fund.fund, fundMeta(holdings, latest));
           } catch {
             /* skip */
           }
@@ -348,16 +338,11 @@ function FundGrid() {
 
   // Latest non-quarterly filing date per fund: day-level tiebreaker for the
   // Last Updated ordering (a 13D/G or Form 4 is fresher evidence than a 13F).
-  const { data: nqLatestByFund = new Map<string, string>() } = useQuery({
+  const { data: nqLatestByFund = new Map<string, string>(), error: datesError } = useQuery({
     queryKey: ["nqLatestByFund"],
     queryFn: async () => {
-      const filings = await getNonQuarterlyFilings();
-      const map = new Map<string, string>();
-      for (const f of filings) {
-        const current = map.get(f.fund);
-        if (!current || f.filingDate > current) map.set(f.fund, f.filingDate);
-      }
-      return map;
+      if (IS_GH_PAGES_MODE) return (await getFundBoards()).latestNq;
+      return latestFilingDates(await getNonQuarterlyFilings());
     },
     staleTime: 10 * 60 * 1000,
   });
@@ -396,6 +381,12 @@ function FundGrid() {
     }
     return list;
   }, [funds, search, tab, fundMetaMap, nqLatestByFund]);
+
+  if (bookError || datesError) {
+    return (
+      <QueryState isError error={bookError ?? datesError} title="Could not load fund summaries" />
+    );
+  }
 
   const renderList = (list: HedgeFund[], withRank = false) => (
     <FundList
@@ -693,7 +684,7 @@ function FundDetail({ fundName }: { fundName: string }) {
     canonical: canonicalUrl(fundPath(fundName)),
   });
 
-  const { data: stocksMaster = [] } = useQuery({
+  const { data: stocksMaster = [], error: stocksError } = useQuery({
     queryKey: ["stocks"],
     queryFn: getStocks,
   });
@@ -863,6 +854,10 @@ function FundDetail({ fundName }: { fundName: string }) {
   const basis = selectedQuarter ? comparisonBasis(availableQuarters, selectedQuarter) : null;
   const gap = basis && basis.skipped.length > 0 ? basis : null;
   const gapLabel = (q: string) => q.replace("Q", " Q");
+
+  if (stocksError) {
+    return <QueryState isError error={stocksError} title="Could not load the stock catalog" />;
+  }
 
   if (quartersLoading) {
     return <LoadingState message="Loading available quarters…" />;

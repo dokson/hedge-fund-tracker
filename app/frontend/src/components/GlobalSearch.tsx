@@ -40,12 +40,17 @@ export default function GlobalSearch({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const { data: stocks = [], isLoading: stocksLoading } = useQuery({
+  const {
+    data: stocks = [],
+    isLoading: stocksLoading,
+    isError: stocksError,
+  } = useQuery({
     queryKey: ["stocks"],
     queryFn: getStocks,
+    enabled: open,
   });
   const { data: funds = [], isLoading: fundsLoading } = useQuery({
-    queryKey: ["hedge_funds"],
+    queryKey: ["hedgeFunds"],
     queryFn: getHedgeFunds,
   });
 
@@ -188,7 +193,7 @@ export default function GlobalSearch({
     } else if (event.key === "Enter") {
       event.preventDefault();
       const hit = flatHits[activeIndex];
-      if (hit) navigateToHit(hit);
+      if (hit && !isLoading) navigateToHit(hit);
     } else if (event.key === "Escape") {
       setOpen(false);
       inputRef.current?.blur();
@@ -228,9 +233,11 @@ export default function GlobalSearch({
     : 0;
   const resultsMessage =
     expanded && !isLoading
-      ? hasResults
-        ? `${flatHits.length} results in ${groupCount} groups`
-        : "No matches"
+      ? stocksError
+        ? "Could not load the stock catalog"
+        : hasResults
+          ? `${flatHits.length} results in ${groupCount} groups`
+          : "No matches"
       : "";
   // Spoken once typing pauses, through the shared region (the open modal's on phones).
   useEffect(() => {
@@ -328,7 +335,10 @@ export default function GlobalSearch({
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading index…
           </li>
         )}
-        {expanded && !isLoading && !hasResults && (
+        {expanded && stocksError && (
+          <li className="px-3 py-3 text-negative">Could not load the stock catalog.</li>
+        )}
+        {expanded && !isLoading && !stocksError && !hasResults && (
           <li className="px-3 py-4">
             <div className="text-foreground">
               No match for <span className="font-medium">&ldquo;{query.trim()}&rdquo;</span>

@@ -4,10 +4,14 @@
  */
 
 import { cachedFetch, fetchCSV } from "./fetch";
+import { IS_GH_PAGES_MODE } from "../config";
+import { classifyStocks, unpackStocks } from "./pagesData";
+import { fetchArtifact } from "./pagesFetch";
 import type { RawSectorHierarchy, RawStock, SectorHierarchyEntry, Stock } from "./types";
 
 export async function getStocks(): Promise<Stock[]> {
   return cachedFetch("stocks", async () => {
+    if (IS_GH_PAGES_MODE) return unpackStocks(await fetchArtifact("stocks"));
     const [raw, hierarchy] = await Promise.all([
       fetchCSV<RawStock>("/database/stocks.csv", [
         "CUSIP",
@@ -18,14 +22,7 @@ export async function getStocks(): Promise<Stock[]> {
     ]);
     // Derive the Sector from the Industry via sector_hierarchy.csv —
     // stocks.csv intentionally stores only the Industry to avoid duplication.
-    const industryToSector = new Map(hierarchy.map((h) => [h.industry, h.sector]));
-    return raw.map((r) => ({
-      cusip: r.CUSIP,
-      ticker: r.Ticker,
-      company: r.Company,
-      industry: r.Industry || undefined,
-      sector: r.Industry ? industryToSector.get(r.Industry) : undefined,
-    }));
+    return classifyStocks(raw, hierarchy);
   });
 }
 

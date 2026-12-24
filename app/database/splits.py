@@ -26,19 +26,23 @@ __all__ = [
 _COLUMNS = ["Quarter", "Date", "CUSIP", "Ticker", "Factor"]
 
 
-def _load_registry() -> pd.DataFrame:
+def _load_registry(*, strict: bool = False) -> pd.DataFrame:
     """
-    Reads the split registry as stored, empty when it is absent or unreadable.
+    Read the registry, empty when absent. Writers require a readable existing registry.
     """
     filepath = _db._safe_db_join(SPLITS_FILE)
-    if not filepath.is_file():
-        return pd.DataFrame(columns=_COLUMNS)
-
     try:
-        return pd.read_csv(filepath, dtype={"Quarter": str, "CUSIP": str, "Ticker": str})
+        frame = pd.read_csv(filepath, dtype={"Quarter": str, "CUSIP": str, "Ticker": str})
+    except FileNotFoundError:
+        return pd.DataFrame(columns=_COLUMNS)
     except OSError, pd.errors.ParserError, pd.errors.EmptyDataError:
+        if strict:
+            raise
         logger.error("while reading the split registry '%s'", SPLITS_FILE, exc_info=True)
         return pd.DataFrame(columns=_COLUMNS)
+    if strict and not {"Quarter", "CUSIP", "Factor"}.issubset(frame.columns):
+        raise ValueError("Missing split registry key or factor columns")
+    return frame
 
 
 def load_split_factors() -> dict[str, dict[str, float]]:
@@ -69,7 +73,7 @@ def save_split_factors(splits: list[dict[str, object]], replacing: list[str] | N
     fresh = pd.DataFrame(splits, columns=_COLUMNS)
 
     if replacing is not None:
-        kept = _load_registry()
+        kept = _load_registry(strict=True)
         if not kept.empty:
             kept = kept[~kept["Quarter"].isin(replacing)]
             fresh = pd.concat([kept, fresh], ignore_index=True)
@@ -85,7 +89,7 @@ def add_split_factors(splits: list[dict[str, object]]) -> None:
     if not splits:
         return
     merged = pd.concat(
-        [_load_registry(), pd.DataFrame(splits, columns=_COLUMNS)], ignore_index=True
+        [_load_registry(strict=True), pd.DataFrame(splits, columns=_COLUMNS)], ignore_index=True
     )
     _write_registry(merged.drop_duplicates(subset=["Quarter", "CUSIP"], keep="last"))
 

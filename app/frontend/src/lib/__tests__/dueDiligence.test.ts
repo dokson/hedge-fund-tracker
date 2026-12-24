@@ -14,27 +14,32 @@ const VALID = {
 
 describe("toDueDiligenceReport", () => {
   it("accepts a well-formed report", () => {
-    expect(toDueDiligenceReport(VALID)).toEqual(VALID);
+    expect(toDueDiligenceReport(VALID, "TST")).toEqual(VALID);
   });
 
-  it("accepts a report without the optional sections", () => {
+  it("rejects a report for another ticker", () => {
+    expect(toDueDiligenceReport(VALID, "AAA")).toBeNull();
+  });
+
+  it("rejects a report without the analysis and thesis", () => {
     const { analysis: _a, investment_thesis: _t, ...minimal } = VALID;
-    expect(toDueDiligenceReport(minimal)).toEqual(minimal);
+    expect(toDueDiligenceReport(minimal, "TST")).toBeNull();
   });
 
   it("rejects non-objects and null", () => {
-    expect(toDueDiligenceReport(null)).toBeNull();
-    expect(toDueDiligenceReport("oops")).toBeNull();
-    expect(toDueDiligenceReport(42)).toBeNull();
+    expect(toDueDiligenceReport(null, "TST")).toBeNull();
+    expect(toDueDiligenceReport("oops", "TST")).toBeNull();
+    expect(toDueDiligenceReport(42, "TST")).toBeNull();
   });
 
   it("rejects a report missing a required string field", () => {
     const { ticker: _ticker, ...rest } = VALID;
-    expect(toDueDiligenceReport(rest)).toBeNull();
-    expect(toDueDiligenceReport({ ...VALID, company: 7 })).toBeNull();
+    expect(toDueDiligenceReport(rest, "TST")).toBeNull();
+    expect(toDueDiligenceReport({ ...VALID, company: 7 }, "TST")).toBeNull();
   });
 
-  it("rejects a report whose optional section is not an object", () => {
-    expect(toDueDiligenceReport({ ...VALID, analysis: "not an object" })).toBeNull();
+  it("rejects a report whose section is not an object", () => {
+    expect(toDueDiligenceReport({ ...VALID, analysis: "not an object" }, "TST")).toBeNull();
+    expect(toDueDiligenceReport({ ...VALID, analysis: [] }, "TST")).toBeNull();
   });
 });

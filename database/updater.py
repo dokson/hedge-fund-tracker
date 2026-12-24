@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from typing import NamedTuple
 
 import pandas as pd
@@ -30,6 +31,7 @@ from app.database import (
 from app.database.filing_anomalies import corrections_for
 from app.database.locks import file_lock
 from app.scraper.sec_scraper import (
+    SubmissionSnapshot,
     complete_new_holdings,
     fetch_latest_two_13f_filings,
     fetch_non_quarterly_after_date,
@@ -84,7 +86,7 @@ def exit_app():
     return False
 
 
-def process_fund(fund_info, offset=0, skip_old=False) -> bool:
+def process_fund(fund_info, offset=0, skip_old=False, *, snapshot=None) -> bool:
     """
     Fetches 13F filings for a single fund and generates a comparison report.
 
@@ -101,11 +103,15 @@ def process_fund(fund_info, offset=0, skip_old=False) -> bool:
     """
     cik = fund_info.get("CIK")
     fund_name = fund_info.get("Fund") or fund_info.get("CIK")
+    snapshot = snapshot or SubmissionSnapshot()
+    downloads = {}
 
     try:
         # Step 1: Fetch the primary filing for the given offset.
         while True:
-            filings = fetch_latest_two_13f_filings(cik, offset)
+            filings = fetch_latest_two_13f_filings(
+                cik, offset, snapshot=snapshot, downloads=downloads
+            )
             if not filings:
                 return False
 
@@ -119,7 +125,9 @@ def process_fund(fund_info, offset=0, skip_old=False) -> bool:
                 continue
             break
 
-        latest_filing = complete_new_holdings(cik, filings[0])
+        latest_filing = complete_new_holdings(
+            cik, filings[0], snapshot=snapshot, downloads=downloads
+        )
         dataframe_latest = xml_to_dataframe_13f(
             latest_filing["xml_content"],
             corrections=corrections_for(fund_name, get_quarter(latest_date)),
@@ -154,15 +162,22 @@ def process_fund(fund_info, offset=0, skip_old=False) -> bool:
 
             offset += 1
             if offset > MAX_SEARCH_OFFSET:
-                break
-            filings = fetch_latest_two_13f_filings(cik, offset)
-            if not filings:
-                break
+                logger.warning(
+                    "Incomplete 13F search for %s; skipping comparison.", log_safe(fund_name)
+                )
+                return False
+            filings = fetch_latest_two_13f_filings(
+                cik, offset, snapshot=snapshot, downloads=downloads
+            )
+            if filings is None:
+                return False
             previous_filing = filings[1] if len(filings) == 2 else None
 
         previous_filing = found_previous or fallback_previous
         if previous_filing:
-            previous_filing = complete_new_holdings(cik, previous_filing)
+            previous_filing = complete_new_holdings(
+                cik, previous_filing, snapshot=snapshot, downloads=downloads
+            )
 
         previous_quarter = (
             get_quarter(previous_filing["reference_date"]) if previous_filing else None
@@ -183,12 +198,17 @@ def process_fund(fund_info, offset=0, skip_old=False) -> bool:
         )
         save_comparison(dataframe_comparison, latest_date, fund_name)
         return True
-    except Exception as e:
-        print(f"❌ An unexpected error occurred while processing {fund_name} (CIK = {cik}): {e}")
+    except Exception:
+        logger.error(
+            "Could not update 13F for %s (CIK %s)",
+            log_safe(fund_name),
+            log_safe(cik),
+            exc_info=True,
+        )
         return False
 
 
-def run_all_funds_report() -> int:
+def run_all_funds_report(*, snapshot: SubmissionSnapshot | None = None) -> int:
     """
     1. Generates and saves the latest 13F comparison reports for all known hedge funds.
 
@@ -202,7 +222,9 @@ def run_all_funds_report() -> int:
 
     with ThreadPoolExecutor(max_workers=10) as executor:
         futures = {
-            executor.submit(process_fund, fund, offset=0, skip_old=True): fund
+            executor.submit(
+                copy_context().run, process_fund, fund, skip_old=True, snapshot=snapshot
+            ): fund
             for fund in hedge_funds
         }
 
@@ -213,7 +235,8 @@ def run_all_funds_report() -> int:
             print_centered(f"Processed {i + 1:2}/{total_funds}: {fund['Fund']}", "-")
 
     print_centered("All funds processed", "-")
-    _warn_on_unregistered_splits()
+    if reports_saved:
+        _warn_on_unregistered_splits()
     return reports_saved
 
 
@@ -238,7 +261,7 @@ def _warn_on_unregistered_splits():
         logger.warning("Run `pipenv run gen-splits` then `pipenv run regenerate` to correct them")
 
 
-def process_fund_nq(fund):
+def process_fund_nq(fund, *, snapshot: SubmissionSnapshot | None = None):
     """
     Fetches and processes non-quarterly (13D/G, Form 4) filings for a single fund.
 
@@ -253,15 +276,13 @@ def process_fund_nq(fund):
                The list is empty if no new filings are found, and None if any fetch failed.
     """
     fund_results: list[pd.DataFrame] = []
+    snapshot = snapshot or SubmissionSnapshot()
 
     def _fetch_nq(cik_to_process, latest_date) -> pd.DataFrame | None | bool:
         """
         Returns the processed filings of one CIK, None when there are none, or False on failure.
         """
-        if not cik_to_process or not cik_to_process.strip():
-            return None
-
-        filings = fetch_non_quarterly_after_date(cik_to_process, latest_date)
+        filings = fetch_non_quarterly_after_date(cik_to_process, latest_date, snapshot=snapshot)
         if filings is None:
             return False
         if filings:
@@ -274,9 +295,12 @@ def process_fund_nq(fund):
                 return filings_df
         return None
 
-    latest_13f_date = get_latest_13f_filing_date(fund["CIK"])
-
-    for cik in (fund["CIK"], fund["CIKs"]):
+    primary = fund["CIK"].strip()
+    latest_13f_date = get_latest_13f_filing_date(primary, snapshot=snapshot)
+    additional = (fund.get("CIKs") or "").split(",")
+    for cik in dict.fromkeys((primary, *map(str.strip, additional))):
+        if not cik:
+            continue
         result = _fetch_nq(cik, latest_13f_date)
         if result is False:
             logger.warning(
@@ -330,7 +354,7 @@ def _save_nq_with_carry_over(nq_filings: list[pd.DataFrame], failed_funds: list[
     return True
 
 
-def run_fetch_nq_filings() -> NqFetchOutcome:
+def run_fetch_nq_filings(*, snapshot: SubmissionSnapshot | None = None) -> NqFetchOutcome:
     """
     2. Fetches and saves the latest non-quarterly filings for all known hedge funds.
 
@@ -343,32 +367,32 @@ def run_fetch_nq_filings() -> NqFetchOutcome:
     nq_filings = []
     failed_funds: list[str] = []
     completed_count = 0
-    error_occurred = False
 
     # I/O-bound: threads share the SEC connection pool and rate limiter, so a
     # single process with a thread pool is enough to stay within EDGAR's budget.
     with ThreadPoolExecutor(max_workers=10) as executor:
-        futures = {executor.submit(process_fund_nq, fund): fund for fund in hedge_funds}
+        futures = {
+            executor.submit(copy_context().run, process_fund_nq, fund, snapshot=snapshot): fund
+            for fund in hedge_funds
+        }
 
         for future in as_completed(futures):
             fund = futures[future]
             completed_count += 1
             try:
                 fund_name, results = future.result()
-                if results is None:
-                    failed_funds.append(fund_name)
-                elif results:
-                    nq_filings.extend(results)
-                print_centered(f"Processed {completed_count:2}/{total_funds}: {fund_name}", "-")
-            except Exception as e:
-                print_centered(f"❌ Unrecoverable error processing {fund['Fund']}: {e}", "-")
-                error_occurred = True
-                break  # Exit the loop on unrecoverable error
+            except Exception:
+                fund_name, results = fund["Fund"], None
+                logger.error(
+                    "Non-quarterly processing failed for %s", log_safe(fund_name), exc_info=True
+                )
+            if results is None:
+                failed_funds.append(fund_name)
+            elif results:
+                nq_filings.extend(results)
+            print_centered(f"Processed {completed_count:2}/{total_funds}: {fund_name}", "-")
 
     failed = tuple(sorted(failed_funds))
-    if error_occurred:
-        print_centered("❌ Processing was halted due to an error. No filings were saved.")
-        return NqFetchOutcome(total_funds, 0, failed, saved=False)
 
     if not _save_nq_with_carry_over(nq_filings, failed_funds):
         print_centered("❌ Non-quarterly filings were not saved; the existing file is unchanged.")
@@ -446,7 +470,9 @@ def run_ticker_update():
         input("Enter the NEW company name (leave empty to keep current): ").strip() or None
     )
 
-    update_ticker(old_ticker, new_ticker, new_company=new_company)
+    updated = update_ticker(old_ticker, new_ticker, new_company=new_company)
+    if updated:
+        logger.success("Updated %d stock row(s)", updated)
 
 
 def run_cusip_ticker_update():
@@ -478,7 +504,8 @@ def run_cusip_ticker_update():
         input("Enter the NEW company name (leave empty to keep current): ").strip() or None
     )
 
-    update_ticker_for_cusip(cusip, new_ticker, new_company=new_company)
+    if update_ticker_for_cusip(cusip, new_ticker, new_company=new_company):
+        logger.success("Updated ticker for CUSIP %s", log_safe(cusip))
 
 
 def run_auto_ticker_update():
@@ -538,10 +565,8 @@ def _run_nasdaq_ticker_update():
         print("Cancelled.")
         return
 
-    for change in applicable:
-        apply_ticker_change(change)
-
-    print_centered("All ticker changes applied successfully", "-")
+    applied = sum(apply_ticker_change(change) is not None for change in applicable)
+    print_centered(f"{applied} of {len(applicable)} ticker change(s) applied", "-")
 
 
 def _run_figi_reconciliation():
@@ -596,10 +621,8 @@ def _run_figi_reconciliation():
         print("Nothing selected.")
         return
 
-    for c in to_apply:
-        update_ticker_for_cusip(c["cusip"], c["newTicker"])
-
-    print_centered(f"{len(to_apply)} stale ticker(s) updated successfully", "-")
+    updated = sum(update_ticker_for_cusip(c["cusip"], c["newTicker"]) > 0 for c in to_apply)
+    print_centered(f"{updated} of {len(to_apply)} stale ticker(s) updated", "-")
 
 
 def run_delete_fund():

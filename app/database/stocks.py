@@ -125,7 +125,7 @@ def _clear_load_stocks_cache() -> None:
     _load_stocks_cached.cache_clear()
 
 
-load_stocks.cache_clear = _clear_load_stocks_cache  # type: ignore[attr-defined]
+load_stocks.cache_clear = _clear_load_stocks_cache
 
 
 @contextmanager
@@ -350,10 +350,6 @@ def find_cusips_for_ticker(old_ticker: str) -> list[dict[str, str]]:
     stocks_path = Path(_db.DB_FOLDER) / _db.STOCKS_FILE
     matching_stocks: list[dict[str, str]] = []
 
-    if not stocks_path.exists():
-        logger.error("%s not found at %s", _db.STOCKS_FILE, stocks_path)
-        return matching_stocks
-
     with stocks_path.open(encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
@@ -385,10 +381,6 @@ def update_stocks_csv(
     """
     stocks_path = Path(_db.DB_FOLDER) / _db.STOCKS_FILE
 
-    if not stocks_path.exists():
-        logger.error("%s not found", _db.STOCKS_FILE)
-        return 0
-
     from app.stocks.utils.identifiers import normalize_company_name
 
     company = normalize_company_name(new_company) if new_company else None
@@ -412,7 +404,8 @@ def update_stocks_csv(
                     updated_count += 1
                 rows.append(row)
 
-        _write_rows(stocks_path, fieldnames, rows)
+        if updated_count:
+            _write_rows(stocks_path, fieldnames, rows)
 
     return updated_count
 
@@ -476,7 +469,8 @@ def update_quarterly_filings(cusips: list[str], new_ticker: str) -> None:
                 logger.success("Updated %s/%s", quarter, csv_file.name)
 
             except Exception:
-                logger.error("processing %s", csv_file, exc_info=True)
+                logger.error("processing %s", log_safe(csv_file), exc_info=True)
+                raise
 
 
 def update_non_quarterly_filings(cusips: list[str], new_ticker: str) -> int:
@@ -493,6 +487,8 @@ def update_non_quarterly_filings(cusips: list[str], new_ticker: str) -> int:
         int: Number of rows updated.
     """
     nq_path = Path(_db.DB_FOLDER) / _db.LATEST_SCHEDULE_FILINGS_FILE
+    if not nq_path.exists():
+        return 0
 
     try:
         with file_lock(nq_path):
@@ -507,14 +503,14 @@ def update_non_quarterly_filings(cusips: list[str], new_ticker: str) -> int:
 
     except Exception:
         logger.error("processing %s", _db.LATEST_SCHEDULE_FILINGS_FILE, exc_info=True)
-        return 0
+        raise
 
     return updated_count
 
 
-def update_ticker_for_cusip(cusip: str, new_ticker: str, new_company: str | None = None) -> None:
+def update_ticker_for_cusip(cusip: str, new_ticker: str, new_company: str | None = None) -> int:
     """
-    Updates the ticker for a single CUSIP across the entire database.
+    Update a single CUSIP across the database and return the number of stocks.csv rows updated.
 
     This function:
     1. Updates the ticker (and optionally company name) for the specified CUSIP in stocks.csv
@@ -528,17 +524,13 @@ def update_ticker_for_cusip(cusip: str, new_ticker: str, new_company: str | None
     """
     stocks_path = Path(_db.DB_FOLDER) / _db.STOCKS_FILE
 
-    if not stocks_path.exists():
-        logger.error("%s not found", _db.STOCKS_FILE)
-        return
-
     from app.stocks.utils.identifiers import normalize_company_name
 
     # Update stocks.csv — read, check, and write under one lock (avoids the
     # TOCTOU race where a concurrent writer's changes are clobbered).
     replacement_company = normalize_company_name(new_company) if new_company else None
     rows = []
-    found = False
+    updated_count = 0
     old_ticker = None
     company = None
 
@@ -554,12 +546,12 @@ def update_ticker_for_cusip(cusip: str, new_ticker: str, new_company: str | None
                     row["Ticker"] = new_ticker
                     if replacement_company:
                         row["Company"] = replacement_company
-                    found = True
+                    updated_count += 1
                 rows.append(row)
 
-        if not found:
+        if not updated_count:
             logger.error("CUSIP '%s' not found in %s", log_safe(cusip), _db.STOCKS_FILE)
-            return
+            return 0
 
         logger.info(
             "  - CUSIP: %s, Company: %s, Old Ticker: %s -> New Ticker: %s",
@@ -574,6 +566,7 @@ def update_ticker_for_cusip(cusip: str, new_ticker: str, new_company: str | None
     # stocks lock is released first since these don't touch stocks.csv).
     update_quarterly_filings([cusip], new_ticker)
     update_non_quarterly_filings([cusip], new_ticker)
+    return updated_count
 
 
 def update_ticker(
@@ -581,9 +574,9 @@ def update_ticker(
     new_ticker: str,
     new_company: str | None = None,
     new_industry: str | None = None,
-) -> None:
+) -> int:
     """
-    Updates a ticker across the entire database.
+    Update a ticker across the database and return the number of stocks.csv rows updated.
 
     This function:
     1. Finds all CUSIPs associated with the old ticker in stocks.csv
@@ -601,7 +594,7 @@ def update_ticker(
 
     if not matching_stocks:
         logger.error("No stocks found with ticker '%s'", log_safe(old_ticker))
-        return
+        return 0
 
     for stock in matching_stocks:
         logger.info(
@@ -610,6 +603,8 @@ def update_ticker(
 
     cusips = [stock["CUSIP"] for stock in matching_stocks]
 
-    update_stocks_csv(old_ticker, new_ticker, new_company, new_industry)
-    update_quarterly_filings(cusips, new_ticker)
-    update_non_quarterly_filings(cusips, new_ticker)
+    updated_count = update_stocks_csv(old_ticker, new_ticker, new_company, new_industry)
+    if updated_count:
+        update_quarterly_filings(cusips, new_ticker)
+        update_non_quarterly_filings(cusips, new_ticker)
+    return updated_count

@@ -28,6 +28,7 @@ import { HoldingsTreemap } from "@/components/HoldingsTreemap";
 import { useStarred } from "@/hooks/useStarred";
 import { StarButton } from "@/components/StarButton";
 import { SmartScoreBadge } from "@/components/SmartScoreBadge";
+import { useDelistedStocks } from "@/hooks/useDelistedStocks";
 import { TickerLink } from "@/components/EntityLinks";
 import { FaqLink, MetaLine, MetaSep } from "@/components/ui/TextLink";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -237,6 +238,7 @@ export default function StockBrowser() {
   const [sectorFilter, setSectorFilter] = useResearchState<string | null>("value:sector", null);
   const [activeTab, setActiveTab] = useResearchState<string | null>("tab", null);
   const { starred, toggle: toggleStar, isStarred } = useStarred("stock");
+  const delisted = useDelistedStocks();
   const [searchParams, setSearchParams] = useSearchParams();
   // Explicit URL controls take precedence over this session's retained view.
   const industryParam = searchParams.get("industry");
@@ -454,7 +456,8 @@ export default function StockBrowser() {
 
   // Ranked smart-score list: scored rows straight from the quarter analysis
   // (computed on the fly like every other consensus metric) plus 1.0-floor
-  // rows for the rest of the registry, so every ticker is searchable.
+  // rows for the rest of the registry, so every ticker is searchable. A delisted
+  // stock keeps its row but has no score.
   const scoreSorted = useMemo(() => {
     if (!analysisReady) return [];
     const held = new Set(quarterData.map((s) => s.ticker));
@@ -478,15 +481,14 @@ export default function StockBrowser() {
         ownershipDeltaAvg: 0,
         fundConcentrationAvg: 0,
         delta: 0,
-        smartScore: 1.0,
-        scoreBreadth: 0,
-        scoreMomentum: 0,
-        scoreConviction: 0,
+        ...(delisted?.has(s.ticker)
+          ? {}
+          : { smartScore: 1.0, scoreBreadth: 0, scoreMomentum: 0, scoreConviction: 0 }),
       }));
     let list = [...quarterData, ...floor];
     list.sort((a, b) => compareBySmartScore(a, b) || a.ticker.localeCompare(b.ticker));
     return list;
-  }, [analysisReady, quarterData, uniqueStocks]);
+  }, [analysisReady, quarterData, uniqueStocks, delisted]);
 
   const valueRanked = useMemo(
     () =>
@@ -840,9 +842,11 @@ export default function StockBrowser() {
                                       title={s.company}
                                     />
                                   </div>
-                                  <span className={ABOVE_STRETCHED_LINK}>
-                                    <SmartScoreBadge score={s.smartScore ?? 1} size="sm" />
-                                  </span>
+                                  {s.smartScore !== undefined && (
+                                    <span className={ABOVE_STRETCHED_LINK}>
+                                      <SmartScoreBadge score={s.smartScore} size="sm" />
+                                    </span>
+                                  )}
                                   <StarButton
                                     subject={s.ticker}
                                     active={isStarred(s.ticker)}
@@ -971,9 +975,13 @@ export default function StockBrowser() {
                                   />
                                 </span>
                                 <span role="cell" className="p-3 text-right">
-                                  <span className={ABOVE_STRETCHED_LINK}>
-                                    <SmartScoreBadge score={s.smartScore ?? 1} size="sm" />
-                                  </span>
+                                  {s.smartScore !== undefined ? (
+                                    <span className={ABOVE_STRETCHED_LINK}>
+                                      <SmartScoreBadge score={s.smartScore} size="sm" />
+                                    </span>
+                                  ) : (
+                                    <span className="text-muted-foreground">—</span>
+                                  )}
                                 </span>
                                 <span role="cell" className="p-3">
                                   <PercentileBar value={s.scoreBreadth ?? null} />

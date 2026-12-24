@@ -29,7 +29,6 @@ export function MobileNav() {
 
   // Back/forward navigation fires no click, so close the overlay on route changes.
   useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect
     setOpenMobile(false);
     // `setOpenMobile` is a stable setState, so it never re-fires the effect.
   }, [location.pathname, setOpenMobile]);

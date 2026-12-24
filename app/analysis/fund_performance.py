@@ -392,8 +392,10 @@ def rebuild_fund_performance(path: Path | str | None = None) -> str:
     """
     import app.database as _db
     from app.database import FUND_PERFORMANCE_FILE, get_all_quarters, load_fund_holdings
+    from app.database.filing_anomalies import load_filing_register
     from app.database.quarters import load_hedge_funds
 
+    register = load_filing_register()
     loaded: dict[tuple[str, str], pd.DataFrame] = {}
 
     def holdings_for(fund: str, quarter: str) -> pd.DataFrame:
@@ -402,7 +404,7 @@ def rebuild_fund_performance(path: Path | str | None = None) -> str:
         """
         key = (fund, quarter)
         if key not in loaded:
-            loaded[key] = load_fund_holdings(fund, quarter)
+            loaded[key] = load_fund_holdings(fund, quarter, register=register)
         return loaded[key]
 
     market_return = cached_market_return()

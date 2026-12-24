@@ -3,6 +3,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
@@ -62,6 +63,25 @@ class TestOperatorGatingProduction(_IsolatedTargetsMixin):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_model_picker_only_sees_user_providers(self):
+        """
+        Production never advertises the operator's providers, even to a superuser.
+        """
+        self.env_file.write_text("GOOGLE_API_KEY=operator-secret\n", encoding="utf-8")
+        key = SimpleNamespace(id=uuid.uuid4(), provider="groq", encrypted_value="ciphertext")
+        self.override_user(_user(superuser=True))
+        with patch("app.auth.api_keys.list_for_user", AsyncMock(return_value=[key])):
+            response = client.get("/api/ai/providers")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "local": False,
+                "keys": [{"provider": "groq", "id": str(key.id)}],
+                "env": [],
+            },
+        )
+
     def test_get_settings_env_anonymous_401(self):
         """Anonymous callers must not read provider keys in production."""
         resp = client.get("/api/settings/env")
@@ -102,6 +122,17 @@ class TestOperatorGatingProduction(_IsolatedTargetsMixin):
 
 class TestOperatorGatingLocal(_IsolatedTargetsMixin):
     """Local single-user mode (COOKIE_SECURE unset) keeps operator endpoints open."""
+
+    def test_model_picker_uses_local_env_without_disclosing_keys(self):
+        """
+        Only AI provider names, not secrets or unrelated keys, reach the picker.
+        """
+        self.env_file.write_text(
+            "GOOGLE_API_KEY=operator-secret\nFMP_API_KEY=other\n", encoding="utf-8"
+        )
+        response = client.get("/api/ai/providers")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"local": True, "keys": [], "env": ["google"]})
 
     def test_get_settings_env_anonymous_ok(self):
         """The local tool works without any login."""

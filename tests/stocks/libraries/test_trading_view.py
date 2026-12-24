@@ -1,8 +1,9 @@
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 
 from app.stocks.libraries.trading_view import TradingView
+from app.stocks.lookup_status import tracking
 from app.stocks.utils.tradingview_ws import Bar
 
 
@@ -41,6 +42,21 @@ class TestTradingViewPrices(unittest.TestCase):
             with self.subTest(name):
                 mock_bars.return_value = bars
                 self.assertEqual(TradingView.get_avg_price("AAPL", date(2023, 12, 25)), expected)
+
+    def test_old_date_uses_deeper_history_or_stays_retryable_if_truncated(self, mock_bars):
+        """
+        A historical lookup can reach beyond a quarter; truncated bars are not a settled miss.
+        """
+        today = date(2026, 6, 30)
+        bars = [Bar(today - timedelta(days=i), 10, 12, 8, 11) for i in reversed(range(301))]
+        with patch("app.stocks.libraries.trading_view.date") as clock:
+            clock.today.return_value = today
+            mock_bars.side_effect = lambda _ticker, _interval, count, _exchanges: bars[-count:]
+            with self.subTest("available"):
+                self.assertEqual(TradingView.get_avg_price("AAA", bars[0].day), 10)
+            with self.subTest("truncated"), tracking() as lookup:
+                self.assertIsNone(TradingView.get_avg_price("AAA", date(2024, 1, 1)))
+                self.assertTrue(lookup.failed)
 
     def test_year_to_date_history_leaves_out_last_year(self, mock_bars):
         """

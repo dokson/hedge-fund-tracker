@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import current_active_verified_user
 from app.db.models import StarredItem, StarredItemType, User
@@ -89,20 +90,27 @@ def _to_out(row: StarredItem) -> StarredItemOut:
 
 @router.get("", response_model=list[StarredItemOut])
 async def list_starred(
-    type: StarredItemType | None = None,  # noqa: A002 — query name reads natural
+    type: StarredItemType | None = None,
     user: User = Depends(current_active_verified_user),
 ) -> list[StarredItemOut]:
     """
     List the user's stars, optionally filtered by item_type. Newest first.
     """
-    stmt = select(StarredItem).where(StarredItem.user_id == user.id)
-    if type is not None:
-        stmt = stmt.where(StarredItem.item_type == type)
-    stmt = stmt.order_by(StarredItem.starred_at.desc())
-
     async with AsyncSessionLocal() as session:
-        rows = (await session.execute(stmt)).scalars().all()
-        return [_to_out(r) for r in rows]
+        return await list_starred_for_user(session, user, type)
+
+
+async def list_starred_for_user(
+    session: AsyncSession, user: User, item_type: StarredItemType | None = None
+) -> list[StarredItemOut]:
+    """
+    Fetch only this user's starred items for the list and account export.
+    """
+    stmt = select(StarredItem).where(StarredItem.user_id == user.id)
+    if item_type is not None:
+        stmt = stmt.where(StarredItem.item_type == item_type)
+    rows = (await session.execute(stmt.order_by(StarredItem.starred_at.desc()))).scalars()
+    return [_to_out(row) for row in rows]
 
 
 @router.post(

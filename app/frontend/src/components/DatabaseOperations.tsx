@@ -1,7 +1,8 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getStocks } from "@/lib/dataService";
-import { parseSSEEvent } from "@/lib/aiClient";
+import { _readSSEStream, responseError } from "@/lib/aiClient";
+import { announce } from "@/lib/announce";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/Field";
@@ -103,7 +104,6 @@ function StatusBadge({ status }: { status: JobStatus }) {
   if (status === "idle") return null;
   return (
     <StatusChip
-      role="status"
       tone={status === "running" ? "warning" : status === "success" ? "positive" : "negative"}
     >
       {status === "running" && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
@@ -179,34 +179,11 @@ export default function DatabaseOperations() {
           body: JSON.stringify(params),
           signal: abortController.signal,
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        if (!res.body) throw new Error("Response body is not readable");
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let finalMessage = "Completed successfully";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-          for (const line of lines) {
-            if (!line.startsWith("data: ")) continue;
-            const event = parseSSEEvent(line.slice(6));
-            if (!event) continue;
-            if (event.type === "log") addLog(event.text);
-            else if (event.type === "result") {
-              if (typeof event.data === "string") finalMessage = event.data;
-              break;
-            } else throw new Error(event.message);
-          }
-        }
-
-        setStates((prev) => ({ ...prev, [op.id]: { status: "success", message: finalMessage } }));
-        toast.success(`${op.title} completed`);
+        if (!res.ok) throw await responseError(res);
+        const message = await _readSSEStream(res, addLog);
+        if (typeof message !== "string" || !message) throw new Error("Missing operation result");
+        setStates((prev) => ({ ...prev, [op.id]: { status: "success", message } }));
+        announce(message);
       } else {
         const res = await fetch(`${API_BASE}${op.endpoint}`, {
           method: "POST",
@@ -214,7 +191,7 @@ export default function DatabaseOperations() {
           body: JSON.stringify(params),
           signal: abortController.signal,
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw await responseError(res);
         const data: unknown = await res.json();
         const message =
           typeof data === "object" &&
@@ -234,7 +211,7 @@ export default function DatabaseOperations() {
         : errMsg;
       setStates((prev) => ({ ...prev, [op.id]: { status: "error", message: msg } }));
       addLog(msg);
-      toast.error(`${op.title} failed`, { description: msg });
+      announce(`${op.title} failed. ${msg}`);
     }
   }, []);
 
@@ -483,12 +460,18 @@ export default function DatabaseOperations() {
             <DialogDescription>
               {activeIsRunning
                 ? "Operation in progress. Closing is disabled until it completes."
-                : "Operation completed. You can close this dialog."}
+                : activeOp?.streamable || activeState?.status === "error"
+                  ? activeState?.message
+                  : "Operation completed. You can close this dialog."}
             </DialogDescription>
           </DialogHeader>
 
           {activeOp?.streamable ? (
-            <TerminalOutput lines={activeLogs} running={activeIsRunning} />
+            <TerminalOutput
+              lines={activeLogs}
+              running={activeIsRunning}
+              failed={activeState?.status === "error"}
+            />
           ) : (
             <Panel title="Output" className="bg-background">
               <div

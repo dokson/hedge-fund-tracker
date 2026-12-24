@@ -19,9 +19,18 @@ const MOCK_SECTOR_HIERARCHY_CSV = `"Sector","Industry"
 "Technology","Consumer Electronics"
 `;
 
+let delistedCsv = "";
+
 function mockFetch(url: string, _init?: RequestInit): Promise<Response> {
   const urlStr = typeof url === "string" ? url : "";
 
+  if (urlStr.includes("delisted_stocks.csv")) {
+    return Promise.resolve(
+      new Response(
+        `Ticker,Company,Date,Exchange,Security,Reason,Effective,Details,Filing\n${delistedCsv}`,
+      ),
+    );
+  }
   if (urlStr.includes("stocks.csv")) {
     return Promise.resolve(
       new Response(MOCK_STOCKS_CSV, { headers: { "Content-Type": "text/csv" } }),
@@ -59,6 +68,7 @@ function mockFetch(url: string, _init?: RequestInit): Promise<Response> {
 describe("runQuarterAnalysis", () => {
   beforeEach(() => {
     clearCache();
+    delistedCsv = "";
     vi.stubGlobal("fetch", mockFetch);
   });
 
@@ -95,6 +105,19 @@ describe("runQuarterAnalysis", () => {
 
     // Fund A: $4M, Fund B: $6M → total $10M
     expect(aapl!.totalValue).toBeCloseTo(10_000_000, -3);
+  });
+
+  it("takes the score off a delisted stock without moving anyone else's", async () => {
+    const before = await runQuarterAnalysis("2025Q1");
+    clearCache();
+    delistedCsv = "TSLA,Tesla Inc,2025-05-01,,,,,,https://www.sec.gov/x";
+    const after = await runQuarterAnalysis("2025Q1");
+
+    const score = (rows: typeof before, ticker: string) =>
+      rows.find((r) => r.ticker === ticker)?.smartScore;
+    expect(score(before, "TSLA")).toBeTypeOf("number");
+    expect(score(after, "TSLA")).toBeUndefined();
+    expect(score(after, "AAPL")).toBe(score(before, "AAPL"));
   });
 
   it("should compute total delta value across all funds", async () => {

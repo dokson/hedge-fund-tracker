@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Any
 
 from app.analysis.fund_performance import (
@@ -13,6 +14,7 @@ from app.analysis.fund_performance import (
     tracked_universe_prices,
 )
 from app.database import load_fund_holdings
+from app.database.filing_anomalies import load_filing_register
 from app.utils.logger import get_logger
 from app.utils.strings import get_previous_quarter
 
@@ -88,15 +90,14 @@ class PerformanceEvaluator:
         """
         prev_quarter = get_previous_quarter(target_quarter)
 
-        df_prev = load_fund_holdings(fund_name, prev_quarter)
+        holdings = partial(load_fund_holdings, register=load_filing_register())
+        df_prev = holdings(fund_name, prev_quarter)
         if df_prev.empty:
             return {"error": f"Missing data for {fund_name} in {prev_quarter} (Start of quarter)."}
-        df_target = load_fund_holdings(fund_name, target_quarter)
+        df_target = holdings(fund_name, target_quarter)
 
         factors = (split_factors_fn or registry_split_factors())(prev_quarter, target_quarter)
-        universe = (universe_prices_fn or tracked_universe_prices(load_fund_holdings))(
-            target_quarter
-        )
+        universe = (universe_prices_fn or tracked_universe_prices(holdings))(target_quarter)
         df_eval = position_returns(
             df_prev,
             df_target,
@@ -125,6 +126,7 @@ class PerformanceEvaluator:
         total_end_value = total_start_value * (1 + fraction)
         df_eval["Return"] = df_eval["Return"] * 100
         df_eval["Weighted_Return"] = df_eval["Weight"] * df_eval["Return"]
+        df_eval["Weight"] = df_eval["Weight"] * 100
 
         top_contributors = (
             df_eval.sort_values(by="Weighted_Return", ascending=False)

@@ -84,6 +84,17 @@ class TestEnvEndpoints(unittest.TestCase):
         self.assertEqual(resp.status_code, 422)
         self.assertIn("MASTER_KEY=kek-value", self.env.read_text(encoding="utf-8"))
 
+    def test_malformed_json_is_a_client_error(self):
+        """
+        Bad JSON must not trigger an internal error or overwrite the settings.
+        """
+        with patch("app.api.settings.ENV_FILE", self.env):
+            response = TestClient(app, raise_server_exceptions=False).put(
+                "/api/settings/env", content=b'{"GROQ_API_KEY":'
+            )
+        self.assertEqual(response.status_code, 422)
+        self.assertFalse(self.env.exists())
+
     def test_put_env_rejects_invalid_input_without_writing(self):
         """
         A non-object body, invalid key or newline injection must not create an env file.

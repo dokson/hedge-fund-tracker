@@ -1,5 +1,4 @@
 import unittest
-from unittest.mock import patch
 
 import pandas as pd
 
@@ -89,6 +88,18 @@ class TestXmlProcessor(unittest.TestCase):
 
         self.assertIsInstance(df, pd.DataFrame)
         self.assertTrue(df.empty)
+
+    def test_a_stray_byte_does_not_lose_the_filing(self):
+        """
+        Some filers declare UTF-8 and paste a Windows-1252 apostrophe into a name.
+        """
+        table = (
+            '<?xml version="1.0" encoding="UTF-8"?><informationTable>'
+            + _info("MOODY~S CORP", "615369105", 1000, 10)
+            + "</informationTable>"
+        )
+        df = xml_to_dataframe_13f(table.encode().replace(b"~", b"\x92"))
+        self.assertEqual(list(df["CUSIP"]), ["615369105"])
 
     def test_xml_to_dataframe_13f_full_dollars_no_scaling(self):
         """
@@ -441,7 +452,6 @@ class TestXmlToDataframeSchedule(unittest.TestCase):
         self.assertEqual(df.iloc[0]["Shares"], 0)
 
 
-@patch("app.scraper.xml_processor.TickerResolver.assign_cusip", side_effect=lambda df: df)
 class TestXmlToDataframe4(unittest.TestCase):
     FORM4_XML = """
     <ownershipDocument>
@@ -470,7 +480,7 @@ class TestXmlToDataframe4(unittest.TestCase):
     </ownershipDocument>
     """
 
-    def test_parses_final_holding_and_owner(self, _assign):
+    def test_parses_final_holding_and_owner(self):
         """
         Form 4 yields the post-transaction share count for the reporting
         owner with normalized ticker and parsed period-of-report date.
@@ -487,7 +497,10 @@ class TestXmlToDataframe4(unittest.TestCase):
         self.assertEqual(row["Owner"], "JANE INSIDER")
         self.assertEqual(row["Date"], pd.Timestamp("2026-04-10"))
 
-    def test_comma_grouped_shares_are_parsed_and_garbage_skips_only_the_item(self, _assign):
+    def test_comma_grouped_shares_are_parsed_and_garbage_skips_only_the_item(self):
+        """
+        Invalid shares suppress only the affected item.
+        """
         for text, expected in (("12,000", 12000), ("see footnote", 0)):
             with self.subTest(text=text):
                 xml = self.FORM4_XML.replace("<value>12000</value>", f"<value>{text}</value>")
@@ -495,7 +508,7 @@ class TestXmlToDataframe4(unittest.TestCase):
                 self.assertEqual(len(df), 1)
                 self.assertEqual(df.iloc[0]["Shares"], expected)
 
-    def test_sums_direct_and_indirect_holdings(self, _assign):
+    def test_sums_direct_and_indirect_holdings(self):
         """
         Holdings under distinct ownership natures (direct + indirect) are
         summed into the owner's total post-transaction position.
@@ -546,7 +559,10 @@ class TestXmlToDataframe4(unittest.TestCase):
             return xml.replace("<nonDerivativeTable>", "<nonDerivativeTable>" + holding)
         return xml.replace("</nonDerivativeTable>", holding + "</nonDerivativeTable>")
 
-    def test_common_stock_excludes_preferred_holdings_in_either_order(self, _assign):
+    def test_common_stock_excludes_preferred_holdings_in_either_order(self):
+        """
+        The common position never includes preferred shares.
+        """
         for title, before in (
             ("Series A Preferred Stock", False),
             ("Convertible Preferred Stock", True),
@@ -557,7 +573,10 @@ class TestXmlToDataframe4(unittest.TestCase):
                 )
                 self.assertEqual(xml_to_dataframe_4(xml).iloc[0]["Shares"], 12000)
 
-    def test_plain_common_or_class_a_wins_over_class_b_listed_first(self, _assign):
+    def test_plain_common_or_class_a_wins_over_class_b_listed_first(self):
+        """
+        Class order must not select the unlisted share class.
+        """
         for title in ("Class A Common Stock", "Common Stock"):
             with self.subTest(title=title):
                 xml = self._with_titled_holding(
@@ -566,7 +585,7 @@ class TestXmlToDataframe4(unittest.TestCase):
                 with self.assertLogs("app.scraper.xml_processor", level="WARNING"):
                     self.assertEqual(xml_to_dataframe_4(xml).iloc[0]["Shares"], 12000)
 
-    def test_without_class_a_the_first_common_class_is_kept(self, _assign):
+    def test_without_class_a_the_first_common_class_is_kept(self):
         """
         With neither plain common nor Class A, the first common class listed is kept.
         """
@@ -576,7 +595,7 @@ class TestXmlToDataframe4(unittest.TestCase):
 
         self.assertEqual(xml_to_dataframe_4(xml).iloc[0]["Shares"], 12000)
 
-    def test_title_wording_variants_of_one_class_are_summed(self, _assign):
+    def test_title_wording_variants_of_one_class_are_summed(self):
         """
         The same common class written with and without its par value is one
         security, so its direct and indirect positions are still summed.

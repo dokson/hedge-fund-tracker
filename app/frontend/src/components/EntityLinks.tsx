@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getHedgeFunds } from "@/lib/dataService";
 import { CompanyLogo } from "@/components/CompanyLogo";
+import { DelistedChip } from "@/components/DelistedChip";
 import { FundLogo } from "@/components/FundLogo";
 import { LogoPlate } from "@/components/LogoPlate";
 import { StarButton } from "@/components/StarButton";
@@ -125,6 +126,7 @@ export function TickerLink({
         </LogoPlate>
       )}
       <span className="whitespace-nowrap">{ticker}</span>
+      <DelistedChip ticker={ticker} />
     </Link>
   );
 }

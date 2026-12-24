@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AI_PROVIDERS } from "@/lib/aiClient";
+import { AI_PROVIDERS, getConfiguredProviders, type ProviderAccess } from "@/lib/aiClient";
 import { IDENTIFIER_INPUT } from "@/lib/forms";
 import {
   getModels,
@@ -52,8 +52,7 @@ import { DIALOG_AUTOFOCUS } from "@/lib/dialog";
 export default function AISettingsPage() {
   usePageMeta({
     title: pageTitle("AI Settings"),
-    description:
-      "Local configuration for the AI features: provider API keys and the model catalogue used by ranking and due diligence.",
+    description: "Provider API keys and the model catalogue used by ranking and due diligence.",
     canonical: canonicalUrl(ROUTES.aiSettings),
   });
 
@@ -95,6 +94,9 @@ const CLIENT_TO_PROVIDER_ID: Record<string, string> = {
 };
 
 function APIKeysTab() {
+  const [access, setAccess] = useState<ProviderAccess | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState(false);
   const [envKeys, setEnvKeys] = useState<Record<string, string>>({});
   const [visible, setVisible] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -109,49 +111,67 @@ function APIKeysTab() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`${API_BASE}/api/settings/env`, { signal: controller.signal })
-      .then((r) => r.json())
-      .then((data: Record<string, string>) => {
-        setEnvKeys(data);
-        const init: Record<string, string> = {};
-        for (const p of AI_PROVIDERS) init[p.id] = data[p.envKey] || "";
-        setDrafts(init);
+    const { signal } = controller;
+    void getConfiguredProviders(signal)
+      .then(async (providers) => {
+        if (providers.local) {
+          const res = await fetch(`${API_BASE}/api/settings/env`, { signal, cache: "no-store" });
+          if (!res.ok) throw new Error("Failed to load local API keys");
+          setEnvKeys(await res.json());
+        }
+        setAccess(providers);
       })
-      .catch(() => {});
+      .catch((error: unknown) => {
+        if (!signal.aborted) {
+          setLoadError(error instanceof Error ? error.message : "Failed to load provider access");
+        }
+      });
     return () => controller.abort();
   }, []);
 
-  const configuredProviders = AI_PROVIDERS.map((provider) => ({
-    provider,
-    hasKey: Boolean(envKeys[provider.envKey]),
-  }));
+  if (loadError) return <p className="text-sm text-negative">{loadError}</p>;
+  if (!access) return <LoadingState message="Loading provider access…" size="sm" />;
+
+  const configuredProviders = AI_PROVIDERS.map((provider) => {
+    const stored = access.keys.find((key) => key.provider === provider.id);
+    return { provider, stored, hasKey: Boolean(stored || envKeys[provider.envKey]) };
+  });
 
   const toggleVisibility = (id: string) => setVisible((prev) => ({ ...prev, [id]: !prev[id] }));
 
-  // Send only what changed: the server merges into .env and owns every key it
-  // does not expose, so the deployment secrets never round-trip through here.
-  const saveToEnv = async (updates: Record<string, string>) => {
-    await fetch(`${API_BASE}/api/settings/env`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(updates),
-    });
-    setEnvKeys((prev) => {
-      const next = { ...prev, ...updates };
-      for (const [key, value] of Object.entries(updates)) {
-        if (!value) delete next[key];
-      }
-      return next;
-    });
-  };
-
-  const handleSave = async (provider: (typeof AI_PROVIDERS)[number]) => {
-    const key = drafts[provider.id]?.trim() || "";
+  const saveKey = async (provider: (typeof AI_PROVIDERS)[number], value: string) => {
+    setSaving(true);
     try {
-      await saveToEnv({ [provider.envKey]: key });
-      toast.success(key ? `API key saved for ${provider.name}` : "API key removed");
+      const stored = access.keys.find((key) => key.provider === provider.id);
+      if (stored) {
+        const res = await fetch(`${API_BASE}/api/me/api-keys/${stored.id}`, { method: "DELETE" });
+        if (!res.ok) throw new Error();
+        setAccess({ ...access, keys: access.keys.filter((key) => key.id !== stored.id) });
+      } else if (access.local) {
+        const res = await fetch(`${API_BASE}/api/settings/env`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ [provider.envKey]: value }),
+        });
+        if (!res.ok) throw new Error();
+        setEnvKeys((prev) => ({ ...prev, [provider.envKey]: value }));
+      } else {
+        const res = await fetch(`${API_BASE}/api/me/api-keys`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: provider.id, plaintext: value }),
+        });
+        if (!res.ok) throw new Error();
+        const key: ProviderAccess["keys"][number] = await res.json();
+        setAccess({ ...access, keys: [key, ...access.keys] });
+      }
+      setDrafts((prev) => ({ ...prev, [provider.id]: "" }));
+      setVisible((prev) => ({ ...prev, [provider.id]: false }));
+      toast.success(value ? `API key saved for ${provider.name}` : "API key removed");
     } catch {
-      toast.error("Failed to save key");
+      toast.error(value ? "Failed to save key" : "Failed to remove key");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -162,13 +182,7 @@ function APIKeysTab() {
 
   const handleConfirmDelete = async () => {
     if (!providerToDelete) return;
-    setDrafts((prev) => ({ ...prev, [providerToDelete.id]: "" }));
-    try {
-      await saveToEnv({ [providerToDelete.envKey]: "" });
-      toast.success("API key removed");
-    } catch {
-      toast.error("Failed to remove key");
-    }
+    await saveKey(providerToDelete, "");
     setDeleteDialogOpen(false);
     setProviderToDelete(null);
   };
@@ -178,8 +192,9 @@ function APIKeysTab() {
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted-foreground">
-        Keys are saved to your local <code className="font-mono text-xs">.env</code> file, which is
-        not tracked by Git.
+        {access.local
+          ? "New keys are saved to your local .env file, which is not tracked by Git."
+          : "Keys are encrypted for your account and cannot be viewed after saving."}
       </p>
 
       {IS_GH_PAGES_MODE && (
@@ -247,11 +262,9 @@ function APIKeysTab() {
       >
         <div className="space-y-2 text-sm text-muted-foreground">
           <p>
-            This will permanently delete the key from the{" "}
-            <code className="font-mono bg-muted px-1 py-0.5 text-xs">.env</code> file on disk. Since{" "}
-            <code className="font-mono bg-muted px-1 py-0.5 text-xs">.env</code> is not tracked by
-            Git, <strong className="text-foreground">this operation cannot be undone</strong>: the
-            key cannot be recovered from version history.
+            {access.keys.some((key) => key.provider === providerToDelete?.id)
+              ? "This revokes the active key for your account."
+              : "This permanently removes the key from your local .env file."}
           </p>
           <p>Make sure you have a copy of the key before proceeding.</p>
         </div>
@@ -261,7 +274,7 @@ function APIKeysTab() {
       <div className="space-y-3">
         <h2 className="section-title">API Keys</h2>
 
-        {configuredProviders.map(({ provider, hasKey }) => {
+        {configuredProviders.map(({ provider, hasKey, stored }) => {
           const isVisible = visible[provider.id] || false;
           const draft = drafts[provider.id] || "";
 
@@ -288,9 +301,11 @@ function APIKeysTab() {
             >
               <div className="p-3 space-y-3">
                 <Field label={`${provider.name} API key`} htmlFor={`api-key-${provider.id}`}>
-                  <code className="break-all text-xs font-mono text-muted-foreground">
-                    {provider.envKey}
-                  </code>
+                  {access.local && !stored && (
+                    <code className="break-all text-xs font-mono text-muted-foreground">
+                      {provider.envKey}
+                    </code>
+                  )}
                   <div className="flex gap-2">
                     <div className="relative min-w-0 flex-1">
                       <Input
@@ -299,7 +314,7 @@ function APIKeysTab() {
                         type={isVisible ? "text" : "password"}
                         value={
                           hasKey
-                            ? isVisible
+                            ? isVisible && !stored
                               ? envKeys[provider.envKey] || ""
                               : "••••••••••••"
                             : draft
@@ -318,16 +333,18 @@ function APIKeysTab() {
                         className="h-10 pr-11 font-mono text-xs"
                         autoComplete="off"
                         spellCheck={false}
-                        readOnly={hasKey}
+                        readOnly={hasKey || saving}
                       />
-                      <button
-                        type="button"
-                        onClick={() => toggleVisibility(provider.id)}
-                        aria-label={isVisible ? "Hide API key" : "Show API key"}
-                        className="absolute right-0 top-0 h-10 w-10 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        {isVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
+                      {!stored && (
+                        <button
+                          type="button"
+                          onClick={() => toggleVisibility(provider.id)}
+                          aria-label={isVisible ? "Hide API key" : "Show API key"}
+                          className="absolute right-0 top-0 h-10 w-10 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {isVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      )}
                     </div>
 
                     {hasKey ? (
@@ -335,6 +352,7 @@ function APIKeysTab() {
                         variant="outline"
                         size="icon"
                         onClick={() => handleDeleteRequest(provider)}
+                        disabled={saving}
                         title="Remove key"
                         aria-label={`Remove ${provider.name} key`}
                         className="h-10 w-10 shrink-0 text-negative hover:text-negative"
@@ -345,11 +363,11 @@ function APIKeysTab() {
                       <Button
                         variant={draft.trim() ? "default" : "outline"}
                         size="icon"
-                        onClick={() => handleSave(provider)}
+                        onClick={() => saveKey(provider, draft.trim())}
                         title="Save key"
                         aria-label={`Save ${provider.name} key`}
                         className="h-10 w-10 shrink-0"
-                        disabled={!draft.trim()}
+                        disabled={saving || !draft.trim() || IS_GH_PAGES_MODE}
                       >
                         <Save className="h-4 w-4" />
                       </Button>

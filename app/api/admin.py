@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
-from app.api.common import _require_cusip, _require_ticker
+from app.api.common import _json_object, _require_cusip, _require_ticker
 from app.api.sse import _make_sse_stream
 from app.auth.dependencies import require_local_or_superuser
 
@@ -26,19 +26,6 @@ if TYPE_CHECKING:
 
 # Fetch jobs and database corrections are operator-only in a production posture.
 router = APIRouter(tags=["admin"], dependencies=[Depends(require_local_or_superuser)])
-
-
-async def _json_object(request: Request) -> dict[str, object]:
-    """
-    Parse the request body as a JSON object, rejecting anything else with 422.
-    """
-    try:
-        body = await request.json()
-    except ValueError:
-        raise HTTPException(status_code=422, detail="Request body must be valid JSON") from None
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=422, detail="Request body must be a JSON object")
-    return body
 
 
 def _optional_str(body: dict[str, object], key: str) -> str | None:
@@ -53,15 +40,21 @@ def _optional_str(body: dict[str, object], key: str) -> str | None:
     return value.strip() or None
 
 
+def _update_all() -> str:
+    """
+    Report actual writes; an up-to-date database may need none.
+    """
+    from database.updater import run_all_funds_report
+
+    return f"Saved {run_all_funds_report()} new 13F report(s)."
+
+
 @router.post("/api/update-all")
 def update_all() -> dict[str, str]:
     """
     Regenerate all 13F reports (blocking; runs in a threadpool worker).
     """
-    from database.updater import run_all_funds_report
-
-    run_all_funds_report()
-    return {"message": "All 13F reports generated successfully"}
+    return {"message": _update_all()}
 
 
 @router.post("/api/update-all/stream")
@@ -69,11 +62,22 @@ async def update_all_stream() -> StreamingResponse:
     """
     Regenerate all 13F reports, streaming progress over SSE.
     """
-    from database.updater import run_all_funds_report
+    return _make_sse_stream(_update_all)
 
-    return _make_sse_stream(
-        lambda: (run_all_funds_report(), "All 13F reports generated successfully")[1]
-    )
+
+def _fetch_nq() -> str:
+    """
+    Distinguish a failed save from a saved file with stale funds.
+    """
+    from database.updater import run_fetch_nq_filings
+
+    outcome = run_fetch_nq_filings()
+    if not outcome.saved:
+        raise HTTPException(status_code=500, detail="Non-quarterly filings were not saved.")
+    message = f"Saved {outcome.rows_saved} new non-quarterly filing row(s)."
+    if outcome.failed_funds:
+        message += f" Fetch failed; kept previous data for: {', '.join(outcome.failed_funds)}."
+    return message
 
 
 @router.post("/api/fetch-nq")
@@ -81,10 +85,7 @@ def fetch_nq() -> dict[str, str]:
     """
     Fetch the latest non-quarterly (13D/G, Form 4) filings (blocking; threadpool).
     """
-    from database.updater import run_fetch_nq_filings
-
-    run_fetch_nq_filings()
-    return {"message": "Non-quarterly filings fetched successfully"}
+    return {"message": _fetch_nq()}
 
 
 @router.post("/api/fetch-nq/stream")
@@ -92,11 +93,7 @@ async def fetch_nq_stream() -> StreamingResponse:
     """
     Fetch the latest non-quarterly filings, streaming progress over SSE.
     """
-    from database.updater import run_fetch_nq_filings
-
-    return _make_sse_stream(
-        lambda: (run_fetch_nq_filings(), "Non-quarterly filings fetched successfully")[1]
-    )
+    return _make_sse_stream(_fetch_nq)
 
 
 @router.post("/api/update-ticker")
@@ -110,7 +107,8 @@ async def update_ticker_endpoint(request: Request) -> dict[str, str]:
     old_ticker = _require_ticker(_optional_str(body, "old_ticker"))
     new_ticker = _require_ticker(_optional_str(body, "new_ticker"))
     new_company = _optional_str(body, "new_company")
-    await run_in_threadpool(update_ticker, old_ticker, new_ticker, new_company=new_company)
+    if not await run_in_threadpool(update_ticker, old_ticker, new_ticker, new_company=new_company):
+        raise HTTPException(status_code=404, detail=f"Ticker {old_ticker} not found")
     return {"message": f"Ticker updated: {old_ticker} → {new_ticker}"}
 
 
@@ -125,7 +123,10 @@ async def update_cusip_ticker_endpoint(request: Request) -> dict[str, str]:
     cusip = _require_cusip(_optional_str(body, "cusip"))
     new_ticker = _require_ticker(_optional_str(body, "new_ticker"))
     new_company = _optional_str(body, "new_company")
-    await run_in_threadpool(update_ticker_for_cusip, cusip, new_ticker, new_company=new_company)
+    if not await run_in_threadpool(
+        update_ticker_for_cusip, cusip, new_ticker, new_company=new_company
+    ):
+        raise HTTPException(status_code=404, detail=f"CUSIP {cusip} not found")
     return {"message": f"CUSIP {cusip} ticker updated to {new_ticker}"}
 
 

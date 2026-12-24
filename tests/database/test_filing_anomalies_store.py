@@ -344,6 +344,18 @@ class TestRegisterOnDisk(unittest.TestCase):
         )
         self.assertEqual(corrections_for("Segra", "2026Q1"), {})
 
+    def test_unreadable_register_is_not_replaced(self):
+        """
+        A scan cannot discard earlier decisions when the register is truncated.
+        """
+        path = self.folder / "filing_anomalies.csv"
+        with path.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write('"unfinished')
+        original = path.read_bytes()
+        with self.assertRaises(pd.errors.ParserError):
+            save_filing_anomalies([])
+        self.assertEqual(path.read_bytes(), original)
+
     def test_save_keeps_decisions_and_adds_findings(self):
         """
         A scan written to disk preserves the corrected row.

@@ -25,6 +25,7 @@ select = [
   "PTH", # flake8-use-pathlib
   "N", # pep8-naming
   "G", # flake8-logging-format — no f-string / .format in logger calls; forces lazy %-formatting
+  "RUF100", # unused-noqa: a suppression that no longer hides anything
   "PLW1514", # unspecified-encoding: text I/O must not depend on the OS locale
 ]
 # Opt in to the preview rules listed above only, not to every preview rule.

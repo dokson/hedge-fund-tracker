@@ -66,7 +66,7 @@ class TestTickerCascade(unittest.TestCase):
         Renaming a ticker rewrites every matching CUSIP in stocks.csv, the
         quarterly filing and non_quarterly.csv, leaving other tickers intact.
         """
-        update_ticker("OLD", "NEW", new_company="New Corp")
+        self.assertEqual(update_ticker("OLD", "NEW", new_company="New Corp"), 2)
 
         with self.subTest(field="Ticker"):
             self.assertCountEqual(
@@ -107,7 +107,7 @@ class TestTickerCascade(unittest.TestCase):
         """
         A single-CUSIP rename leaves the ticker's other CUSIPs untouched.
         """
-        update_ticker_for_cusip("C1", "SOLO")
+        self.assertEqual(update_ticker_for_cusip("C1", "SOLO"), 1)
 
         self.assertCountEqual(self._stocks_rows(), [("C1", "SOLO"), ("C2", "OLD"), ("C3", "KEEP")])
         quarter_text = (self.root / "2025Q1" / "FundA.csv").read_text(encoding="utf-8")
@@ -190,11 +190,26 @@ class TestTickerCascade(unittest.TestCase):
             lambda: update_quarterly_filings(["C1"], "NEW"),
         )
 
+    def test_failed_filing_write_does_not_report_success(self):
+        """
+        A master edit alone isn't a successful cascade if a filing cannot be written.
+        """
+        for cusip in ("C1", "C2"):
+            with (
+                self.subTest(cusip=cusip),
+                patch("app.database.stocks._write_rows", side_effect=[None, OSError("disk full")]),
+                self.assertRaises(OSError),
+            ):
+                update_ticker_for_cusip(cusip, "NEW")
+
     def test_update_unknown_ticker_is_a_noop(self):
         """
         Renaming a ticker that doesn't exist changes nothing.
         """
-        update_ticker("GHOST", "NEW")
+        with self.subTest(target="ticker"):
+            self.assertEqual(update_ticker("GHOST", "NEW"), 0)
+        with self.subTest(target="cusip"):
+            self.assertEqual(update_ticker_for_cusip("UNKNOWN", "NEW"), 0)
 
         self.assertCountEqual(self._stocks_rows(), [("C1", "OLD"), ("C2", "OLD"), ("C3", "KEEP")])
 

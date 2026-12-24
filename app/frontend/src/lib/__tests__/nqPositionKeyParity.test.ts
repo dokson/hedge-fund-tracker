@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { latestNQPerPosition, nqPositionKey } from "../data/nonQuarterly";
+import { latestNQPerPosition, nqPositionKey } from "../data/disclosures";
 import type { NonQuarterlyFiling } from "../data/types";
 
 const here = dirname(fileURLToPath(import.meta.url));

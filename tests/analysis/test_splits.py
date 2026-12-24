@@ -1,16 +1,21 @@
+import tempfile
 import unittest
 from datetime import date
+from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
 
 from app.analysis.splits import (
+    _paced,
     detect_splits,
     factors_between,
     rebuild_split_registry,
     splits_for_transition,
     unregistered_splits,
 )
+from app.database.splits import load_split_factors
+from scripts import gen_splits
 
 
 def _position(fund, cusip, shares, price, shares_previous, price_previous):
@@ -259,6 +264,40 @@ class TestSplitsForTransition(unittest.TestCase):
         self.assertEqual(looked_up, [])
 
 
+class TestProviderPacing(unittest.TestCase):
+    def test_slow_and_failed_lookups_count_towards_spacing(self):
+        """
+        A failed lookup stays unknown and a slow one doesn't incur a second full wait.
+        """
+        clock = 0.0
+        starts = []
+
+        def advance(seconds):
+            """
+            Simulate elapsed time without waiting.
+            """
+            nonlocal clock
+            clock += seconds
+
+        def provider(ticker):
+            """
+            Record real request starts, including the failed first request.
+            """
+            starts.append(clock)
+            advance(0.25 if ticker == "AAA" else 2.0)
+            return None if ticker == "AAA" else []
+
+        with patch("app.analysis.splits.time") as timer:
+            timer.monotonic.side_effect = lambda: clock
+            timer.sleep.side_effect = advance
+            lookup = _paced(provider, 1.0)
+            self.assertIsNone(lookup("AAA"))
+            self.assertIsNone(lookup("AAA"))
+            self.assertEqual(lookup("BBB"), [])
+            lookup("CCC")
+        self.assertEqual(starts, [0.0, 1.0, 3.0])
+
+
 class TestIncrementalRebuild(unittest.TestCase):
     QUARTERS = ["2025Q4", "2026Q1", "2026Q2"]
 
@@ -318,10 +357,71 @@ class TestFundScopedScan(unittest.TestCase):
             return [(date(2026, 5, 8), 2.0)]
 
         with patch("app.analysis.splits._quarter_positions", self._positions):
-            found = rebuild_split_registry(provider=provider, funds=["Alpha"])
+            found, _ = rebuild_split_registry(provider=provider, funds=["Alpha"])
 
         self.assertEqual(asked, ["AAA"])
         self.assertEqual([(row["CUSIP"], row["Factor"]) for row in found], [("AAA", 2.0)])
+
+
+class TestSplitCommand(unittest.TestCase):
+    def setUp(self):
+        """
+        Alpha's split predates the latest quarter, when it no longer filed.
+        """
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("app.database.DB_FOLDER", str(self.root)))
+        self.enterContext(
+            patch(
+                "app.stocks.libraries.yfinance.YFinance.get_splits",
+                return_value=[(date(2026, 2, 2), 2.0)],
+            )
+        )
+        (self.root / "hedge_funds.csv").write_text(
+            "Fund,CIK\nAlpha,1\nBeta,2\n", encoding="utf-8", newline="\n"
+        )
+        for quarter, shares in (("2025Q4", 100), ("2026Q1", 200), ("2026Q2", 200)):
+            folder = self.root / quarter
+            folder.mkdir()
+            for fund in ["Beta"] if quarter == "2026Q2" else ["Alpha", "Beta"]:
+                (folder / f"{fund}.csv").write_text(
+                    f"CUSIP,Ticker,Shares,Value\nABC000001,ABC,{shares},10000\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+
+    def test_fund_scan_finds_splits_before_the_latest_quarter(self):
+        """
+        Adding a fund must account for its earlier transitions too.
+        """
+        with patch("sys.argv", ["gen-splits", "--fund", "Alpha"]):
+            gen_splits.main()
+        self.assertEqual(load_split_factors(), {"2026Q1": {"ABC000001": 2.0}})
+
+    def test_unknown_fund_fails_before_writing(self):
+        """
+        A typo in one of several funds must not silently produce a partial registry.
+        """
+        with (
+            patch("sys.argv", ["gen-splits", "--fund", "Beta", "--fund", "Alpa"]),
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            gen_splits.main()
+        self.assertNotEqual(stopped.exception.code, 0)
+        self.assertFalse((self.root / "splits.csv").exists())
+
+    def test_skipped_quarters_survive_but_a_completed_empty_scan_replaces(self):
+        """
+        A missing predecessor and an empty quarter are not evidence against old splits.
+        """
+        (self.root / "2026Q3").mkdir()
+        (self.root / "splits.csv").write_text(
+            "Quarter,Date,CUSIP,Ticker,Factor\n2025Q4,,A,A,2\n2026Q2,,B,B,3\n2026Q3,,C,C,4\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        with patch("sys.argv", ["gen-splits", "2025Q4", "2026Q2", "2026Q3"]):
+            gen_splits.main()
+        self.assertEqual(load_split_factors(), {"2025Q4": {"A": 2}, "2026Q3": {"C": 4}})
 
 
 class TestFactorsBetween(unittest.TestCase):

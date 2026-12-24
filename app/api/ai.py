@@ -19,6 +19,7 @@ from tenacity import RetryError
 
 from app.api.common import (
     _df_to_json_safe_records,
+    _json_object,
     _require_quarter,
     _require_ticker,
     enforce_ai_rate_limit,
@@ -143,6 +144,37 @@ async def _resolve_request_key(user: User | None, provider_id: str) -> str | Non
             await session.commit()  # persist last_used_at update from get_for_use
 
 
+@router.get("/api/ai/providers")
+async def configured_providers(
+    user: User | None = Depends(current_optional_user),
+) -> dict[str, object]:
+    """
+    List the caller's active key IDs and local-only fallback providers, without secrets.
+    """
+    from app.api.api_keys import SUPPORTED_PROVIDERS
+    from app.api.settings import get_env
+    from app.auth import api_keys, backend
+
+    local = not backend.COOKIE_SECURE
+    if not local:
+        if user is None:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        if not user.is_verified:
+            raise HTTPException(status_code=403, detail="Verify your email to manage API keys")
+
+    keys = []
+    if user is not None and user.is_verified:
+        async with AsyncSessionLocal() as session:
+            keys = [
+                {"provider": key.provider, "id": str(key.id)}
+                for key in await api_keys.list_for_user(session, user)
+            ]
+
+    env = await run_in_threadpool(get_env) if local else {}
+    providers = sorted(p for p in SUPPORTED_PROVIDERS if env.get(f"{p.upper()}_API_KEY"))
+    return {"local": local, "keys": keys, "env": providers}
+
+
 _DEFAULT_TOP_N = 20
 _MAX_TOP_N = 50
 
@@ -188,12 +220,7 @@ async def _parse_ai_request(
     """
     Validate an AI request body and build its client, rejecting a non-object body with 422.
     """
-    try:
-        body = await request.json()
-    except ValueError:
-        raise HTTPException(status_code=422, detail="Request body must be valid JSON") from None
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=422, detail="Request body must be a JSON object")
+    body = await _json_object(request)
 
     ticker = _require_ticker(_str_field(body, "ticker")) if with_ticker else None
     quarter = _require_quarter(_str_field(body, "quarter"))

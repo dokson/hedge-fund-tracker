@@ -24,7 +24,17 @@ def _cached_stocks(cusip, ticker, company):
     return df
 
 
-class TestTickerResolverResolveTicker(unittest.TestCase):
+class _OfflineTickerTest(unittest.TestCase):
+    def setUp(self):
+        """
+        Isolate ticker and CUSIP resolution from external industry classifiers.
+        """
+        patcher = patch("app.stocks.ticker_resolver.resolve_industry", return_value="")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class TestTickerResolverResolveTicker(_OfflineTickerTest):
     @patch("app.stocks.ticker_resolver.load_stocks")
     def test_uses_cached_ticker_when_cusip_in_database(self, mock_load):
         """
@@ -282,7 +292,7 @@ class TestTickerResolverResolveTicker(unittest.TestCase):
         mock_issue.assert_not_called()
 
 
-class TestTickerResolverAssignCUSIP(unittest.TestCase):
+class TestTickerResolverAssignCUSIP(_OfflineTickerTest):
     @patch("app.stocks.ticker_resolver.save_stock")
     @patch("app.stocks.ticker_resolver.FMP.get_cusip")
     @patch("app.stocks.ticker_resolver.load_stocks")

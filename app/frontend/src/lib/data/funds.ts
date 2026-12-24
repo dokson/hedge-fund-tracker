@@ -10,11 +10,6 @@ export function fundNameToFileName(name: string): string {
   return name.replace(/ /g, "_");
 }
 
-/** Converts a filename form back to fund name (underscores → spaces). */
-export function fileNameToFundName(name: string): string {
-  return name.replace(/_/g, " ");
-}
-
 function rawToFund(r: RawHedgeFund): HedgeFund {
   return {
     cik: r.CIK,

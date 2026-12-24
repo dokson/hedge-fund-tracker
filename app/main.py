@@ -34,6 +34,7 @@ from app.utils.console import (
     select_quarter,
 )
 from app.utils.logger import get_logger
+from app.utils.pd import get_numeric_series
 from app.utils.strings import (
     eastern_today,
     format_percentage,
@@ -91,7 +92,7 @@ def run_view_nq_filings():
         return
 
     # Ensure numeric types and calculate the percentage change
-    subset_df["Avg_Price"] = pd.to_numeric(subset_df["Avg_Price"], errors="coerce")
+    subset_df["Avg_Price"] = get_numeric_series(subset_df["Avg_Price"])
     subset_df["Current_Price"] = subset_df["Ticker"].map(
         lambda t: stock_info.get(str(t), {}).get("price") or PriceFetcher.get_current_price(str(t))
     )
@@ -375,7 +376,7 @@ def run_stock_analysis():
         print_centered(
             f"AVG PTF %: {format_percentage(avg_percentage, decimal_places=2)} / MAX PTF %: {format_percentage(max_percentage)}"
         )
-        print_centered(f"HOLDERS: {len(df_analysis)}")
+        print_centered(f"HOLDERS: {holder_count}")
         print_centered(
             f"BUYERS: {num_buyers} ({new_holder_count} new) / SELLERS: {num_sellers} ({close_count} sold out)"
         )
@@ -597,19 +598,18 @@ def run_ai_due_diligence():
             print(f"Thesis: {thesis_info.get('thesis')}")
 
             target_price = thesis_info.get("price_target")
-            target_price = (
-                str(target_price).replace("$", "").replace(",", "") if target_price else None
-            )
-            current_price = analysis.get("current_price")
-
             potential_upside_str = ""
-            if target_price and current_price:
-                try:
-                    target_price_val = float(target_price)
-                    potential_upside = ((target_price_val - current_price) / current_price) * 100
+            try:
+                target = float(str(target_price).replace("$", "").replace(",", ""))
+                current = float(
+                    str(analysis.get("current_price")).replace("$", "").replace(",", "")
+                )
+            except ValueError:
+                pass
+            else:
+                if current > 0 and np.isfinite(current) and np.isfinite(target):
+                    potential_upside = (target - current) / current * 100
                     potential_upside_str = f" ({format_percentage(potential_upside, True)})"
-                except ValueError, TypeError:
-                    pass  # Ignore if conversion fails
 
             print(f"Target Price (3 months): {target_price or 'N/A'}{potential_upside_str}")
     except Exception:

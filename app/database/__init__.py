@@ -52,6 +52,7 @@ FUND_PERFORMANCE_FILE = "fund_performance.csv"
 FILING_ANOMALIES_FILE = "filing_anomalies.csv"
 SPLITS_FILE = "splits.csv"
 DELISTED_PRICES_FILE = "delisted_prices.csv"
+DELISTED_STOCKS_FILE = "delisted_stocks.csv"
 
 
 def _get_db_root() -> Path:

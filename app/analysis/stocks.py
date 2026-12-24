@@ -3,8 +3,9 @@ import pandas as pd
 
 from app.analysis.non_quarterly import update_quarter_with_nq_filings
 from app.database import (
-    get_last_quarter,
+    filings_by_quarter,
     get_last_quarter_for_fund,
+    last_usable_quarter,
     load_fund_data,
     load_non_quarterly_data,
     load_quarterly_data,
@@ -24,16 +25,20 @@ def aggregate_quarter_by_fund(df_quarter: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: An aggregated DataFrame.
     """
-    df_stocks = load_stocks()
-
-    # Drop company/ticker from quarterly data to use master data instead.
-    # This ensures consistency and correctly aggregates data for companies that may have multiple CUSIPs
-    df_quarter = (
-        df_quarter.drop(columns=["Ticker", "Company"])
-        .set_index("CUSIP")
-        .join(df_stocks[["Ticker", "Company"]], how="left")
-        .reset_index()
-    )
+    if not df_quarter.empty:
+        # A company's multiple CUSIPs must aggregate under the same master ticker and name.
+        df_quarter = df_quarter.merge(
+            load_stocks()[["Ticker", "Company"]],
+            how="left",
+            left_on="CUSIP",
+            right_index=True,
+            suffixes=("_filed", ""),
+        )
+        # Form 4 supplies the ticker even when reverse CUSIP lookup fails.
+        missing = df_quarter["CUSIP"].isna() | df_quarter["CUSIP"].eq("")
+        if missing.any():
+            for column in ("Ticker", "Company"):
+                df_quarter.loc[missing, column] = df_quarter.loc[missing, f"{column}_filed"]
 
     df_fund_quarter = (
         df_quarter.groupby(["Fund", "Ticker", "Company"])
@@ -77,25 +82,23 @@ def aggregate_quarter_by_fund(df_quarter: pd.DataFrame) -> pd.DataFrame:
     )
 
     # Calculate 'Delta' based on aggregated values (for display/legacy compatibility)
-    df_fund_quarter["Delta"] = df_fund_quarter.apply(
-        lambda row: (
-            "CLOSE"
-            if row["Shares"] == 0
-            else "NO CHANGE"
-            if row["Delta_Shares"] == 0
-            else "NEW"
-            if row["Shares"] > 0 and row["Shares"] == row["Delta_Shares"]
-            else format_percentage(
-                row["Delta_Shares"] / (row["Shares"] - row["Delta_Shares"]) * 100, True
-            )
-        ),
-        axis=1,
-    )
+    df_fund_quarter["Delta"] = [
+        "CLOSE"
+        if shares == 0
+        else "NO CHANGE"
+        if delta == 0
+        else "NEW"
+        if shares > 0 and shares == delta
+        else format_percentage(delta / (shares - delta) * 100, True)
+        for shares, delta in zip(
+            df_fund_quarter["Shares"], df_fund_quarter["Delta_Shares"], strict=True
+        )
+    ]
 
     return df_fund_quarter
 
 
-def get_quarter_data(quarter: str | None = None) -> pd.DataFrame:
+def get_quarter_data(quarter: str | None = None, *, fund: str | None = None) -> pd.DataFrame:
     """
     Loads and prepares quarterly data for analysis.
 
@@ -107,40 +110,56 @@ def get_quarter_data(quarter: str | None = None) -> pd.DataFrame:
         quarter (str, optional): The quarter to load, in 'YYYYQN' format. Defaults
             to the last available quarter, resolved at call time (not import time,
             so a long-running process picks up newly added quarters).
+        fund: Restrict the analysis to one fund's filing and subsequent activity.
 
     Returns:
         pd.DataFrame: A DataFrame containing the prepared quarterly data.
     """
+    filings = filings_by_quarter()
+    latest = last_usable_quarter({q: len(names) for q, names in filings.items()})
     if quarter is None:
-        quarter = get_last_quarter()
-    df_quarter = load_quarterly_data(quarter)
+        if latest is None:
+            raise IndexError("No quarter folders in the database")
+        quarter = latest
 
-    # Identify funds that have filed this quarter
+    df_quarter = load_fund_data(fund, quarter) if fund is not None else load_quarterly_data(quarter)
+
     idx_13f_funds = df_quarter["Fund"].unique().tolist()
-    funds_to_update = [fund for fund in idx_13f_funds if get_last_quarter_for_fund(fund) == quarter]
-
-    # Include non quarterly data if it's the most recent quarter
-    if quarter == get_last_quarter():
-        nq_df = load_non_quarterly_data()
-        if not nq_df.empty:
-            for fund in nq_df["Fund"].unique().tolist():
-                if fund not in funds_to_update:
-                    # Fund has NQ data but no 13F for this quarter.
-                    # We pull its last 13F to serve as a baseline for comparisons.
-                    fund_last_quarter = get_last_quarter_for_fund(fund)
-                    if fund_last_quarter and fund_last_quarter != quarter:
-                        fund_base_df = load_fund_data(fund, fund_last_quarter)
-                        if not fund_base_df.empty:
-                            df_quarter = pd.concat([df_quarter, fund_base_df], ignore_index=True)
-                    funds_to_update.append(fund)
+    funds_to_update = [
+        name for name in idx_13f_funds if get_last_quarter_for_fund(name, filings) == quarter
+    ]
+    # The merge recomputes weights for the whole quarter, even on funds without a schedule.
+    merge_quarter = bool(funds_to_update) or (
+        fund is not None
+        and any(
+            get_last_quarter_for_fund(name, filings) == quarter for name in filings.get(quarter, ())
+        )
+    )
+    schedule = None
+    if quarter == latest or merge_quarter:
+        schedule = load_non_quarterly_data()
+        if fund is not None and not schedule.empty:
+            schedule = schedule[schedule["Fund"] == fund]
+    if quarter == latest and schedule is not None and not schedule.empty:
+        for name in schedule["Fund"].unique():
+            if name in funds_to_update:
+                continue
+            baseline = get_last_quarter_for_fund(name, filings)
+            if baseline and baseline != quarter:
+                previous = load_fund_data(name, baseline)
+                if not previous.empty:
+                    df_quarter = pd.concat([df_quarter, previous], ignore_index=True)
+            funds_to_update.append(name)
 
     # Process numeric columns (handles both original and appended baseline data)
     df_quarter["Delta_Value_Num"] = get_numeric_series(df_quarter["Delta_Value"])
     df_quarter["Value_Num"] = get_numeric_series(df_quarter["Value"])
     df_quarter["Portfolio_Pct"] = get_percentage_number_series(df_quarter["Portfolio%"])
 
-    if funds_to_update:
-        df_quarter = update_quarter_with_nq_filings(df_quarter, funds_to_update, idx_13f_funds)
+    if merge_quarter or funds_to_update:
+        df_quarter = update_quarter_with_nq_filings(
+            df_quarter, funds_to_update, idx_13f_funds, filings=filings, schedule=schedule
+        )
 
     return df_quarter
 
@@ -295,6 +314,4 @@ def fund_analysis(fund: str, quarter: str) -> pd.DataFrame:
     Returns:
         pd.DataFrame: A DataFrame with stock-level details for the specified fund.
     """
-    df_quarter = get_quarter_data(quarter)
-    df_fund_quarter = aggregate_quarter_by_fund(df_quarter)
-    return df_fund_quarter[df_fund_quarter["Fund"] == fund]
+    return aggregate_quarter_by_fund(get_quarter_data(quarter, fund=fund))

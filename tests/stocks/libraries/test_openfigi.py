@@ -46,6 +46,32 @@ class TestOpenFIGI(unittest.TestCase):
         )
 
     @patch("app.stocks.libraries.openfigi.requests.post")
+    def test_cins_and_domestic_identifiers_resolve_individually_and_together(self, mock_post):
+        """
+        OpenFIGI only returns a match under the identifier's own mapping type.
+        """
+        listings = {("ID_CINS", "G1933S101"): "CASIF", ("ID_CUSIP", "88160R101"): "TSLA"}
+
+        def respond(_url, *, json, **_kwargs):
+            """
+            Model a US listing that is unknown under the wrong identifier type.
+            """
+            answers = []
+            for job in json:
+                ticker = listings.get((job["idType"], job["idValue"]))
+                answers.append({"data": [{"ticker": ticker}]} if ticker else {"warning": "Unknown"})
+            return _mock_response(200, answers)
+
+        mock_post.side_effect = respond
+        with self.subTest("single"):
+            self.assertEqual(OpenFIGI.get_ticker("G1933S101"), "CASIF")
+        with self.subTest("mixed batch"):
+            self.assertEqual(
+                OpenFIGI.map_cusips(["G1933S101", "88160R101"]),
+                {"G1933S101": {"ticker": "CASIF"}, "88160R101": {"ticker": "TSLA"}},
+            )
+
+    @patch("app.stocks.libraries.openfigi.requests.post")
     def test_get_ticker_prefers_common_stock(self, mock_post):
         """
         When multiple matches are returned, prefers Common Stock over other types.
@@ -133,7 +159,7 @@ class TestOpenFIGI(unittest.TestCase):
         batches = [call.args[0] for call in mock_post.call_args_list]
         self.assertEqual(sorted(len(batch) for batch in batches), [2, 10])
         self.assertIn(
-            {"idType": "ID_CUSIP", "idValue": "CUSIP0000", "exchCode": "US"},
+            {"idType": "ID_CINS", "idValue": "CUSIP0000", "exchCode": "US"},
             batches[0] + batches[1],
         )
         self.assertEqual(list(result), cusips[:11])

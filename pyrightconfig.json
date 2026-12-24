@@ -17,6 +17,7 @@
   "reportOptionalSubscript": "error",
   "reportOptionalMemberAccess": "error",
   "reportUndefinedVariable": "error",
+  "reportUnnecessaryTypeIgnoreComment": "error",
   "executionEnvironments": [
     {
       "root": "tests",

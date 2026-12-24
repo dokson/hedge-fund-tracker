@@ -170,7 +170,10 @@ export default function Dashboard() {
 
   const { data: filings = [], isLoading, isError, error } = useEnrichedNQFilings();
 
-  const { data: stocks = [] } = useQuery({ queryKey: ["stocks"], queryFn: getStocks });
+  const { data: stocks = [], error: stocksError } = useQuery({
+    queryKey: ["stocks"],
+    queryFn: getStocks,
+  });
   const { data: hedgeFunds = [] } = useQuery({
     queryKey: ["hedgeFunds"],
     queryFn: getHedgeFunds,
@@ -411,8 +414,8 @@ export default function Dashboard() {
         onToggle={toggleSort}
       />
 
-      {isError ? (
-        <QueryState isError error={error} title="Could not load filings" />
+      {isError || stocksError ? (
+        <QueryState isError error={error ?? stocksError} title="Could not load filings" />
       ) : isLoading ? (
         <LoadingState message="Loading and enriching filings…" className="surface" />
       ) : (

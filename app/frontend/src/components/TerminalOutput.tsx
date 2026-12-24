@@ -5,6 +5,7 @@ import { Panel } from "@/components/ui/Panel";
 interface TerminalOutputProps {
   lines: string[];
   running: boolean;
+  failed?: boolean;
 }
 
 function colorize(line: string): string {
@@ -15,7 +16,7 @@ function colorize(line: string): string {
   return "text-muted-foreground";
 }
 
-export default function TerminalOutput({ lines, running }: TerminalOutputProps) {
+export default function TerminalOutput({ lines, running, failed }: TerminalOutputProps) {
   const logRef = useRef<HTMLDivElement>(null);
 
   // Scroll the log itself: scrollIntoView would also drag the page along.
@@ -47,7 +48,7 @@ export default function TerminalOutput({ lines, running }: TerminalOutputProps) 
         {running ? (
           <div className="text-muted-foreground mt-1">Running…</div>
         ) : (
-          lines.length > 0 && <div className="text-muted-foreground mt-1">Done</div>
+          !failed && lines.length > 0 && <div className="text-muted-foreground mt-1">Done</div>
         )}
       </div>
     </Panel>

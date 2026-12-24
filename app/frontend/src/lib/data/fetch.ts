@@ -4,7 +4,12 @@
  */
 
 import Papa from "papaparse";
-import { DATABASE_URL, IS_GH_PAGES_MODE, BASE_PATH } from "../config";
+import { DATABASE_URL, IS_GH_PAGES_MODE, BASE_PATH, PAGES_BUILD } from "../config";
+
+/** Published CSVs and manifests have stable names, but a new deployment can replace them. */
+export function pagesUrl(path: string): string {
+  return `${BASE_PATH}${path}?v=${PAGES_BUILD}`;
+}
 
 /** A non-ok HTTP response; `status` lets callers tell client from server errors. */
 export class HttpError extends Error {
@@ -26,7 +31,7 @@ export class DataFormatError extends Error {
 
 export async function fetchCSV<T>(url: string, requiredColumns?: readonly string[]): Promise<T[]> {
   const fullUrl = IS_GH_PAGES_MODE
-    ? `${BASE_PATH}${url}`
+    ? pagesUrl(url)
     : `${DATABASE_URL}${url.replace(/^\/database/, "")}`;
   const response = await fetch(fullUrl);
   if (!response.ok) {
