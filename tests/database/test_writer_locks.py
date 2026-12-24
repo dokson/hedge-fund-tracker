@@ -17,14 +17,14 @@ from app.database.locks import file_lock
 from app.database.quarters import (
     read_non_quarterly_rows,
     save_comparison,
-    save_non_quarterly_filings,
     write_non_quarterly_filings,
 )
+from database.updater import _save_nq_with_carry_over
 
 
 class WriterLockTest(unittest.TestCase):
     """
-    save_non_quarterly_filings and save_comparison wait for a held file lock.
+    Both the scheduled updater and comparison writer wait for a held file lock.
     """
 
     def setUp(self):
@@ -62,7 +62,7 @@ class WriterLockTest(unittest.TestCase):
         self.assertFalse(worker.is_alive())
         self.assertNotEqual(target.read_text(encoding="utf-8"), "original\n")
 
-    def test_save_non_quarterly_filings_waits_for_the_file_lock(self):
+    def test_nq_update_waits_for_the_file_lock(self):
         """
         A concurrent holder of the non_quarterly.csv lock delays the save.
         """
@@ -70,7 +70,7 @@ class WriterLockTest(unittest.TestCase):
             {"Date": ["2025-01-02"], "Filing_Date": ["2025-01-03"], "Fund": ["A"], "Ticker": ["T"]}
         )
         self._assert_waits_for_lock(
-            self.root / "non_quarterly.csv", lambda: save_non_quarterly_filings([rows])
+            self.root / "non_quarterly.csv", lambda: _save_nq_with_carry_over([rows], [])
         )
 
     def test_inner_writer_runs_under_an_outer_lock(self):
@@ -90,7 +90,7 @@ class WriterLockTest(unittest.TestCase):
         A missing file is empty; an unreadable one raises instead of looking empty.
         """
         self.assertTrue(read_non_quarterly_rows(str(self.root / "absent.csv")).empty)
-        with self.assertRaises(Exception):
+        with self.assertRaises(OSError):
             read_non_quarterly_rows(str(self.root))
 
     def test_save_comparison_waits_for_the_file_lock(self):

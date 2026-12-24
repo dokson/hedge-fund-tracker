@@ -28,7 +28,7 @@ logger = get_logger(__name__)
 # filings-fetch job runs several times a day, so genuine changes are seen fresh.
 _MAX_CHANGE_AGE_DAYS = 90
 
-# NASDAQ renames a deleted line to digits plus "D" (e.g. 2703355D): never a
+# NASDAQ and OpenFIGI rename a deleted line to digits plus "D" (e.g. 2703355D): never a
 # tradable ticker, even when the security lives on under a new CUSIP.
 _DELETED_LINE_SYMBOL = re.compile(r"\d+D")
 
@@ -202,6 +202,16 @@ def _effective_age_days(effective: str, today: date) -> int | None:
     return None
 
 
+def _matching_company(change: TickerChange) -> str | None:
+    """
+    Return the tracked spelling when the feed still names the same company.
+    """
+    for name in change["trackedCompanies"]:
+        if company_names_match(name, change["companyName"]):
+            return name
+    return None
+
+
 def _verify_change(
     entry: TickerChange, destination: list[tuple[str, str]], age_days: int | None
 ) -> str | None:
@@ -231,7 +241,7 @@ def _verify_change(
         return None
     if figi_symbols - {old_norm, new_norm}:
         return "OpenFIGI maps the tracked CUSIP to a different ticker"
-    if any(company_names_match(name, entry["companyName"]) for name in entry["trackedCompanies"]):
+    if _matching_company(entry) is not None:
         return None
     if age_days is not None and age_days > _MAX_CHANGE_AGE_DAYS:
         return (
@@ -293,29 +303,15 @@ def _classify_changes(changes: list[dict]) -> tuple[list[TickerChange], list[Ski
     return applicable, skipped
 
 
-def _symbol_changes() -> list[dict]:
-    """
-    NASDAQ's recent symbol changes, plus the tracked stocks that left their exchange
-    and trade on under another symbol, which its feed does not carry.
-    """
-    moved = [
-        {"oldSymbol": change.old, "newSymbol": change.new, "companyName": change.company}
-        for change in find_moved_tickers()
-    ]
-    return [*Nasdaq.get_symbol_changes(), *moved]
-
-
 def detect_applicable_ticker_changes() -> TickerChangeReport:
     """
-    Fetch recent symbol changes and return those whose old symbol maps to
-    one or more CUSIPs already tracked in stocks.csv.
-
-    Shape: ``{"total_changes": int, "applicable": [{"oldSymbol", "newSymbol",
-    "companyName", "cusips", "trackedCompanies"}, ...], "skipped": [...]}``
-    where skipped entries are tracked tickers whose NASDAQ company name did not
-    match the tracked company (ticker collision — needs manual review).
+    Verify NASDAQ changes and moves off-exchange against the symbols in stocks.csv.
     """
-    changes = _symbol_changes()
+    moved = (
+        {"oldSymbol": change.old, "newSymbol": change.new, "companyName": change.company}
+        for change in find_moved_tickers()
+    )
+    changes = [*Nasdaq.get_symbol_changes(), *moved]
     applicable, skipped = _classify_changes(changes)
     return {"total_changes": len(changes), "applicable": applicable, "skipped": skipped}
 
@@ -363,7 +359,7 @@ def detect_stale_tickers() -> StaleTickerReport:
     candidates: list[StaleTicker] = []
     for cusip, record in records.items():
         figi_ticker = normalize_ticker(record.get("ticker") or "")
-        if not figi_ticker:
+        if not figi_ticker or _DELETED_LINE_SYMBOL.fullmatch(figi_ticker):
             continue
         db_ticker = tickers.get(cusip, "")
         figi_norm, db_norm = _norm_symbol(figi_ticker), _norm_symbol(normalize_ticker(db_ticker))
@@ -390,35 +386,36 @@ def apply_ticker_change(change: TickerChange) -> AppliedChange | None:
     Applies one verified NASDAQ change across the database. None when the old symbol
     is no longer tracked; a failed write raises.
 
-    Yahoo's name is preferred for its cleaner form, but only when it names the
-    company NASDAQ reports: for a reassigned symbol Yahoo can keep serving the
-    previous occupant for months. Its industry would then be wrong too, so the
-    stored one is kept. A new symbol already tracked for the same company keeps its
-    stored name and industry: one ticker never carries two spellings.
+    Prefer the destination's stored name and industry for the same company. A
+    symbol-only change otherwise preserves each row's issuer and industry. Only
+    a real rename needs reclassification, and Yahoo may still name the previous
+    occupant of a reassigned symbol.
     """
     old, new = change["oldSymbol"], change["newSymbol"]
     company = normalize_company_name(_SHARE_DESCRIPTOR.sub("", change["companyName"]))
     stocks = load_stocks()
     tracked = stocks.loc[stocks["Ticker"] == new, ["Company", "Industry"]].astype(str)
-    yahoo_company = YFinance.get_company("", ticker=new) if tracked.empty else None
     industry = ""
+    unchanged = None
     if not tracked.empty and company_names_match(tracked["Company"].iloc[0], company):
         company, industry = tracked.iloc[0]
-    elif yahoo_company and company and not company_names_match(yahoo_company, company):
-        logger.warning(
-            "Yahoo names %s '%s', NASDAQ '%s': using NASDAQ's name and keeping the industry",
-            log_safe(new),
-            log_safe(yahoo_company),
-            log_safe(company),
-        )
-    else:
-        company = yahoo_company or company
-        # A rename often follows a reverse merger, so the stored industry
-        # describes a business the issuer has left.
-        industry = resolve_industry(new, company)
-    if not update_ticker(old, new, new_company=company, new_industry=industry or None):
+    elif (unchanged := _matching_company(change)) is None:
+        yahoo_company = YFinance.get_company("", ticker=new) if tracked.empty else None
+        if yahoo_company and company and not company_names_match(yahoo_company, company):
+            logger.warning(
+                "Yahoo names %s '%s', NASDAQ '%s': using NASDAQ's name and keeping the industry",
+                log_safe(new),
+                log_safe(yahoo_company),
+                log_safe(company),
+            )
+        else:
+            company = yahoo_company or company
+            industry = resolve_industry(new, company)
+    if not update_ticker(
+        old, new, new_company=None if unchanged else company, new_industry=industry or None
+    ):
         return None
-    return {"old": old, "new": new, "companyName": company}
+    return {"old": old, "new": new, "companyName": unchanged or company}
 
 
 def apply_ticker_changes() -> ApplyReport:
@@ -428,9 +425,9 @@ def apply_ticker_changes() -> ApplyReport:
     Shape: ``{"applied": [{"old", "new", "companyName"}, ...],
     "skipped": [...], "message": str}``.
     """
-    changes = _symbol_changes()
-    applicable, skipped = _classify_changes(changes)
-    applied = [done for change in applicable if (done := apply_ticker_change(change))]
+    report = detect_applicable_ticker_changes()
+    skipped = report["skipped"]
+    applied = [done for change in report["applicable"] if (done := apply_ticker_change(change))]
 
     if not applied:
         message = "No applicable ticker changes found."

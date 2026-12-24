@@ -11,7 +11,7 @@ from curl_cffi.requests.exceptions import RequestException
 from tenacity import retry, stop_after_attempt, wait_exponential
 from yfinance.exceptions import YFRateLimitError, YFTickerMissingError
 
-from app.stocks.libraries.base_library import FinanceLibrary
+from app.stocks.libraries.base_library import IdentityProvider, PriceProvider
 from app.stocks.lookup_status import note_provider_failure
 from app.stocks.utils.browser_http import browser_get
 from app.utils.logger import get_logger, log_safe
@@ -54,9 +54,9 @@ def _last_average(bars: pd.DataFrame) -> float | None:
     return round((bars["High"].iloc[-1].item() + bars["Low"].iloc[-1].item()) / 2, 2)
 
 
-class YFinance(FinanceLibrary):
+class YFinance(IdentityProvider, PriceProvider):
     """
-    Client for searching stock information using the yfinance library, implementing the FinanceLibrary interface.
+    Looks up stock identifiers and prices using yfinance.
     """
 
     FALLBACK_SUFFIXES = [".TO", ".V"]

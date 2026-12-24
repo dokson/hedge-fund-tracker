@@ -30,6 +30,22 @@ from app.utils.strings import get_quarter_date
 logger = get_logger(__name__)
 
 
+def _retry_invalid_answer(attempts: int):
+    """
+    Retry invalid model answers, leaving exhaustion handling to the caller.
+    """
+    return retry(
+        retry=retry_if_exception_type(InvalidAIResponseError),
+        wait=wait_fixed(1),
+        stop=stop_after_attempt(attempts),
+        before_sleep=lambda rs: logger.progress(
+            "%s. Retrying in %.0fs...",
+            log_safe(rs.outcome.exception(), max_len=300),  # type: ignore[union-attr]
+            rs.next_action.sleep,  # type: ignore[union-attr]
+        ),
+    )
+
+
 class AnalystAgent:
     """
     AI-powered analyst agent that interprets 13F data to generate strategic insights
@@ -44,16 +60,7 @@ class AnalystAgent:
         self.filing_date = get_quarter_date(quarter)
         self.analysis_df = quarter_analysis(self.quarter)
 
-    @retry(
-        retry=retry_if_exception_type(InvalidAIResponseError),
-        wait=wait_fixed(1),
-        stop=stop_after_attempt(7),
-        before_sleep=lambda rs: logger.progress(
-            "%s. Retrying in %.0fs...",
-            log_safe(rs.outcome.exception(), max_len=300),  # type: ignore[union-attr]
-            rs.next_action.sleep,  # type: ignore[union-attr]
-        ),
-    )
+    @_retry_invalid_answer(attempts=7)
     def _get_promise_score_weights(self) -> dict:
         """
         Uses the LLM to determine the optimal weights for the Promise Score.
@@ -235,16 +242,7 @@ class AnalystAgent:
         df["Promise_Score"] = 100 * (score + offset)
         return df
 
-    @retry(
-        retry=retry_if_exception_type(InvalidAIResponseError),
-        wait=wait_fixed(1),
-        stop=stop_after_attempt(5),
-        before_sleep=lambda rs: logger.progress(
-            "%s. Retrying in %.0fs...",
-            log_safe(rs.outcome.exception(), max_len=300),  # type: ignore[union-attr]
-            rs.next_action.sleep,  # type: ignore[union-attr]
-        ),
-    )
+    @_retry_invalid_answer(attempts=5)
     def _get_ai_scores(self, stocks_context: list[dict]) -> dict:
         """
         Uses the LLM to score each stock's fundamental risk.
@@ -381,16 +379,7 @@ class AnalystAgent:
         )
         return suggestions_df
 
-    @retry(
-        retry=retry_if_exception_type(InvalidAIResponseError),
-        wait=wait_fixed(1),
-        stop=stop_after_attempt(5),
-        before_sleep=lambda rs: logger.progress(
-            "%s. Retrying in %.0fs...",
-            log_safe(rs.outcome.exception(), max_len=300),  # type: ignore[union-attr]
-            rs.next_action.sleep,  # type: ignore[union-attr]
-        ),
-    )
+    @_retry_invalid_answer(attempts=5)
     def run_stock_due_diligence(self, ticker: str) -> dict:
         """
         Performs AI-powered due diligence on a single stock.

@@ -5,16 +5,15 @@ from curl_cffi.requests import Response
 from curl_cffi.requests.exceptions import RequestException
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from app.stocks.libraries.base_library import FinanceLibrary
+from app.stocks.libraries.base_library import PriceProvider
 from app.stocks.lookup_status import failed_response, note_provider_failure
 from app.stocks.utils.browser_http import browser_get
 from app.utils.logger import get_logger, log_safe
-from app.utils.metrics import PRICE_LOOKUP_FAILURES
 
 logger = get_logger(__name__)
 
 
-class StockAnalysis(FinanceLibrary):
+class StockAnalysis(PriceProvider):
     """
     Client for fetching stock prices from stockanalysis.com's public history API.
 
@@ -44,20 +43,6 @@ class StockAnalysis(FinanceLibrary):
         "10y": ("10Y", "Monthly"),
         "max": ("10Y", "Monthly"),
     }
-
-    @staticmethod
-    def get_ticker(cusip: str, **kwargs) -> str | None:
-        """
-        Not supported: stockanalysis.com's public API has no CUSIP lookup.
-        """
-        return None
-
-    @staticmethod
-    def get_company(cusip: str, **kwargs) -> str | None:
-        """
-        Not supported: stockanalysis.com's public API has no CUSIP lookup.
-        """
-        return None
 
     @staticmethod
     @retry(
@@ -116,8 +101,7 @@ class StockAnalysis(FinanceLibrary):
             try:
                 payload = response.json()
             except json.JSONDecodeError:
-                note_provider_failure()
-                PRICE_LOOKUP_FAILURES.labels(provider="StockAnalysis").inc()
+                note_provider_failure("StockAnalysis")
                 logger.warning(
                     "StockAnalysis: no history for %s (HTTP %s, non-JSON response)",
                     log_safe(ticker),
@@ -128,8 +112,7 @@ class StockAnalysis(FinanceLibrary):
                 return None
             return payload.get("data") or []
         except Exception:
-            note_provider_failure()
-            PRICE_LOOKUP_FAILURES.labels(provider="StockAnalysis").inc()
+            note_provider_failure("StockAnalysis")
             logger.warning(
                 "StockAnalysis: failed to fetch history for %s", log_safe(ticker), exc_info=True
             )

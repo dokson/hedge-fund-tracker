@@ -29,6 +29,7 @@ from app.utils.console import (
     print_centered,
     print_dataframe,
     print_fund,
+    run_menu,
     select_ai_model,
     select_fund,
     select_quarter,
@@ -620,43 +621,22 @@ def run_cli():
     """
     Run the interactive terminal menu until the user exits.
     """
-    actions = {
-        "0": lambda: False,
-        "1": run_view_nq_filings,
-        "2": run_quarter_analysis,
-        "3": run_fund_analysis,
-        "4": run_stock_analysis,
-        "5": run_performance_evaluation,
-        "6": run_ai_analyst,
-        "7": run_ai_due_diligence,
-    }
-
-    while True:
-        try:
-            horizontal_rule()
-            print_centered(APP_NAME)
-            horizontal_rule()
-            print("0. Exit")
-            print("1. View latest non-quarterly filings activity by funds (from 13D/G, Form 4)")
-            print("2. Analyze overall hedge-funds stock trends for a quarter")
-            print("3. Analyze a specific fund's quarterly portfolio")
-            print("4. Analyze a specific stock's activity for a quarter")
-            print("5. Evaluate a fund's performance (Holding-Based Return)")
-            print("6. Run AI Analyst to find most promising stocks")
-            print("7. Run AI Due Diligence on a stock")
-            horizontal_rule()
-
-            main_choice = input("Choose an option (0-7): ")
-            action = actions.get(main_choice)
-            if action:
-                if action() is False:
-                    print("Bye! 👋 Exited.")
-                    break
-            else:
-                print("❌ Invalid selection. Try again.")
-        except KeyboardInterrupt:
-            print("\nOperation cancelled by user. Bye! 👋")
-            break
+    run_menu(
+        APP_NAME,
+        [
+            ("Exit", lambda: False),
+            (
+                "View latest non-quarterly filings activity by funds (from 13D/G, Form 4)",
+                run_view_nq_filings,
+            ),
+            ("Analyze overall hedge-funds stock trends for a quarter", run_quarter_analysis),
+            ("Analyze a specific fund's quarterly portfolio", run_fund_analysis),
+            ("Analyze a specific stock's activity for a quarter", run_stock_analysis),
+            ("Evaluate a fund's performance (Holding-Based Return)", run_performance_evaluation),
+            ("Run AI Analyst to find most promising stocks", run_ai_analyst),
+            ("Run AI Due Diligence on a stock", run_ai_due_diligence),
+        ],
+    )
 
 
 def _find_available_port(port: int, max_attempts: int = 10) -> int:

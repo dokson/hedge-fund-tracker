@@ -1,15 +1,14 @@
 from datetime import date, timedelta
 
-from app.stocks.libraries.base_library import FinanceLibrary
+from app.stocks.libraries.base_library import PriceProvider
 from app.stocks.lookup_status import failed_response, note_provider_failure
 from app.stocks.utils.browser_http import browser_get
 from app.utils.logger import get_logger
-from app.utils.metrics import PRICE_LOOKUP_FAILURES
 
 logger = get_logger(__name__)
 
 
-class Nasdaq(FinanceLibrary):
+class Nasdaq(PriceProvider):
     """
     Client for fetching stock prices from the Nasdaq API.
     Covers stocks, ETFs, and mutual funds that yfinance/TradingView may miss.
@@ -38,20 +37,6 @@ class Nasdaq(FinanceLibrary):
             return []
 
     @staticmethod
-    def get_ticker(cusip: str, **kwargs) -> str | None:
-        """
-        Not supported by the Nasdaq API.
-        """
-        return None
-
-    @staticmethod
-    def get_company(cusip: str, **kwargs) -> str | None:
-        """
-        Not supported by the Nasdaq API.
-        """
-        return None
-
-    @staticmethod
     def _historical_rows(ticker: str, start: date, end: date, limit: int) -> list[dict[str, str]]:
         """
         Fetches the daily rows between two dates, newest first, from every asset class.
@@ -74,8 +59,7 @@ class Nasdaq(FinanceLibrary):
                 if data:
                     rows.extend(data.get("tradesTable", {}).get("rows") or [])
             except Exception:
-                note_provider_failure()
-                PRICE_LOOKUP_FAILURES.labels(provider="Nasdaq").inc()
+                note_provider_failure("Nasdaq")
         return rows
 
     @staticmethod

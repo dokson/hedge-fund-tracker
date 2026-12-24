@@ -241,42 +241,16 @@ def _get_request(url: str, *, missing_ok: bool = False) -> requests.Response | N
         return None
 
 
-def _get_accepted(report_page_soup):
+def _get_index_date(report_page_soup, label: str, field: str) -> str | None:
     """
-    Extracts the accepted time from the report page's soup.
-    """
-    try:
-        filing_date_tag = report_page_soup.find("div", string=re.compile(r"Accepted"))
-        if filing_date_tag:
-            return filing_date_tag.find_next().text.strip()
-    except Exception:
-        logger.error("Error extracting filing accepted time", exc_info=True)
-    return None
-
-
-def _get_filing_date(report_page_soup):
-    """
-    Extracts the filing date from the report page's soup.
+    Read the date or timestamp immediately following a label on an EDGAR index page.
     """
     try:
-        filing_date_tag = report_page_soup.find("div", string=re.compile(r"Filing Date"))
-        if filing_date_tag:
-            return filing_date_tag.find_next().text.strip()
+        tag = report_page_soup.find("div", string=re.compile(label))
+        if tag:
+            return tag.find_next().text.strip()
     except Exception:
-        logger.error("Error extracting filing date", exc_info=True)
-    return None
-
-
-def _get_report_date(report_page_soup):
-    """
-    Extracts the report date from the report page's soup.
-    """
-    try:
-        report_date_tag = report_page_soup.find("div", string=re.compile(r"Period of Report"))
-        if report_date_tag:
-            return report_date_tag.find_next().text.strip()
-    except Exception:
-        logger.error("Error extracting report date", exc_info=True)
+        logger.error("Error extracting %s", field, exc_info=True)
     return None
 
 
@@ -406,9 +380,9 @@ def _scrape_filing(entry, filing_type, *, raise_on_request_error=False, download
     if page_url.endswith("-headers.html"):
         filing_date, report_date, accepted = _get_header_dates(page_text)
     else:
-        filing_date = _get_filing_date(report_page_soup)
-        report_date = _get_report_date(report_page_soup)
-        accepted = _get_accepted(report_page_soup)
+        filing_date = _get_index_date(report_page_soup, "Filing Date", "filing date")
+        report_date = _get_index_date(report_page_soup, "Period of Report", "report date")
+        accepted = _get_index_date(report_page_soup, "Accepted", "filing accepted time")
     xml_url = _get_primary_xml_url(report_page_soup, filing_type, page_url)
 
     if not (filing_date and xml_url) or (filing_type == "13F-HR" and not report_date):

@@ -27,10 +27,10 @@ from app.utils.logger import get_logger, log_safe
 logger = get_logger(__name__)
 
 _DIRECTORY_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/{}.txt"
-# Per file: the columns holding a symbol (NYSE spells share classes three ways) and the test flag.
+# NYSE spells share classes three ways.
 _DIRECTORY_FILES = {
-    "nasdaqlisted": (("Symbol",), "Test Issue"),
-    "otherlisted": (("ACT Symbol", "CQS Symbol", "NASDAQ Symbol"), "Test Issue"),
+    "nasdaqlisted": ("Symbol",),
+    "otherlisted": ("ACT Symbol", "CQS Symbol", "NASDAQ Symbol"),
 }
 # Every complete file ends with this line; a truncated one would delist whatever it cut off.
 _DIRECTORY_TRAILER = "File Creation Time"
@@ -116,7 +116,7 @@ class _Scan(NamedTuple):
     What one look at every source says about the tracked tickers.
     """
 
-    rows: dict[str, dict[str, str]]
+    rows: list[dict[str, str]]
     found: list[str]
     moved: list[MovedTicker]
 
@@ -168,7 +168,7 @@ def fetch_listed_symbols() -> dict[str, str]:
         DelistingSourceError: when a file is unavailable or incomplete.
     """
     listed: dict[str, str] = {}
-    for name, (symbol_columns, test_column) in _DIRECTORY_FILES.items():
+    for name, symbol_columns in _DIRECTORY_FILES.items():
         response = browser_get(_DIRECTORY_URL.format(name), timeout=30)
         lines = response.text.strip().splitlines()
         if not response.ok or not lines or not lines[-1].startswith(_DIRECTORY_TRAILER):
@@ -176,7 +176,7 @@ def fetch_listed_symbols() -> dict[str, str]:
         header = lines[0].split("|")
         for line in lines[1:-1]:
             row = dict(zip(header, line.split("|"), strict=False))
-            if row[test_column] != "Y":
+            if row["Test Issue"] != "Y":
                 for column in symbol_columns:
                     listed.update(dict.fromkeys(_listed_keys(row[column]), row["Security Name"]))
     return listed
@@ -263,8 +263,9 @@ def _notice_for(ticker: str, filed: list[FiledNotice]) -> tuple[FiledNotice, Rem
 
     Issuers also retire notes and warrants this way, so a common stock needs a notice
     naming shares. A warrant, right or unit prefers the one naming its kind, else takes
-    the newest: some forms only say "securities". An unreadable notice ends the search,
-    or an older one would be saved in its place.
+    the newest that removes the shares or only says "securities", never one about another
+    kind; the other special symbols ("OPENZ") do not tell theirs, so they take the newest.
+    An unreadable notice ends the search, or an older one would be saved in its place.
     """
     kind = _kind(ticker)
     common = kind == "common"
@@ -275,7 +276,9 @@ def _notice_for(ticker: str, filed: list[FiledNotice]) -> tuple[FiledNotice, Rem
             return None
         if notice.removes_shares if common else kind in notice.security.lower():
             return entry, notice
-        newest = newest or (entry, notice)
+        other_kind = names_other_security(notice.security) and not notice.removes_shares
+        if kind == "preferred" or not other_kind:
+            newest = newest or (entry, notice)
     return None if common else newest
 
 
@@ -309,30 +312,28 @@ def _scan(*, full: bool) -> _Scan:
     over_the_counter = fetch_otc_symbols(date.today())
     notices = fetch_removal_notices(notice_quarters(date.today(), full=full))
 
-    owners = {_symbol_key(symbol): entry.cik for symbol, entry in quoted.items()}
-    market = listed.keys() | over_the_counter
-    trading = market | owners.keys()
+    owners: dict[str, int] = {}
     siblings: dict[tuple[int, str], list[str]] = {}
     for symbol, entry in quoted.items():
-        kind = _kind(symbol)
+        key, kind = _symbol_key(symbol), _kind(symbol)
+        owners[key] = entry.cik
         # An acquired company can keep notes listed under a symbol shaped like a stock's.
-        notes = names_other_security(listed.get(_symbol_key(symbol), ""))
-        if kind != "preferred" and not (kind == "common" and notes):
+        notes = kind == "common" and names_other_security(listed.get(key, ""))
+        if kind != "preferred" and not notes:
             siblings.setdefault((entry.cik, kind), []).append(symbol)
 
+    market = listed.keys() | over_the_counter
     known = load_delisted_stocks()
-    stocks = load_stocks().reset_index()
-    scan = _Scan({}, [], [])
+    scan = _Scan([], [], [])
     seen: set[str] = set()
-    for cusip, ticker, company in zip(
-        stocks["CUSIP"], stocks["Ticker"], stocks["Company"], strict=True
-    ):
+    for cusip, ticker, company in load_stocks()[["Ticker", "Company"]].itertuples(name=None):
         if not isinstance(ticker, str) or ticker in seen or not is_equity_cusip(cusip):
             continue
         seen.add(ticker)
         key, row = _symbol_key(ticker), known.get(ticker)
-        taken_over = row is not None and owners.get(key, _issuer_cik(row)) != _issuer_cik(row)
-        if key in trading and not taken_over:
+        issuer = _issuer_cik(row) if row is not None else None
+        taken_over = issuer is not None and owners.get(key, issuer) != issuer
+        if not taken_over and (key in market or key in owners):
             continue
         # A bankrupt issuer's ticker gains a "Q" when it moves to the OTC market.
         if f"{key}Q" in over_the_counter:
@@ -354,13 +355,12 @@ def _scan(*, full: bool) -> _Scan:
                 "Details": notice.details,
                 "Filing": notice.url,
             }
-        current = (
-            []
-            if row["Reason"] in _REPLACED
-            else siblings.get((_issuer_cik(row), _kind(ticker)), [])
-        )
+        current = []
+        if row["Reason"] not in _REPLACED:
+            cik = issuer if issuer is not None else _issuer_cik(row)
+            current = siblings.get((cik, _kind(ticker)), [])
         if not current:
-            scan.rows[ticker] = row
+            scan.rows.append(row)
             if ticker not in known:
                 scan.found.append(ticker)
             continue
@@ -387,7 +387,7 @@ def update_delisted_stocks(*, full: bool = False) -> list[str]:
     except Exception:
         logger.error("Delisting check skipped: a source is unavailable", exc_info=True)
         return []
-    save_delisted_stocks(list(scan.rows.values()))
+    save_delisted_stocks(scan.rows)
     if scan.moved:
         pairs = ", ".join(f"{moved.old} -> {moved.new}" for moved in sorted(scan.moved))
         logger.info("Still trading under another symbol: %s", log_safe(pairs, max_len=2000))

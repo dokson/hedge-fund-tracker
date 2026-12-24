@@ -98,6 +98,15 @@ def aggregate_quarter_by_fund(df_quarter: pd.DataFrame) -> pd.DataFrame:
     return df_fund_quarter
 
 
+def prepare_numeric_holdings(df: pd.DataFrame) -> None:
+    """
+    Add numeric value, change and portfolio weight columns to the holdings in place.
+    """
+    df["Delta_Value_Num"] = get_numeric_series(df["Delta_Value"])
+    df["Value_Num"] = get_numeric_series(df["Value"])
+    df["Portfolio_Pct"] = get_percentage_number_series(df["Portfolio%"])
+
+
 def get_quarter_data(quarter: str | None = None, *, fund: str | None = None) -> pd.DataFrame:
     """
     Loads and prepares quarterly data for analysis.
@@ -151,10 +160,7 @@ def get_quarter_data(quarter: str | None = None, *, fund: str | None = None) -> 
                     df_quarter = pd.concat([df_quarter, previous], ignore_index=True)
             funds_to_update.append(name)
 
-    # Process numeric columns (handles both original and appended baseline data)
-    df_quarter["Delta_Value_Num"] = get_numeric_series(df_quarter["Delta_Value"])
-    df_quarter["Value_Num"] = get_numeric_series(df_quarter["Value"])
-    df_quarter["Portfolio_Pct"] = get_percentage_number_series(df_quarter["Portfolio%"])
+    prepare_numeric_holdings(df_quarter)
 
     if merge_quarter or funds_to_update:
         df_quarter = update_quarter_with_nq_filings(
@@ -268,22 +274,19 @@ def _calculate_derived_metrics(df_analysis: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def aggregate_stock_level(fund_rows: pd.DataFrame) -> pd.DataFrame:
+    """
+    Compute stock consensus from ranked per-fund holdings.
+    """
+    flagged = _calculate_fund_level_flags(fund_rows)
+    return _calculate_derived_metrics(_aggregate_stock_data(flagged))
+
+
 def quarter_analysis(quarter: str) -> pd.DataFrame:
     """
-    Analyzes stock data for a given quarter to find the most popular, bought, and sold stocks.
-
-    Args:
-        quarter (str): The quarter in 'YYYYQN' format.
-
-    Returns:
-        pd.DataFrame: A DataFrame with aggregated stock analysis for the quarter
+    Analyze quarterly holdings including applicable 13D/G and Form 4 activity.
     """
-    # Fund level calculation
-    df_fund_quarter = aggregate_quarter_by_fund(get_quarter_data(quarter))
-    df_fund_quarter_with_flags = _calculate_fund_level_flags(df_fund_quarter)
-    df_analysis = _aggregate_stock_data(df_fund_quarter_with_flags)
-
-    return _calculate_derived_metrics(df_analysis)
+    return aggregate_stock_level(aggregate_quarter_by_fund(get_quarter_data(quarter)))
 
 
 def stock_analysis(ticker: str, quarter: str) -> pd.DataFrame:

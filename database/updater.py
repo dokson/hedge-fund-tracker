@@ -42,6 +42,7 @@ from app.utils.console import (
     horizontal_rule,
     print_centered,
     print_centered_table,
+    run_menu,
     select_excluded_fund,
     select_fund,
     select_period,
@@ -82,7 +83,6 @@ def exit_app():
     sort_hedge_funds()
     sort_excluded_hedge_funds()
     update_readme()
-    print("Bye! 👋 Exited.")
     return False
 
 
@@ -510,7 +510,7 @@ def run_cusip_ticker_update():
 
 def run_auto_ticker_update():
     """
-    8. Automatically detects and applies recent ticker symbol changes from NASDAQ,
+    7. Automatically detects and applies recent ticker symbol changes from NASDAQ,
     then optionally reconciles the whole stocks.csv against OpenFIGI.
 
     The NASDAQ feed only covers its own recent window; the OpenFIGI pass finds
@@ -691,55 +691,31 @@ def print_missing_quarters_report():
 
 def run_rebuild_strategy_performance():
     """
-    11. Rebuilds the strategy-performance backtest (Avg Portfolio vs SPY) CSV.
+    11. Rebuilds the backtest CSV for all strategies and benchmarks.
     """
-    print_centered("Rebuilding strategy performance (Avg Portfolio) vs SPY...")
+    print_centered("Rebuilding strategy performance for all strategies and benchmarks...")
     path = rebuild_strategy_performance()
     print(f"✅ Strategy performance written to {path}")
 
 
 if __name__ == "__main__":
-    actions = {
-        "0": exit_app,
-        "1": run_all_funds_report,
-        "2": run_fetch_nq_filings,
-        "3": run_fund_report,
-        "4": run_manual_cik_report,
-        "5": run_ticker_update,
-        "6": run_cusip_ticker_update,
-        "7": run_auto_ticker_update,
-        "8": run_delete_fund,
-        "9": run_restore_fund,
-        "10": print_missing_quarters_report,
-        "11": run_rebuild_strategy_performance,
-    }
-
-    while True:
-        try:
-            horizontal_rule()
-            print_centered(APP_NAME)
-            horizontal_rule()
-            print("0. Exit")
-            print("1. Generate latest 13F reports for all known hedge funds")
-            print("2. Fetch latest non-quarterly filings for all known hedge funds")
-            print("3. Generate 13F report for a known hedge fund")
-            print("4. Manually enter a hedge fund CIK to generate a 13F report")
-            print("5. Update a stock ticker across the entire database")
-            print("6. Update a stock ticker for a single CUSIP")
-            print("7. Auto-detect and apply ticker changes (NASDAQ)")
-            print("8. Delete a hedge fund from the database")
-            print("9. Restore an excluded hedge fund to the database")
-            print("10. Show funds with missing quarters")
-            print("11. Rebuild strategy performance (Avg Portfolio backtest)")
-            horizontal_rule()
-
-            choice = input("Choose an option (0-11): ")
-            action = actions.get(choice)
-            if action:
-                if action() is False:
-                    break
-            else:
-                print("❌ Invalid selection. Try again.")
-        except KeyboardInterrupt:
-            print("\nOperation cancelled by user. Bye! 👋")
-            break
+    run_menu(
+        APP_NAME,
+        [
+            ("Exit", exit_app),
+            ("Generate latest 13F reports for all known hedge funds", run_all_funds_report),
+            ("Fetch latest non-quarterly filings for all known hedge funds", run_fetch_nq_filings),
+            ("Generate 13F report for a known hedge fund", run_fund_report),
+            ("Manually enter a hedge fund CIK to generate a 13F report", run_manual_cik_report),
+            ("Update a stock ticker across the entire database", run_ticker_update),
+            ("Update a stock ticker for a single CUSIP", run_cusip_ticker_update),
+            ("Auto-detect and apply ticker changes (NASDAQ)", run_auto_ticker_update),
+            ("Delete a hedge fund from the database", run_delete_fund),
+            ("Restore an excluded hedge fund to the database", run_restore_fund),
+            ("Show funds with missing quarters", print_missing_quarters_report),
+            (
+                "Rebuild strategy performance (all strategies and benchmarks)",
+                run_rebuild_strategy_performance,
+            ),
+        ],
+    )

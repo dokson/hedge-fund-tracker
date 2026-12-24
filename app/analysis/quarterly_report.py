@@ -1,5 +1,6 @@
 import pandas as pd
 
+from app.analysis.filing_anomalies import delta_label, format_portfolio_weight
 from app.stocks.ticker_resolver import TickerResolver
 from app.stocks.utils.identifiers import is_equity_cusip
 from app.utils.logger import get_logger, log_safe
@@ -83,18 +84,13 @@ def generate_comparison(
         df_recent, df_previous, on=["CUSIP"], how="outer", suffixes=("_recent", "_previous")
     )
 
-    df_comparison["Shares"] = (
-        pd.to_numeric(df_comparison["Shares_recent"], errors="coerce").fillna(0).astype("int64")
-    )
-    df_comparison["Shares_previous"] = (
-        pd.to_numeric(df_comparison["Shares_previous"], errors="coerce").fillna(0).astype("int64")
-    )
-    df_comparison["Value"] = (
-        pd.to_numeric(df_comparison["Value_recent"], errors="coerce").fillna(0).astype("int64")
-    )
-    df_comparison["Value_previous"] = (
-        pd.to_numeric(df_comparison["Value_previous"], errors="coerce").fillna(0).astype("int64")
-    )
+    for field in ("Shares", "Value"):
+        for period in ("recent", "previous"):
+            column = f"{field}_{period}"
+            target = field if period == "recent" else column
+            df_comparison[target] = (
+                pd.to_numeric(df_comparison[column], errors="coerce").fillna(0).astype("int64")
+            )
 
     if split_factors:
         factors = df_comparison["CUSIP"].map(split_factors).fillna(1.0).astype(float)
@@ -115,12 +111,8 @@ def generate_comparison(
     )
     df_comparison["Delta_Shares"] = df_comparison["Shares"] - df_comparison["Shares_previous"]
     df_comparison["Delta_Value"] = df_comparison["Delta_Shares"] * df_comparison["Price_per_Share"]
-    df_comparison["Delta%"] = (
-        df_comparison["Delta_Shares"] / df_comparison["Shares_previous"].replace(0, pd.NA)
-    ) * 100
 
-    # Share counts are not comparable across a CUSIP change: deltas for linked
-    # rows are value-based, with Delta_Shares expressed in recent-share terms.
+    # A CUSIP change makes counts incomparable; express the value change in recent shares.
     linked = df_comparison["CUSIP_Changed"]
     if linked.any():
         delta_value = (
@@ -130,24 +122,6 @@ def generate_comparison(
         df_comparison.loc[linked, "Delta_Shares"] = (
             (delta_value / df_comparison.loc[linked, "Price_per_Share"]).round().astype("int64")
         )
-        df_comparison.loc[linked, "Delta%"] = (
-            delta_value / df_comparison.loc[linked, "Value_previous"]
-        ) * 100
-
-    df_comparison["Delta"] = df_comparison.apply(
-        lambda row: (
-            format_percentage(row["Delta%"], True)
-            if row["CUSIP_Changed"]
-            else "NEW"
-            if row["Shares_previous"] == 0
-            else "CLOSE"
-            if row["Shares"] == 0
-            else "NO CHANGE"
-            if row["Shares"] == row["Shares_previous"]
-            else format_percentage(row["Delta%"], True)
-        ),
-        axis=1,
-    )
 
     total_portfolio_value = df_comparison["Value"].sum()
     previous_portfolio_value = df_comparison["Value_previous"].sum()
@@ -159,32 +133,26 @@ def generate_comparison(
         else total_delta_value / total_portfolio_value * 100
     )
 
-    # Order results by Delta_Value descending
     df_comparison = df_comparison.sort_values(by=["Delta_Value", "Value"], ascending=[False, False])
-
-    # Format fields
-    df_comparison["Portfolio%"] = ((df_comparison["Value"] / total_portfolio_value) * 100).apply(
-        lambda x: format_percentage(x, decimal_places=2) if 0.01 <= x < 1 else format_percentage(x)
+    df_comparison["Delta"] = [
+        format_percentage(change / previous * 100, True) if linked else delta_label(shares, delta)
+        for shares, delta, linked, change, previous in zip(
+            df_comparison["Shares"],
+            df_comparison["Delta_Shares"],
+            df_comparison["CUSIP_Changed"],
+            df_comparison["Delta_Value"],
+            df_comparison["Value_previous"],
+            strict=True,
+        )
+    ]
+    df_comparison["Portfolio%"] = (df_comparison["Value"] / total_portfolio_value * 100).map(
+        format_portfolio_weight
     )
     df_comparison["Value"] = format_value_series(df_comparison["Value"])
     df_comparison["Delta_Value"] = format_value_series(df_comparison["Delta_Value"])
 
-    df_comparison = df_comparison[
-        [
-            "CUSIP",
-            "Ticker",
-            "Company",
-            "Shares",
-            "Delta_Shares",
-            "Value",
-            "Delta_Value",
-            "Delta",
-            "Portfolio%",
-        ]
-    ]
-
     total_row = _total_row(total_portfolio_value, total_delta_value, total_delta)
-    return pd.concat([df_comparison, total_row], ignore_index=True)
+    return pd.concat([df_comparison[total_row.columns], total_row], ignore_index=True)
 
 
 def _total_row(total_portfolio_value, total_delta_value, total_delta) -> pd.DataFrame:

@@ -13,9 +13,7 @@ class FMP:
     """
     Client for Financial Modeling Prep's free-tier /stable/profile endpoint.
 
-    Used for reverse ticker → CUSIP resolution (Form 4 path in
-    TickerResolver.assign_cusip) and to expose sector / industry / country
-    fields when needed.
+    Used for reverse ticker → CUSIP resolution in TickerResolver.assign_cusip (Form 4).
 
     Not a member of the CUSIP-resolution chain: the CUSIP search endpoint is
     gated behind a paid plan, so FMP does not implement get_ticker / get_company.
@@ -77,20 +75,3 @@ class FMP:
             return None
         cusip = record.get("cusip")
         return cusip or None
-
-    @staticmethod
-    def get_profile(ticker: str) -> dict | None:
-        """
-        Returns a profile dict {cusip, sector, industry, country} for the ticker,
-        or None if the ticker has no profile. ISIN is intentionally omitted —
-        we always start from CUSIP and SEC filings do not carry ISIN.
-        """
-        record = FMP._fetch(ticker)
-        if not record:
-            return None
-        return {
-            "cusip": record.get("cusip") or None,
-            "sector": record.get("sector") or None,
-            "industry": record.get("industry") or None,
-            "country": record.get("country") or None,
-        }

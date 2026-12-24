@@ -1,6 +1,3 @@
-import csv
-import os
-import tempfile
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -11,6 +8,7 @@ import app.database as _db
 from app.backtest.engine import run_backtest
 from app.database import PERFORMANCE_FILE
 from app.utils.logger import get_logger
+from app.utils.pd import write_performance_rows
 
 logger = get_logger(__name__)
 
@@ -30,35 +28,6 @@ CSV_FIELDS = [
     "excess_return",
     "turnover",
 ]
-
-
-def _round(value: object) -> object:
-    """
-    Round float values to 6 decimals for stable, compact CSV output.
-    """
-    return round(value, 6) if isinstance(value, float) else value
-
-
-def write_rows(rows: list[dict], path: Path | str) -> None:
-    """
-    Atomically write backtest rows to a QUOTE_ALL CSV (header even when empty).
-    """
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
-    tmp_path = Path(tmp)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(
-                handle, fieldnames=CSV_FIELDS, quoting=csv.QUOTE_ALL, lineterminator="\n"
-            )
-            writer.writeheader()
-            for row in rows:
-                writer.writerow({field: _round(row.get(field)) for field in CSV_FIELDS})
-        tmp_path.replace(target)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
 
 
 def rebuild_strategy_performance(
@@ -84,6 +53,7 @@ def rebuild_strategy_performance(
         fund_count_fn=fund_count_fn,
     )
     target = Path(path) if path is not None else _db._safe_db_join(PERFORMANCE_FILE)
-    write_rows(rows, target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    write_performance_rows(target, CSV_FIELDS, rows)
     logger.success("Wrote %d performance row(s) to %s", len(rows), target)
     return str(target)

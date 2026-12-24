@@ -3,15 +3,12 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 
 from app.utils.strings import (
-    add_days_to_yyyymmdd,
     eastern_today,
     escape_csv_formula,
     format_percentage,
     format_string,
     format_value,
-    get_numeric,
     get_percentage_formatter,
-    get_percentage_number,
     get_previous_quarter,
     get_previous_quarter_end_date,
     get_price_formatter,
@@ -20,7 +17,6 @@ from app.utils.strings import (
     get_signed_perc_formatter,
     get_string_formatter,
     get_value_formatter,
-    isin_to_cusip,
     parse_quarter,
 )
 
@@ -96,47 +92,6 @@ class TestStrings(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(format_value(value), expected)
 
-    def test_get_numeric(self):
-        """
-        Tests the get_numeric function.
-        """
-        cases = [
-            ("500", 500),
-            ("-500", -500),
-            ("1.23K", 1230),
-            ("-1.23K", -1230),
-            ("1.23M", 1230000),
-            ("-1.23M", -1230000),
-            ("9.87B", 9870000000),
-            ("-9.87B", -9870000000),
-            ("9.88B", 9880000000),
-            ("-9.88B", -9880000000),
-            ("1.23T", 1230000000000),
-            ("-1.23T", -1230000000000),
-            ("1.00M", 1000000),
-            ("-1.00M", -1000000),
-        ]
-        for raw, expected in cases:
-            with self.subTest(raw=raw):
-                self.assertEqual(get_numeric(raw), expected)
-
-    def test_get_percentage_number(self):
-        """
-        Tests the get_percentage_number function.
-        """
-        cases = [
-            ("12.3%", 12.3),
-            ("100%", 100.0),
-            ("<.01%", 0.0),
-            ("5%", 5.0),
-            (".5%", 0.5),
-            ("-10.5%", -10.5),
-            ("0%", 0.0),
-        ]
-        for raw, expected in cases:
-            with self.subTest(raw=raw):
-                self.assertEqual(get_percentage_number(raw), expected)
-
     def test_get_quarter(self):
         """
         Tests the get_quarter function on quarter boundary dates.
@@ -201,21 +156,6 @@ class TestStrings(unittest.TestCase):
             with self.subTest(date=date):
                 self.assertEqual(get_previous_quarter_end_date(date), expected)
 
-    def test_isin_to_cusip(self):
-        """
-        Tests the isin_to_cusip function.
-        """
-        cases = [
-            ("US0378331005", "037833100"),
-            ("CA0000000000", "000000000"),
-            ("CUSIP123", None),
-            ("", None),
-            (None, None),
-        ]
-        for isin, expected in cases:
-            with self.subTest(isin=isin):
-                self.assertEqual(isin_to_cusip(isin), expected)
-
     def test_format_string(self):
         """
         Tests the format_string function.
@@ -234,16 +174,6 @@ class TestStrings(unittest.TestCase):
         self.assertEqual(format_string("ETSY   INC"), "Etsy Inc")
         # A whitespace-only string normalises to empty, not None.
         self.assertEqual(format_string("   "), "")
-
-    def test_add_days_to_yyyymmdd(self):
-        """
-        Tests add_days_to_yyyymmdd function.
-        """
-        self.assertEqual(add_days_to_yyyymmdd("20240101", 5), "20240106")
-        self.assertEqual(add_days_to_yyyymmdd("20240228", 1), "20240229")  # Leap year
-        self.assertEqual(add_days_to_yyyymmdd("20230228", 1), "20230301")  # Non leap year
-        self.assertEqual(add_days_to_yyyymmdd("20240301", -2), "20240228")
-        self.assertEqual(add_days_to_yyyymmdd("20241231", 1), "20250101")  # Year rollover
 
     def test_eastern_today_uses_eastern_not_utc(self):
         """

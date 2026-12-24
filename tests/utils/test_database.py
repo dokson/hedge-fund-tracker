@@ -15,7 +15,6 @@ from app.database import (
     STOCKS_FILE,
     count_funds_in_quarter,
     delete_fund_from_database,
-    find_cusips_for_ticker,
     get_all_quarters,
     get_last_quarter,
     get_last_quarter_for_fund,
@@ -282,59 +281,15 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(df_stocks.loc["123", "Industry"], "Software - Application")
         self.assertEqual(df_stocks.loc["456", "Industry"], "Banks - Regional")
 
-    def test_save_stocks_round_trip_preserves_industry(self):
-        """
-        save_stocks(load_stocks()) must be idempotent on the Industry column.
-        """
-        from app.database import save_stocks
-
-        df_before = load_stocks()
-        save_stocks(df_before)
-        df_after = load_stocks()
-        self.assertEqual(df_after.loc["123", "Industry"], df_before.loc["123", "Industry"])
-        self.assertEqual(df_after.loc["456", "Industry"], df_before.loc["456", "Industry"])
-
-    def test_save_stocks_normalizes_company_names(self):
-        """
-        save_stocks is the single write chokepoint for stocks.csv, so provider
-        padding cannot reach the file through any caller: descriptors, the comma
-        before a legal suffix and a one-word abbreviation's trailing period are
-        all removed on the way out.
-        """
-        from app.database import save_stocks
-
-        df = load_stocks()
-        df.loc["123", "Company"] = "Cutter Lane Holdings, Inc. Common Stock"
-        df.loc["456", "Company"] = "Orbital Rocket L.P."
-        save_stocks(df)
-
-        reloaded = load_stocks()
-        self.assertEqual(reloaded.loc["123", "Company"], "Cutter Lane Holdings Inc")
-        self.assertEqual(reloaded.loc["456", "Company"], "Orbital Rocket L.P.")
-
     def test_save_stock_normalizes_the_appended_company_name(self):
         """
-        The single-row append is a second write path (it bypasses save_stocks),
-        and it is the one that inserts newly discovered stocks, so it must
-        normalize too.
+        Newly discovered stocks must not retain provider padding.
         """
-        from app.database import save_stock
-
         save_stock("999", "NEWT", "Ridgeline Compute, Inc. Common Stock", "Software - Application")
 
         self.assertEqual(load_stocks().loc["999", "Company"], "Ridgeline Compute Inc")
 
-    def test_find_cusips_for_ticker_does_not_break_on_industry_column(self):
-        """
-        find_cusips_for_ticker reads stocks.csv via csv.DictReader; the added
-        Industry column must not interfere with its CUSIP/Ticker/Company lookups.
-        """
-        results = find_cusips_for_ticker("TICKA")
-        self.assertEqual(len(results), 1)
-        self.assertEqual(results[0]["CUSIP"], "123")
-        self.assertEqual(results[0]["Company"], "Company A")
-
-    def test_concurrent_save_stocks(self):
+    def test_concurrent_stock_appends(self):
         """
         All records written by concurrent threads must be durably saved with no data loss.
 
@@ -421,6 +376,34 @@ class TestDatabase(unittest.TestCase):
         df_ex = pd.read_csv(excluded_path)
         self.assertIn("Fund B", df_ex["Fund"].values)
         self.assertIn("https://fund-b.example.com/", df_ex["URL"].values)
+
+    def test_retry_after_failed_source_write_moves_fund_only_once(self):
+        """
+        A retry must finish removing the source without duplicating the excluded fund.
+        """
+        from app.utils.pd import atomic_to_csv
+
+        def fail_removal(df, path, **kwargs):
+            """
+            Let the destination commit, then fail before removing the active row.
+            """
+            if Path(path).name == HEDGE_FUNDS_FILE:
+                raise OSError("disk full")
+            atomic_to_csv(df, path, **kwargs)
+
+        with unittest.mock.patch("app.utils.pd.atomic_to_csv", side_effect=fail_removal):
+            delete_fund_from_database({"Fund": "Fund A"})
+
+        filing = Path(self.test_db_folder) / "2025Q1" / "Fund_A.csv"
+        self.assertTrue(filing.exists())
+        self.assertEqual([f["Fund"] for f in load_hedge_funds()], ["Fund A"])
+        self.assertEqual([f["CIK"] for f in load_excluded_hedge_funds()], ["001"])
+
+        delete_fund_from_database({"Fund": "Fund A"})
+
+        self.assertEqual([f["CIK"] for f in load_excluded_hedge_funds()], ["001"])
+        self.assertEqual(load_hedge_funds(), [])
+        self.assertFalse(filing.exists())
 
     def test_restore_fund_to_database(self):
         """
@@ -544,7 +527,7 @@ class TestDatabase(unittest.TestCase):
         Same crash-safety contract for non_quarterly.csv, which is written by
         the scheduled fetch workflow.
         """
-        from app.database import save_non_quarterly_filings
+        from database.updater import _save_nq_with_carry_over
 
         target = Path(self.test_db_folder) / LATEST_SCHEDULE_FILINGS_FILE
         original = target.read_text(encoding="utf-8")
@@ -561,7 +544,7 @@ class TestDatabase(unittest.TestCase):
         ]
 
         with unittest.mock.patch("app.utils.pd.tempfile.mkstemp", side_effect=OSError("disk full")):
-            save_non_quarterly_filings(frames)
+            self.assertFalse(_save_nq_with_carry_over(frames, []))
 
         self.assertEqual(target.read_text(encoding="utf-8"), original)
 

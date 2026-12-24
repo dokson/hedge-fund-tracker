@@ -45,17 +45,6 @@ from app.utils.strings import get_previous_quarter_end_date, get_quarter  # noqa
 FETCH_FLOOR = get_previous_quarter_end_date(MIN_REFERENCE_DATE)
 
 
-def dedupe_filings_by_period(filings: list[dict]) -> list[dict]:
-    """
-    Keeps one filing per reporting period and orders them newest period first.
-
-    EDGAR lists filings by publication date descending, so the most recently
-    filed version of a period wins (the restatement when one exists), with any
-    later partial NEW HOLDINGS amendment merged into it (app.scraper.amendments).
-    """
-    return consolidate_period(filings)
-
-
 def build_comparison_pairs(filings: list[dict], min_reference_date: str) -> list[tuple]:
     """
     Pairs each filing at or after the floor with its comparison baseline.
@@ -123,7 +112,7 @@ def regenerate_fund(fund: dict) -> int:
     cik = str(fund.get("CIK") or "")
     fund_name = str(fund.get("Fund") or cik)
 
-    filings = dedupe_filings_by_period(fetch_fund_filings(cik))
+    filings = consolidate_period(fetch_fund_filings(cik))
     pairs = build_comparison_pairs(filings, MIN_REFERENCE_DATE)
     split_registry = load_split_factors()
 

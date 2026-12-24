@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from datetime import date
 from unittest.mock import patch
 
-from app.stocks.utils.tradingview_ws import Bar, TradingViewError, fetch_bars
+from app.stocks.libraries.tradingview_ws import Bar, TradingViewError, fetch_bars
 
 _BAR = Bar(date(2026, 12, 21), 1.9, 2.1, 1.8, 2.0)
 _OPENED = 1797863400.0  # 2026-12-21 14:30 UTC
@@ -77,7 +77,7 @@ def _fetch(socket):
         """
         yield socket
 
-    with patch("app.stocks.utils.tradingview_ws.browser_websocket", connect):
+    with patch("app.stocks.libraries.tradingview_ws.browser_websocket", connect):
         return fetch_bars("PYYX", "1D", 2, ["NASDAQ", "NYSE", "OTC"])
 
 

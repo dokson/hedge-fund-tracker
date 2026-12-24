@@ -55,7 +55,6 @@ class TestPandas(unittest.TestCase):
         Tests the vectorized get_numeric_series function.
         """
         input_series = pd.Series(["500", "-1.23K", "1.23M", "9.87B", "1.23T", "N/A", "1.00M"])
-        # Note: get_numeric returns int, so we expect float results from vectorized version due to NaN
         expected_output = pd.Series(
             [500, -1230, 1230000, 9870000000, 1230000000000, np.nan, 1000000], dtype=float
         )

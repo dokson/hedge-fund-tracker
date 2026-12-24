@@ -22,11 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 import pandas as pd  # noqa: E402
 
-from app.analysis.stocks import (  # noqa: E402
-    _aggregate_stock_data,
-    _calculate_derived_metrics,
-    _calculate_fund_level_flags,
-)
+from app.analysis.stocks import aggregate_stock_level  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "analysis_golden.json"
 
@@ -153,8 +149,7 @@ def main() -> None:
     """
     Build the golden fixture from the Python analysis chain.
     """
-    df = pd.DataFrame(INPUT)
-    result = _calculate_derived_metrics(_aggregate_stock_data(_calculate_fund_level_flags(df)))
+    result = aggregate_stock_level(pd.DataFrame(INPUT))
 
     expected = {}
     for _, row in result.iterrows():

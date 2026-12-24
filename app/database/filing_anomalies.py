@@ -34,11 +34,11 @@ import csv
 import pandas as pd
 
 import app.database as _db
-from app.analysis.filing_anomalies import CusipAnomaly, scan_database
+from app.analysis.filing_anomalies import CusipAnomaly, format_portfolio_weight, scan_database
 from app.database import FILING_ANOMALIES_FILE
 from app.utils.logger import get_logger
 from app.utils.pd import atomic_to_csv, get_numeric_series
-from app.utils.strings import format_percentage, format_value
+from app.utils.strings import format_value
 
 logger = get_logger(__name__)
 
@@ -292,12 +292,5 @@ def apply_restatements(
         values = get_numeric_series(out.loc[rows, "Value"]).fillna(0)
         total = values.sum()
         if total > 0:
-            out.loc[rows, "Portfolio%"] = [_weight(v / total * 100) for v in values]
+            out.loc[rows, "Portfolio%"] = [format_portfolio_weight(v / total * 100) for v in values]
     return out
-
-
-def _weight(pct: float) -> str:
-    """
-    A Portfolio% cell as the comparison writes it.
-    """
-    return format_percentage(pct, decimal_places=2) if 0.01 <= pct < 1 else format_percentage(pct)

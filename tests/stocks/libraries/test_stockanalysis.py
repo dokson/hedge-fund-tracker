@@ -209,7 +209,7 @@ class TestStockAnalysisGetHistory(unittest.TestCase):
     @patch("app.stocks.libraries.stockanalysis.StockAnalysis._fetch_history")
     def test_returns_none_when_no_rows(self, mock_fetch):
         """
-        Returns None when the API has no data, matching the FinanceLibrary contract.
+        Returns None when the API has no data.
         """
         mock_fetch.return_value = []
 

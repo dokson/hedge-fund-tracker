@@ -25,44 +25,86 @@ __all__ = [
 ]
 
 
-def sort_hedge_funds(filepath: str | None = None) -> None:
+def _sort_funds(filepath: str | Path, pinned: int = 0) -> None:
     """
-    Sorts the hedge_funds.csv file alphabetically by Fund name (case-insensitive).
+    Alphabetize funds after any curated prefix, leaving ties in their original order.
     """
-    if filepath is None:
-        filepath = str(Path(_db.DB_FOLDER) / _db.HEDGE_FUNDS_FILE)
     try:
         from app.utils.pd import atomic_to_csv
 
         df = pd.read_csv(filepath, dtype=str, keep_default_na=False).fillna("")
-        df = df.sort_values(by="Fund", key=lambda s: s.str.lower(), kind="stable")
-        atomic_to_csv(df, filepath, index=False, quoting=csv.QUOTE_ALL)
+        tail = df.iloc[pinned:].sort_values(by="Fund", key=lambda s: s.str.lower(), kind="stable")
+        result = pd.concat([df.iloc[:pinned], tail]) if pinned else tail
+        atomic_to_csv(result, filepath, index=False, quoting=csv.QUOTE_ALL)
     except Exception:
         logger.error("An error occurred while processing file '%s'", filepath, exc_info=True)
 
 
+def sort_hedge_funds(filepath: str | None = None) -> None:
+    """
+    Sort the active funds alphabetically.
+    """
+    _sort_funds(filepath if filepath is not None else Path(_db.DB_FOLDER) / _db.HEDGE_FUNDS_FILE)
+
+
 def sort_excluded_hedge_funds(filepath: str | None = None) -> None:
     """
-    Sorts excluded_hedge_funds.csv, preserving the first README_DISPLAY_LIMIT rows
-    (the curated "most popular" set shown in the README) and sorting the remaining
-    rows alphabetically by Fund name (case-insensitive).
+    Keep the README's most popular funds first and alphabetize the rest.
     """
     from app.utils.readme import README_DISPLAY_LIMIT
 
     if filepath is None:
         filepath = str(Path(_db.DB_FOLDER) / _db.EXCLUDED_HEDGE_FUNDS_FILE)
+    _sort_funds(filepath, README_DISPLAY_LIMIT)
+
+
+def _move_fund(name: str, source: str, destination: str) -> bool:
+    """
+    Write the destination first so a failed removal can be retried without losing the fund.
+    """
+    source_path = Path(_db.DB_FOLDER) / source
+    target_path = Path(_db.DB_FOLDER) / destination
+    if source == _db.EXCLUDED_HEDGE_FUNDS_FILE and not source_path.exists():
+        logger.error("'%s' not found.", source)
+        return False
+
     try:
         from app.utils.pd import atomic_to_csv
 
-        df = pd.read_csv(filepath, dtype=str, keep_default_na=False).fillna("")
-        head = df.iloc[:README_DISPLAY_LIMIT]
-        tail = df.iloc[README_DISPLAY_LIMIT:].sort_values(
-            by="Fund", key=lambda s: s.str.lower(), kind="stable"
-        )
-        result = pd.concat([head, tail], ignore_index=True)
-        atomic_to_csv(result, filepath, index=False, quoting=csv.QUOTE_ALL)
+        funds = pd.read_csv(source_path, dtype=str, keep_default_na=False)
+        match = funds["Fund"] == name
+        moving = funds[match]
+        if moving.empty:
+            logger.error("Fund '%s' not found in %s", log_safe(name), source)
+            return False
+
+        target = moving
+        if target_path.exists():
+            current = pd.read_csv(target_path, dtype=str, keep_default_na=False)
+            existing = current[current["Fund"] == name]
+            if existing.empty:
+                target = pd.concat([current, moving], ignore_index=True)
+            elif existing.to_dict("records") == moving.to_dict("records"):
+                target = None
+            else:
+                raise ValueError(f"Conflicting record for '{log_safe(name)}' in {destination}")
+
+        if target is not None:
+            restoring = destination == _db.HEDGE_FUNDS_FILE
+            if restoring:
+                target = target.sort_values(
+                    by="Fund", key=lambda s: s.str.casefold(), kind="stable"
+                )
+            atomic_to_csv(target, target_path, index=False, quoting=csv.QUOTE_ALL)
+            suffix = " (alphabetical order)" if restoring else ""
+            logger.info("  - Added '%s' to %s%s", log_safe(name), destination, suffix)
+
+        atomic_to_csv(funds[~match], source_path, index=False, quoting=csv.QUOTE_ALL)
+        logger.info("  - Removed '%s' from %s", log_safe(name), source)
     except Exception:
-        logger.error("An error occurred while processing file '%s'", filepath, exc_info=True)
+        logger.error("updating CSV files", exc_info=True)
+        return False
+    return True
 
 
 def delete_fund_from_database(fund_info: dict) -> None:
@@ -83,40 +125,7 @@ def delete_fund_from_database(fund_info: dict) -> None:
 
     logger.info("Deleting '%s' from database...", log_safe(fund_name))
 
-    hedge_funds_path = Path(_db.DB_FOLDER) / _db.HEDGE_FUNDS_FILE
-    excluded_path = Path(_db.DB_FOLDER) / _db.EXCLUDED_HEDGE_FUNDS_FILE
-
-    try:
-        # Load all hedge funds
-        df_hedge_funds = pd.read_csv(hedge_funds_path, dtype=str, keep_default_na=False)
-
-        # Find the record to move
-        record_to_move = df_hedge_funds[df_hedge_funds["Fund"] == fund_name]
-
-        if record_to_move.empty:
-            logger.error("Fund '%s' not found in %s", log_safe(fund_name), _db.HEDGE_FUNDS_FILE)
-            return
-
-        from app.utils.pd import atomic_to_csv
-
-        # Both files share the same schema (URL included), so the row moves
-        # as-is. Add-then-remove ordering: a crash between the two writes
-        # leaves the fund in both files (recoverable) rather than in neither.
-        if excluded_path.exists():
-            df_excluded = pd.read_csv(excluded_path, dtype=str, keep_default_na=False)
-            df_excluded = pd.concat([df_excluded, record_to_move], ignore_index=True)
-        else:
-            df_excluded = record_to_move
-        atomic_to_csv(df_excluded, excluded_path, index=False, quoting=csv.QUOTE_ALL)
-        logger.info("  - Added '%s' to excluded_hedge_funds.csv", log_safe(fund_name))
-
-        # Remove from hedge_funds.csv
-        df_hedge_funds = df_hedge_funds[df_hedge_funds["Fund"] != fund_name]
-        atomic_to_csv(df_hedge_funds, hedge_funds_path, index=False, quoting=csv.QUOTE_ALL)
-        logger.info("  - Removed '%s' from %s", log_safe(fund_name), _db.HEDGE_FUNDS_FILE)
-
-    except Exception:
-        logger.error("updating CSV files", exc_info=True)
+    if not _move_fund(fund_name, _db.HEDGE_FUNDS_FILE, _db.EXCLUDED_HEDGE_FUNDS_FILE):
         return
 
     fund_filename = f"{fund_name.replace(' ', '_')}.csv"
@@ -157,45 +166,5 @@ def restore_fund_to_database(fund_info: dict) -> None:
         return
 
     logger.info("Restoring '%s' to active hedge funds...", log_safe(fund_name))
-
-    hedge_funds_path = Path(_db.DB_FOLDER) / _db.HEDGE_FUNDS_FILE
-    excluded_path = Path(_db.DB_FOLDER) / _db.EXCLUDED_HEDGE_FUNDS_FILE
-
-    if not excluded_path.exists():
-        logger.error("'%s' not found.", _db.EXCLUDED_HEDGE_FUNDS_FILE)
-        return
-
-    try:
-        df_excluded = pd.read_csv(excluded_path, dtype=str, keep_default_na=False)
-        record_to_move = df_excluded[df_excluded["Fund"] == fund_name]
-
-        if record_to_move.empty:
-            logger.error(
-                "Fund '%s' not found in %s", log_safe(fund_name), _db.EXCLUDED_HEDGE_FUNDS_FILE
-            )
-            return
-
-        if hedge_funds_path.exists():
-            df_hedge_funds = pd.read_csv(hedge_funds_path, dtype=str, keep_default_na=False)
-            df_hedge_funds = pd.concat([df_hedge_funds, record_to_move], ignore_index=True)
-        else:
-            df_hedge_funds = record_to_move
-        from app.utils.pd import atomic_to_csv
-
-        df_hedge_funds = df_hedge_funds.sort_values(
-            by="Fund", key=lambda s: s.str.casefold(), kind="stable"
-        ).reset_index(drop=True)
-        atomic_to_csv(df_hedge_funds, hedge_funds_path, index=False, quoting=csv.QUOTE_ALL)
-        logger.info(
-            "  - Added '%s' to %s (alphabetical order)", log_safe(fund_name), _db.HEDGE_FUNDS_FILE
-        )
-
-        df_excluded = df_excluded[df_excluded["Fund"] != fund_name]
-        atomic_to_csv(df_excluded, excluded_path, index=False, quoting=csv.QUOTE_ALL)
-        logger.info("  - Removed '%s' from %s", log_safe(fund_name), _db.EXCLUDED_HEDGE_FUNDS_FILE)
-
-    except Exception:
-        logger.error("updating CSV files", exc_info=True)
-        return
-
-    logger.success("Restoration of '%s' completed.", log_safe(fund_name))
+    if _move_fund(fund_name, _db.EXCLUDED_HEDGE_FUNDS_FILE, _db.HEDGE_FUNDS_FILE):
+        logger.success("Restoration of '%s' completed.", log_safe(fund_name))

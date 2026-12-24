@@ -75,19 +75,6 @@ class StarredItemOut(BaseModel):
     starred_at: datetime
 
 
-def _to_out(row: StarredItem) -> StarredItemOut:
-    """
-    ORM row → wire DTO.
-    """
-    return StarredItemOut(
-        id=row.id,
-        item_type=row.item_type,
-        item_id=row.item_id,
-        note=row.note,
-        starred_at=row.starred_at,
-    )
-
-
 @router.get("", response_model=list[StarredItemOut])
 async def list_starred(
     type: StarredItemType | None = None,
@@ -110,7 +97,7 @@ async def list_starred_for_user(
     if item_type is not None:
         stmt = stmt.where(StarredItem.item_type == item_type)
     rows = (await session.execute(stmt.order_by(StarredItem.starred_at.desc()))).scalars()
-    return [_to_out(row) for row in rows]
+    return [StarredItemOut.model_validate(row, from_attributes=True) for row in rows]
 
 
 @router.post(
@@ -153,7 +140,7 @@ async def star_item(
             )
         ).scalar_one()
         await session.commit()
-        return _to_out(existing)
+        return StarredItemOut.model_validate(existing, from_attributes=True)
 
 
 @router.delete(

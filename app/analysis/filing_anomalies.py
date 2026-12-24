@@ -545,6 +545,13 @@ class CusipAnomalyDetector:
         )
 
 
+def format_portfolio_weight(pct: float) -> str:
+    """
+    Format a Portfolio% cell, keeping two decimals for small positions.
+    """
+    return format_percentage(pct, decimal_places=2) if 0.01 <= pct < 1 else format_percentage(pct)
+
+
 def delta_label(shares: int, delta_shares: int) -> str:
     """
     The Delta column for a share count and its change, as the comparison writes it.

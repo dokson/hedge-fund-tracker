@@ -6,19 +6,13 @@ from functools import lru_cache, partial
 
 import pandas as pd
 
+from app.analysis import stocks
 from app.analysis.smart_scores import score_core
-from app.analysis.stocks import (
-    _aggregate_stock_data,
-    _calculate_derived_metrics,
-    _calculate_fund_level_flags,
-    aggregate_quarter_by_fund,
-)
 from app.backtest.filing_prices import filing_implied_prices, latest_filing_price
 from app.backtest.price_cache import PriceCache
 from app.backtest.strategies import DEFAULT_TOP_N, STRATEGIES, StrategySpec, select_screen
 from app.database import count_funds_in_quarter, get_all_quarters, load_quarterly_data
 from app.utils.logger import get_logger, log_safe
-from app.utils.pd import get_numeric_series, get_percentage_number_series
 from app.utils.strings import get_quarter_date
 
 logger = get_logger(__name__)
@@ -42,18 +36,11 @@ BENCHMARKS: list[Benchmark] = [Benchmark("SPY", "S&P 500"), Benchmark("QQQ", "Na
 
 def _prepare_quarter_pit(quarter: str) -> pd.DataFrame:
     """
-    Build the point-in-time stock-level analysis frame for a quarter.
-
-    Mirrors the production aggregation but deliberately omits the non-quarterly
-    (13D/G, Form 4) merge that ``get_quarter_data`` applies to the latest quarter
-    — a backtest must only see data known at filing time.
+    Analyze only the filed 13Fs: merging later disclosures would introduce look-ahead bias.
     """
     df = load_quarterly_data(quarter)
-    df["Delta_Value_Num"] = get_numeric_series(df["Delta_Value"])
-    df["Value_Num"] = get_numeric_series(df["Value"])
-    df["Portfolio_Pct"] = get_percentage_number_series(df["Portfolio%"])
-    df_fund = _calculate_fund_level_flags(aggregate_quarter_by_fund(df))
-    return _calculate_derived_metrics(_aggregate_stock_data(df_fund))
+    stocks.prepare_numeric_holdings(df)
+    return stocks.aggregate_stock_level(stocks.aggregate_quarter_by_fund(df))
 
 
 def min_holders_for_quarter(

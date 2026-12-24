@@ -3,8 +3,8 @@ from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 
 from app.stocks.libraries.trading_view import TradingView
+from app.stocks.libraries.tradingview_ws import Bar
 from app.stocks.lookup_status import tracking
-from app.stocks.utils.tradingview_ws import Bar
 
 
 def _bar(day, open_=10.0, high=12.0, low=8.0, close=11.0):

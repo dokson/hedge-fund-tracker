@@ -4,11 +4,11 @@ from typing import ClassVar
 
 from curl_cffi.requests.exceptions import RequestException
 
-from app.stocks.libraries.base_library import FinanceLibrary
+from app.stocks.libraries.base_library import IdentityProvider, PriceProvider
+from app.stocks.libraries.tradingview_ws import fetch_bars
 from app.stocks.lookup_status import note_provider_failure
 from app.stocks.utils.browser_http import browser_get
 from app.stocks.utils.identifiers import cusip_to_isin, normalize_ticker
-from app.stocks.utils.tradingview_ws import fetch_bars
 from app.utils.logger import get_logger, log_safe
 from app.utils.strings import format_string
 
@@ -19,7 +19,7 @@ _EM_TAGS = re.compile(r"</?em>")
 logger = get_logger(__name__)
 
 
-class TradingView(FinanceLibrary):
+class TradingView(IdentityProvider, PriceProvider):
     """
     Client for searching stock information using TradingView.
 

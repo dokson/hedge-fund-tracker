@@ -5,7 +5,7 @@ from curl_cffi import requests
 from curl_cffi.requests.exceptions import RequestException
 from dotenv import load_dotenv
 
-from app.stocks.libraries.base_library import FinanceLibrary
+from app.stocks.libraries.base_library import IdentityProvider
 from app.stocks.utils.identifiers import normalize_ticker
 from app.utils.logger import get_logger, log_safe
 from app.utils.rate_limiter import RateLimiter
@@ -21,7 +21,7 @@ class OpenFIGIUnavailableError(RuntimeError):
     """
 
 
-class OpenFIGI(FinanceLibrary):
+class OpenFIGI(IdentityProvider):
     """
     Client for OpenFIGI's identifier mapping API (https://www.openfigi.com/api).
 

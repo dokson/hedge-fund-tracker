@@ -2,11 +2,11 @@ import unittest
 from unittest.mock import MagicMock, patch
 from urllib.parse import urlparse
 
+from app.scraper.amendments import consolidate_period
 from app.scraper.sec_scraper import _FilingRequestError, _ListingError
 from scripts.regenerate_reports import (
     build_comparison_pairs,
     collect_filings_until_floor,
-    dedupe_filings_by_period,
     fetch_fund_filings,
     regenerate_fund,
 )
@@ -106,67 +106,19 @@ class TestFetchFundFilings(unittest.TestCase):
             fetch_fund_filings("0000000001")
 
 
-class TestDedupeFilingsByPeriod(unittest.TestCase):
-    def test_amendment_wins_over_original(self):
-        """
-        EDGAR lists filings newest-filed first: with two filings for the same
-        period, the first occurrence (the amendment) must be kept.
-        """
-        filings = [
-            _filing("2026-03-31", "amendment"),
-            _filing("2026-03-31", "original"),
-            _filing("2025-12-31", "q4"),
-        ]
-
-        deduped = dedupe_filings_by_period(filings)
-
-        self.assertEqual(len(deduped), 2)
-        self.assertEqual(deduped[0]["label"], "amendment")
-
-    def test_a_partial_new_holdings_amendment_completes_the_original(self):
-        """
-        A NEW HOLDINGS amendment adds its rows to the period's report instead of replacing it.
-        """
-        table = '<ns1:informationTable xmlns:ns1="x">{}</ns1:informationTable>'
-        row = "<ns1:infoTable><ns1:cusip>{}</ns1:cusip><ns1:value>{}</ns1:value></ns1:infoTable>"
-        original = _filing("2024-12-31", "original")
-        original["xml_content"] = table.format(row.format("A", 500)).encode()
-        added = _filing("2024-12-31", "added", published="2025-04-09")
-        added["xml_content"] = table.format(row.format("B", 20)).encode()
-        added["amendment_type"] = "NEW HOLDINGS"
-
-        (kept,) = dedupe_filings_by_period([added, original])
-
-        self.assertIn(b"<ns1:cusip>A</ns1:cusip>", kept["xml_content"])
-        self.assertIn(b"<ns1:cusip>B</ns1:cusip>", kept["xml_content"])
-
-    def test_sorted_by_reference_date_descending(self):
-        """
-        Output is ordered newest reporting period first regardless of the
-        publication order in the input.
-        """
-        filings = [
-            _filing("2025-12-31"),
-            _filing("2026-03-31"),
-            _filing("2025-09-30"),
-        ]
-
-        deduped = dedupe_filings_by_period(filings)
-
-        self.assertEqual(
-            [f["reference_date"] for f in deduped],
-            ["2026-03-31", "2025-12-31", "2025-09-30"],
-        )
-
-
 class TestBuildComparisonPairs(unittest.TestCase):
     def test_consecutive_quarters_paired(self):
         """
         Each regenerated quarter is compared against the immediately
         preceding one when available.
         """
-        filings = dedupe_filings_by_period(
-            [_filing("2026-03-31"), _filing("2025-12-31"), _filing("2025-09-30")]
+        filings = consolidate_period(
+            [
+                _filing("2025-12-31", "amendment"),
+                _filing("2026-03-31"),
+                _filing("2025-12-31", "original"),
+                _filing("2025-09-30"),
+            ]
         )
 
         pairs = build_comparison_pairs(filings, "2025-09-30")
@@ -174,6 +126,7 @@ class TestBuildComparisonPairs(unittest.TestCase):
         self.assertEqual(len(pairs), 3)
         self.assertEqual(pairs[0][0]["reference_date"], "2026-03-31")
         self.assertEqual(pairs[0][1]["reference_date"], "2025-12-31")
+        self.assertEqual(pairs[0][1]["label"], "amendment")
         self.assertEqual(pairs[1][1]["reference_date"], "2025-09-30")
         self.assertIsNone(pairs[2][1])
 
@@ -182,7 +135,7 @@ class TestBuildComparisonPairs(unittest.TestCase):
         When a fund skipped a quarter, the comparison falls back to the
         filing from two quarters earlier, mirroring the updater.
         """
-        filings = dedupe_filings_by_period([_filing("2026-03-31"), _filing("2025-09-30")])
+        filings = consolidate_period([_filing("2026-03-31"), _filing("2025-09-30")])
 
         pairs = build_comparison_pairs(filings, "2026-03-31")
 
@@ -194,7 +147,7 @@ class TestBuildComparisonPairs(unittest.TestCase):
         Filings older than the floor are not regenerated themselves but still
         serve as the previous side of newer comparisons.
         """
-        filings = dedupe_filings_by_period([_filing("2025-03-31"), _filing("2024-12-31")])
+        filings = consolidate_period([_filing("2025-03-31"), _filing("2024-12-31")])
 
         pairs = build_comparison_pairs(filings, "2025-03-31")
 

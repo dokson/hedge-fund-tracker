@@ -1,7 +1,5 @@
 """
-UserManager: business logic around user lifecycle (create / verify / login /
-forgot-password). fastapi-users dispatches to these hooks at the right moments;
-we use them to send emails and write audit log entries.
+UserManager: provision the user's encryption key and send verification and reset emails.
 """
 
 from __future__ import annotations
@@ -41,6 +39,9 @@ def _fire_and_forget(coro: Coroutine[Any, Any, Any], *, what: str) -> None:
     _background_tasks.add(task)
 
     def _on_done(t: asyncio.Task) -> None:
+        """
+        Release the task reference and report background failures.
+        """
         _background_tasks.discard(t)
         if not t.cancelled() and t.exception() is not None:
             logger.error("Background task '%s' failed", what, exc_info=t.exception())
@@ -62,9 +63,6 @@ VERIFICATION_TOKEN_SECRET = os.environ.get(
 class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):  # type: ignore[type-var]
     """
     Hooks fired by fastapi-users at the right lifecycle moments.
-
-    Each hook also writes an audit_log entry (TODO: wire after the
-    AuditLog helper module lands — keep TODOs in code, not commits).
 
     Token lifetimes are explicit (not relying on the library default) so a
     future fastapi-users version can't silently extend our threat window.
@@ -105,21 +103,6 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):  # type: ignor
         """
         _fire_and_forget(send_verification_email(user.email, token), what="verification email")
 
-    async def on_after_verify(self, user: User, request: Request | None = None) -> None:
-        """
-        After the user clicks the verification link. Audit-log here.
-        """
-
-    async def on_after_login(
-        self,
-        user: User,
-        request: Request | None = None,
-        response=None,
-    ) -> None:
-        """
-        Successful login. Audit-log here.
-        """
-
     async def on_after_forgot_password(
         self, user: User, token: str, request: Request | None = None
     ) -> None:
@@ -131,17 +114,10 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):  # type: ignor
         """
         _fire_and_forget(send_password_reset_email(user.email, token), what="password reset email")
 
-    async def on_after_reset_password(self, user: User, request: Request | None = None) -> None:
-        """
-        Password was changed via the reset flow. Audit-log here.
-        """
-
 
 async def get_user_db() -> AsyncGenerator[SQLAlchemyUserDatabase]:
     """
-    fastapi-users database adapter. We open a fresh session per request rather
-    than reusing app.db.session.get_session because fastapi-users wires this
-    at router-include time, before our app's dependency machinery is known.
+    Open a fresh session per request for the fastapi-users database adapter.
     """
     async with AsyncSessionLocal() as session:
         yield SQLAlchemyUserDatabase(session, User)  # pyright: ignore[reportArgumentType]

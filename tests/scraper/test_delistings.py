@@ -81,6 +81,7 @@ STOCKS = (
     "777777101,MOVD,Moved Corp,Biotechnology\n"
     "888888101,NOTE,Notes Only plc,Biotechnology\n"
     "999999101,RENM,Renamed Ltd,Biotechnology\n"
+    "888888127,NOTERT,Notes Only plc,Biotechnology\n"
     "222222AB5,GONEBOND,Gone Hldgs Corp,Biotechnology\n"
 )
 
@@ -124,7 +125,7 @@ class TestDelistedStocks(unittest.TestCase):
         """
         Alpha only retired a bond, the OTC name was never listed, and Bust and Moved left their
         exchange for the OTC market, where they still trade, as Renamed does under a new symbol.
-        Notes Only removed no share.
+        Notes Only removed its warrants: neither a share nor the rights.
         """
         self.assertEqual(update_delisted_stocks(), ["GONE"])
         self.assertEqual(load_delisted_tickers(), {"GONE"})

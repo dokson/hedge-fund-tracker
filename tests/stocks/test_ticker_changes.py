@@ -1,8 +1,11 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pandas as pd
 
+from app.database import load_stocks
 from app.scraper.delistings import MovedTicker
 from app.stocks.ticker_changes import (
     apply_ticker_changes,
@@ -103,6 +106,17 @@ class TestDetectStaleTickers(unittest.TestCase):
         self.assertEqual(result["checked"], 1)
         self.assertEqual(result["resolved"], 0)
         self.assertEqual(result["candidates"], [])
+
+    def test_a_deleted_line_is_no_new_symbol(self, mock_load, mock_figi):
+        """
+        OpenFIGI answers a placeholder for a security that no longer trades.
+        """
+        mock_load.return_value = _stocks_df([("G39637205", "GOGL", "Golden Ocean Group Ltd")])
+        mock_figi.map_cusips.return_value = {
+            "G39637205": {"ticker": "2663476D", "name": "GOLDEN OCEAN GROUP LTD"}
+        }
+
+        self.assertEqual(detect_stale_tickers()["candidates"], [])
 
 
 class TestCompanyNamesMatch(unittest.TestCase):
@@ -367,11 +381,42 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
 @patch(f"{_MODULE}.OpenFIGI")
 class TestApplyTickerChanges(unittest.TestCase):
     """
-    Tests the apply step: each applicable change triggers an update_ticker call,
-    enriched with the new company name from YFinance when available.
+    Tests how ticker changes preserve issuer identity or reclassify a renamed company.
 
     The class-level OpenFIGI mock is passed as each test's last argument.
     """
+
+    @patch(f"{_MODULE}.resolve_industry", return_value="Internet Content & Information")
+    @patch(f"{_MODULE}.YFinance.get_company", return_value="PSQ Holdings Inc")
+    @patch(f"{_MODULE}.Nasdaq.get_symbol_changes")
+    def test_symbol_only_change_keeps_warrant_and_share_class_consistent(
+        self, changes, yahoo, _industry, figi
+    ):
+        """
+        A warrant's new ticker must not split its issuer into two names and industries.
+        """
+        figi.get_ticker.return_value = None
+        changes.return_value = [
+            {"oldSymbol": "PSQH.WS", "newSymbol": "PSQHW", "companyName": "PSQ Holdings Inc"}
+        ]
+        issuer = "Psq Holdings Inc"
+        industry = "Software - Application"
+        with TemporaryDirectory() as folder, patch("app.database.DB_FOLDER", folder):
+            Path(folder, "stocks.csv").write_text(
+                "CUSIP,Ticker,Company,Industry\n"
+                f"693691107,PSQH,{issuer},{industry}\n"
+                f"693691115,PSQH.WS,{issuer},{industry}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            result = apply_ticker_changes()
+            stocks = load_stocks()
+
+        self.assertEqual(stocks["Ticker"].tolist(), ["PSQH", "PSQHW"])
+        self.assertEqual(set(stocks["Company"]), {issuer})
+        self.assertEqual(set(stocks["Industry"]), {industry})
+        self.assertEqual(result["applied"][0]["companyName"], issuer)
+        yahoo.assert_not_called()
 
     @patch(f"{_MODULE}.resolve_industry", return_value="")
     @patch(f"{_MODULE}.update_ticker")
@@ -473,13 +518,13 @@ class TestApplyTickerChanges(unittest.TestCase):
         self, mock_nasdaq, mock_stocks, mock_yf, mock_update, _mock_industry, mock_figi
     ):
         """
-        When YFinance returns no company, the NASDAQ-provided companyName is used.
+        For a real rename with no Yahoo company, NASDAQ supplies the new name.
         """
         mock_figi.get_ticker.return_value = None
         mock_nasdaq.get_symbol_changes.return_value = [
             {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "Nasdaq Co"},
         ]
-        mock_stocks.return_value = _stocks_df([("C1", "OLD1", "Nasdaq Co")])
+        mock_stocks.return_value = _stocks_df([("C1", "OLD1", "Before Ltd")])
         mock_yf.get_company.return_value = None
 
         result = apply_ticker_changes()

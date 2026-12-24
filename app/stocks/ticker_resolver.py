@@ -4,7 +4,7 @@ from app.database import load_stocks, save_stock
 from app.stocks.classification import resolve_industry
 from app.stocks.libraries import (
     FMP,
-    FinanceLibrary,
+    IdentityProvider,
     OpenFIGI,
     TradingView,
     YFinance,
@@ -22,9 +22,9 @@ class TickerResolver:
     """
 
     @staticmethod
-    def get_libraries() -> list[type[FinanceLibrary]]:
+    def get_libraries() -> list[type[IdentityProvider]]:
         """
-        Returns an ordered (based on priority) list of FinanceLibrary classes.
+        Returns the identity providers in lookup order.
         """
         return [YFinance, OpenFIGI, TradingView]
 

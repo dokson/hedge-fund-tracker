@@ -1,11 +1,12 @@
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import httpx2 as httpx
 from openai import AuthenticationError, BadRequestError, InternalServerError, RateLimitError
 from tenacity import RetryError
 
 from app.ai.clients.zai_client import ZaiClient
+from tests.ai.clients import FakeStream, isolate_client
 
 _REQUEST = httpx.Request("POST", "https://api.z.ai/api/paas/v4/chat/completions")
 _PAID_MODEL = "glm-5.3-flashx"
@@ -18,15 +19,6 @@ def _refused(error_cls, status: int):
     return error_cls("refused", response=httpx.Response(status, request=_REQUEST), body=None)
 
 
-def _answer(text: str) -> MagicMock:
-    """
-    Builds a streamed completion carrying ``text``.
-    """
-    stream = MagicMock()
-    stream.__enter__.return_value = [MagicMock(choices=[MagicMock(delta=MagicMock(content=text))])]
-    return stream
-
-
 class TestZaiFallback(unittest.TestCase):
     """
     A billed GLM model answers 429 when the account has no balance; the call must then fall back
@@ -37,13 +29,9 @@ class TestZaiFallback(unittest.TestCase):
         """
         Patches the SDK and sleeping, and builds a client on a billed model.
         """
-        self.enterContext(patch.object(ZaiClient, "_log_response"))
-        patcher = patch("app.ai.clients.base_openai_client.OpenAI")
-        self.create = patcher.start().return_value.chat.completions.create
-        self.addCleanup(patcher.stop)
-        sleeper = patch("time.sleep")
-        sleeper.start()
-        self.addCleanup(sleeper.stop)
+        isolate_client(self)
+        sdk = self.enterContext(patch("app.ai.clients.base_openai_client.OpenAI"))
+        self.create = sdk.return_value.chat.completions.create
         with patch.dict("os.environ", {"ZAI_API_KEY": "test_key"}):
             self.client = ZaiClient(model=_PAID_MODEL)
 
@@ -61,7 +49,7 @@ class TestZaiFallback(unittest.TestCase):
         for refusal in refusals:
             with self.subTest(status=refusal.status_code):
                 self.create.reset_mock()
-                self.create.side_effect = [refusal, _answer("done")]
+                self.create.side_effect = [refusal, FakeStream("done")]
 
                 with patch("tenacity.nap.time.sleep") as nap:
                     response = self.client.generate_content("Hello")

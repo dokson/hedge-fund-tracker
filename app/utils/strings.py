@@ -1,7 +1,6 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import numpy as np
 import pandas as pd
 
 from app.patterns import QUARTER_CAPTURE_RE
@@ -41,27 +40,6 @@ def escape_csv_formula(value: str) -> str:
     if value and value[0] in _CSV_FORMULA_PREFIXES:
         return "'" + value
     return value
-
-
-def add_days_to_yyyymmdd(yyyymmdd_str, days):
-    """
-    Adds (or subtracts) a number of days to a date string in 'YYYYMMDD' format.
-
-    Parameters:
-        yyyymmdd_str (str): A date string in 'YYYYMMDD' format.
-        days (int): Number of days to add (use negative value to subtract).
-
-    Returns:
-        str: New date string in 'YYYYMMDD' format.
-    """
-    return (datetime.strptime(yyyymmdd_str, "%Y%m%d") + timedelta(days=days)).strftime("%Y%m%d")
-
-
-def get_next_yyyymmdd_day(yyyymmdd_str):
-    """
-    Adds one day to a date string in 'YYYYMMDD' format and returns the result in the same format.
-    """
-    return add_days_to_yyyymmdd(yyyymmdd_str, 1)
 
 
 def format_percentage(value: float, show_sign: bool = False, decimal_places: int = 1) -> str:
@@ -231,52 +209,6 @@ def get_value_formatter():
     return lambda x: format_value(x)
 
 
-def get_numeric(formatted_value: str) -> float:
-    """
-    Parses a formatted value string (e.g., '1.23B', '45.67M', '8.9K') back into a numeric value.
-
-    Returns NaN for "N/A" inputs, so the return type is float (NaN is not representable as int).
-
-    Args:
-        formatted_value (str): The formatted value string to parse.
-
-    Returns:
-        float: The number represented by the formatted string, or NaN for "N/A".
-    """
-    if formatted_value == "N/A":
-        return np.nan
-
-    # Create a dictionary from the rules for easy lookup
-    units = {suffix: multiplier for multiplier, suffix in VALUE_FORMAT_MAP}
-
-    suffix = formatted_value[-1]
-
-    if suffix in units:
-        number_part = formatted_value[:-1]
-        multiplier = units[suffix]
-        return float(number_part) * multiplier
-
-    return float(formatted_value)
-
-
-def get_percentage_number(formatted_percentage: str) -> float:
-    """
-    Parses a formatted percentage string (e.g., '12.3%', '100%', '<.01%') back into a numeric float value.
-    Handles 'N/A' by returning np.nan.
-
-    Args:
-        formatted_percentage (str): The formatted percentage string to parse.
-
-    Returns:
-        float: The numeric value of the percentage. Returns np.nan for 'N/A', 0.0 for '<.01%'.
-    """
-    if formatted_percentage == "N/A":
-        return np.nan
-    if formatted_percentage == "<.01%":
-        return 0.0
-    return float(formatted_percentage.replace("%", ""))
-
-
 def get_quarter(date_str):
     """
     Converts a date string (YYYY-MM-DD) into a calendar quarter string (YYYYQQ).
@@ -358,22 +290,3 @@ def get_previous_quarter_end_date(date: str) -> str:
     current_quarter = get_quarter(date)
     prev_quarter = get_previous_quarter(current_quarter)
     return get_quarter_date(prev_quarter)
-
-
-def isin_to_cusip(isin: str) -> str | None:
-    """
-    Converts a 12-character ISIN to a 9-character CUSIP.
-
-    This function checks if the identifier is a 12-character string.
-    If so, it assumes it's an ISIN and extracts the central 9-character National Securities Identifying Number (NSIN), which corresponds to the CUSIP for US/Canadian securities or CINS for others.
-    If the input is not a 12-character string, it returns None.
-
-    Args:
-        isin (str): The security identifier, which could be an ISIN or a CUSIP.
-
-    Returns:
-        str | None: The 9-character CUSIP if the input is a valid ISIN, otherwise None.
-    """
-    if isin and len(isin) == 12:
-        return isin[2:11]
-    return None

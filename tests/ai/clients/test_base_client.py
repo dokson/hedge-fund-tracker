@@ -1,4 +1,3 @@
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +6,7 @@ from unittest.mock import patch
 from prometheus_client import REGISTRY
 
 from app.ai.clients.base_client import AIClient
+from tests.ai.clients import isolate_client
 
 
 class MockAIClient(AIClient):
@@ -15,9 +15,15 @@ class MockAIClient(AIClient):
     """
 
     def _generate_content_impl(self, prompt: str, **kwargs) -> str:
+        """
+        Echo the prompt in a recognizable log entry.
+        """
         return f"Response to: {prompt}"
 
     def get_model_name(self) -> str:
+        """
+        Identify the fake model in response logs.
+        """
         return "mock-model"
 
 
@@ -27,17 +33,9 @@ class TestBaseClient(unittest.TestCase):
         Use an isolated tempdir as cache root so tests can't wipe or pollute
         the real ``__llmcache__/`` directory in the repo.
         """
-        self.cache_dir = tempfile.mkdtemp(prefix="hft_llmcache_")
-        cache_patcher = patch.object(AIClient, "CACHE_DIR", self.cache_dir)
-        self.addCleanup(cache_patcher.stop)
-        cache_patcher.start()
+        self.cache_dir = self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
+        self.enterContext(patch.object(AIClient, "CACHE_DIR", self.cache_dir))
         self.client = MockAIClient()
-
-    def tearDown(self):
-        """
-        Remove the tempdir; ignore errors on Windows file-locking edge cases.
-        """
-        shutil.rmtree(self.cache_dir, ignore_errors=True)
 
     def test_log_limit_retention(self):
         """
@@ -112,13 +110,7 @@ class TestSharedReasoningFlow(unittest.TestCase):
         """
         Isolates the response cache and the shared rejection memory.
         """
-        self.cache_dir = tempfile.mkdtemp(prefix="hft_llmcache_")
-        cache_patcher = patch.object(AIClient, "CACHE_DIR", self.cache_dir)
-        self.addCleanup(cache_patcher.stop)
-        cache_patcher.start()
-        self.addCleanup(shutil.rmtree, self.cache_dir, True)
-        AIClient._reasoning_unsupported.clear()
-        self.addCleanup(AIClient._reasoning_unsupported.clear)
+        isolate_client(self)
 
     def test_memory_is_per_model_and_per_provider(self):
         """
@@ -231,13 +223,7 @@ class TestSharedStructuredOutputFlow(unittest.TestCase):
         """
         Isolates the response cache and the shared rejection memory.
         """
-        self.cache_dir = tempfile.mkdtemp(prefix="hft_llmcache_")
-        cache_patcher = patch.object(AIClient, "CACHE_DIR", self.cache_dir)
-        self.addCleanup(cache_patcher.stop)
-        cache_patcher.start()
-        self.addCleanup(shutil.rmtree, self.cache_dir, True)
-        AIClient._structured_rejected.clear()
-        self.addCleanup(AIClient._structured_rejected.clear)
+        isolate_client(self)
 
     def modes(self, client: StructuredFakeClient) -> list:
         """
@@ -380,11 +366,7 @@ class TestLlmCallMetrics(unittest.TestCase):
         """
         Keep response logs out of the real cache directory.
         """
-        self.cache_dir = tempfile.mkdtemp(prefix="hft_llmcache_")
-        cache_patcher = patch.object(AIClient, "CACHE_DIR", self.cache_dir)
-        cache_patcher.start()
-        self.addCleanup(cache_patcher.stop)
-        self.addCleanup(shutil.rmtree, self.cache_dir, ignore_errors=True)
+        isolate_client(self)
 
     def test_successful_call_is_counted_ok(self):
         """

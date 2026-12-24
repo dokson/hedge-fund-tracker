@@ -1,20 +1,10 @@
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from curl_cffi.requests.exceptions import RequestException
 
 from app.stocks.libraries.openfigi import OpenFIGI, OpenFIGIUnavailableError
-
-
-def _mock_response(status_code: int, payload):
-    """
-    Builds a requests.Response-like mock with the given status code and JSON payload.
-    """
-    resp = MagicMock()
-    resp.status_code = status_code
-    resp.json.return_value = payload
-    resp.ok = 200 <= status_code < 300
-    return resp
+from tests.stocks.libraries import mock_response
 
 
 def _figi_answer(job: dict) -> dict:
@@ -32,7 +22,7 @@ class TestOpenFIGI(unittest.TestCase):
         """
         Returns the ticker from the first Common Stock match.
         """
-        mock_post.return_value = _mock_response(
+        mock_post.return_value = mock_response(
             200,
             [{"data": [{"ticker": "TSLA", "name": "TESLA INC", "securityType": "Common Stock"}]}],
         )
@@ -60,7 +50,7 @@ class TestOpenFIGI(unittest.TestCase):
             for job in json:
                 ticker = listings.get((job["idType"], job["idValue"]))
                 answers.append({"data": [{"ticker": ticker}]} if ticker else {"warning": "Unknown"})
-            return _mock_response(200, answers)
+            return mock_response(200, answers)
 
         mock_post.side_effect = respond
         with self.subTest("single"):
@@ -76,7 +66,7 @@ class TestOpenFIGI(unittest.TestCase):
         """
         When multiple matches are returned, prefers Common Stock over other types.
         """
-        mock_post.return_value = _mock_response(
+        mock_post.return_value = mock_response(
             200,
             [
                 {
@@ -95,7 +85,7 @@ class TestOpenFIGI(unittest.TestCase):
         """
         Returns None when OpenFIGI reports no matches.
         """
-        mock_post.return_value = _mock_response(200, [{"warning": "No identifier found."}])
+        mock_post.return_value = mock_response(200, [{"warning": "No identifier found."}])
         self.assertIsNone(OpenFIGI.get_ticker("00000X000"))
 
     @patch("app.stocks.libraries.openfigi.requests.post")
@@ -103,7 +93,7 @@ class TestOpenFIGI(unittest.TestCase):
         """
         Returns the company name, run through format_string.
         """
-        mock_post.return_value = _mock_response(
+        mock_post.return_value = mock_response(
             200,
             [{"data": [{"ticker": "TSLA", "name": "TESLA INC", "securityType": "Common Stock"}]}],
         )
@@ -115,7 +105,7 @@ class TestOpenFIGI(unittest.TestCase):
         """
         Without opting in, HTTP 429 still reads as a miss for lenient callers.
         """
-        mock_post.return_value = _mock_response(429, {"message": "Too Many Requests"})
+        mock_post.return_value = mock_response(429, {"message": "Too Many Requests"})
         self.assertIsNone(OpenFIGI.get_ticker("000000000"))
 
     @patch("app.stocks.libraries.openfigi.requests.post")
@@ -124,8 +114,8 @@ class TestOpenFIGI(unittest.TestCase):
         Strict callers must distinguish transient failures from confirmed misses.
         """
         cases = (
-            ("rate limit", _mock_response(429, {"message": "Too Many Requests"})),
-            ("server error", _mock_response(500, {"message": "Server Error"})),
+            ("rate limit", mock_response(429, {"message": "Too Many Requests"})),
+            ("server error", mock_response(500, {"message": "Server Error"})),
             ("network error", RequestException("connection reset")),
         )
         for cause, outcome in cases:
@@ -139,7 +129,7 @@ class TestOpenFIGI(unittest.TestCase):
         """
         A non-retryable 4xx response is reported as a plain miss.
         """
-        mock_post.return_value = _mock_response(400, {"message": "Bad Request"})
+        mock_post.return_value = mock_response(400, {"message": "Bad Request"})
         self.assertIsNone(OpenFIGI.get_ticker("000000000", raise_unavailable=True))
 
     @patch("app.stocks.libraries.openfigi.RateLimiter")
@@ -203,7 +193,7 @@ class TestOpenFIGI(unittest.TestCase):
 
     @patch("app.stocks.libraries.openfigi.requests.post")
     def test_api_key_header_only_when_configured(self, mock_post):
-        mock_post.return_value = _mock_response(
+        mock_post.return_value = mock_response(
             200,
             [{"data": [{"ticker": "TSLA", "securityType": "Common Stock"}]}],
         )

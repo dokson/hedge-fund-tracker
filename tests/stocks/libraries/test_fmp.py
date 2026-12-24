@@ -1,18 +1,8 @@
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from app.stocks.libraries.fmp import FMP
-
-
-def _mock_response(status_code: int, payload):
-    """
-    Builds a requests.Response-like mock with the given status code and JSON payload.
-    """
-    resp = MagicMock()
-    resp.status_code = status_code
-    resp.ok = 200 <= status_code < 300
-    resp.json.return_value = payload
-    return resp
+from tests.stocks.libraries import mock_response
 
 
 class TestFmpGetCusip(unittest.TestCase):
@@ -21,7 +11,7 @@ class TestFmpGetCusip(unittest.TestCase):
         """
         Returns the CUSIP from the profile payload for a US-listed equity.
         """
-        mock_get.return_value = _mock_response(
+        mock_get.return_value = mock_response(
             200,
             [{"symbol": "AAPL", "cusip": "037833100", "isin": "US0378331005"}],
         )
@@ -47,7 +37,7 @@ class TestFmpGetCusip(unittest.TestCase):
         )
         for ticker, status, payload in cases:
             with self.subTest(ticker=ticker, status=status):
-                mock_get.return_value = _mock_response(status, payload)
+                mock_get.return_value = mock_response(status, payload)
                 self.assertIsNone(FMP.get_cusip(ticker))
 
     @patch("app.stocks.libraries.fmp.requests.get")
@@ -57,44 +47,7 @@ class TestFmpGetCusip(unittest.TestCase):
         """
         with patch.object(FMP, "API_KEY", None):
             self.assertIsNone(FMP.get_cusip("AAPL"))
-            self.assertIsNone(FMP.get_profile("AAPL"))
         mock_get.assert_not_called()
-
-
-class TestFmpGetProfile(unittest.TestCase):
-    @patch("app.stocks.libraries.fmp.requests.get")
-    def test_returns_profile_fields_without_isin(self, mock_get):
-        """
-        Returns sector/industry/country alongside cusip; ISIN is intentionally omitted.
-        """
-        mock_get.return_value = _mock_response(
-            200,
-            [
-                {
-                    "symbol": "AAPL",
-                    "cusip": "037833100",
-                    "isin": "US0378331005",
-                    "sector": "Technology",
-                    "industry": "Consumer Electronics",
-                    "country": "US",
-                }
-            ],
-        )
-
-        with patch.object(FMP, "API_KEY", "test-key"):
-            profile = FMP.get_profile("AAPL")
-
-        assert profile is not None
-        self.assertEqual(
-            profile,
-            {
-                "cusip": "037833100",
-                "sector": "Technology",
-                "industry": "Consumer Electronics",
-                "country": "US",
-            },
-        )
-        self.assertNotIn("isin", profile)
 
 
 if __name__ == "__main__":

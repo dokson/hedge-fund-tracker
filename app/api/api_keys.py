@@ -9,28 +9,17 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Final
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, SecretStr
 
+from app.ai import SUPPORTED_PROVIDERS
 from app.auth import api_keys as svc
 from app.auth.dependencies import current_active_verified_user
 from app.db.models import User
 from app.db.session import AsyncSessionLocal
 
 router = APIRouter(prefix="/api/me/api-keys", tags=["me", "byok"])
-
-# Providers we actually support. Must mirror the keys of `client_map` in
-# app/server.py:_build_ai_client — accepting a key for a provider we don't
-# wire would leave the user with a useless row + confusing 400 at AI time.
-SUPPORTED_PROVIDERS: Final = {
-    "google",
-    "groq",
-    "nvidia",
-    "openrouter",
-    "zai",
-}
 
 
 class CreateApiKeyPayload(BaseModel):
@@ -60,29 +49,15 @@ class ApiKeyMetadataOut(BaseModel):
     last_used_at: datetime | None
 
 
-def _to_out(meta: svc.ApiKeyMetadata) -> ApiKeyMetadataOut:
-    """
-    Map service DTO to wire DTO.
-    """
-    return ApiKeyMetadataOut(
-        id=meta.id,
-        provider=meta.provider,
-        label=meta.label,
-        last4=meta.last4,
-        created_at=meta.created_at,
-        last_used_at=meta.last_used_at,
-    )
-
-
 @router.get("", response_model=list[ApiKeyMetadataOut])
 async def list_api_keys(
     user: User = Depends(current_active_verified_user),
-) -> list[ApiKeyMetadataOut]:
+) -> list[svc.ApiKeyMetadata]:
     """
     List the user's active (non-revoked) API keys. Metadata only.
     """
     async with AsyncSessionLocal() as session:
-        return [_to_out(m) for m in await svc.list_for_user(session, user)]
+        return await svc.list_for_user(session, user)
 
 
 @router.post(
@@ -93,7 +68,7 @@ async def list_api_keys(
 async def create_api_key(
     payload: CreateApiKeyPayload,
     user: User = Depends(current_active_verified_user),
-) -> ApiKeyMetadataOut:
+) -> svc.ApiKeyMetadata:
     """
     Add a new API key. Provider must be one of SUPPORTED_PROVIDERS.
     """
@@ -118,7 +93,7 @@ async def create_api_key(
                 label=payload.label,
             )
             await session.commit()
-            return _to_out(meta)
+            return meta
         finally:
             # Best-effort scrub of the plaintext from this frame before GC.
             # Python doesn't guarantee memory zeroing, but `del` makes the GC

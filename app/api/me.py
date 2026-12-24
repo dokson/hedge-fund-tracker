@@ -11,19 +11,16 @@ Both require an active, verified user.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select
 
+from app.auth.audit import audit
 from app.auth.dependencies import current_active_verified_user
 from app.db.models import AccessToken, AuditLog, User, UserSecret
 from app.db.session import AsyncSessionLocal
-
-if TYPE_CHECKING:
-    pass
 
 router = APIRouter(prefix="/api/me", tags=["me"])
 
@@ -116,18 +113,15 @@ async def delete_my_account(user: User = Depends(current_active_verified_user)) 
         # Revoke all sessions (logs the user out everywhere).
         await session.execute(delete(AccessToken).where(AccessToken.user_id == user.id))
 
-        # Drop the encryption key — even an attacker with later DB access
-        # can no longer decrypt the (already stub-empty) api_keys.
+        # Dropping the encryption key makes stored API keys unreadable.
         await session.execute(delete(UserSecret).where(UserSecret.user_id == user.id))
 
-        # Audit (anonymized: user_id will be SET NULL by hard-delete cron later).
-        session.add(
-            AuditLog(
-                user_id=user.id,
-                action="account.delete_requested",
-                resource_type="user",
-                resource_id=user.id,
-            )
+        audit(
+            session,
+            "account.delete_requested",
+            user=user,
+            resource_type="user",
+            resource_id=user.id,
         )
 
         await session.commit()

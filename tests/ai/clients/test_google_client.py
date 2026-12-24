@@ -6,8 +6,9 @@ from google.genai import types
 from google.genai.errors import ClientError, ServerError
 from tenacity import RetryError
 
-from app.ai.clients.base_client import AIClient, ReasoningLevel
+from app.ai.clients.base_client import ReasoningLevel
 from app.ai.clients.google_client import GoogleAIClient
+from tests.ai.clients import isolate_client
 
 
 def _thinking_level_rejected() -> ClientError:
@@ -67,26 +68,17 @@ def _assert_afc_disabled(case: unittest.TestCase, config) -> None:
 
 class TestGoogleAIClient(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.object(AIClient, "_log_response"))
-        # Patch genai.Client globally for the setup to avoid ValueError in CI
-        self.patcher = patch("app.ai.clients.google_client.genai.Client")
-        self.mock_genai_client = self.patcher.start()
-
-        # Setup mock instance
-        self.mock_instance = self.mock_genai_client.return_value
+        """
+        Use a local SDK fake and isolate retries, rejections and quota state.
+        """
+        isolate_client(self)
+        self.mock_genai_client = self.enterContext(
+            patch("app.ai.clients.google_client.genai.Client")
+        )
         self.mock_response = _response("Mocked Gemini response")
-        self.generate = self.mock_instance.models.generate_content
+        self.generate = self.mock_genai_client.return_value.models.generate_content
         self.generate.return_value = self.mock_response
-
-        AIClient._reasoning_unsupported.clear()
-        GoogleAIClient._quota_exhausted_until.clear()
-        self.sleep_patcher = patch("time.sleep")
-        self.sleep_patcher.start()
         self.client = GoogleAIClient(model="gemini-3.5-flash")
-
-    def tearDown(self):
-        self.patcher.stop()
-        self.sleep_patcher.stop()
 
     def test_client_configured_with_request_timeout(self):
         """
@@ -304,17 +296,10 @@ class TestGoogleStructuredOutput(unittest.TestCase):
         """
         Patches the genai client and sleep, and clears the shared rejection memories.
         """
-        self.enterContext(patch.object(AIClient, "_log_response"))
-        patcher = patch("app.ai.clients.google_client.genai.Client")
-        self.generate = patcher.start().return_value.models.generate_content
-        self.addCleanup(patcher.stop)
-        sleep_patcher = patch("time.sleep")
-        sleep_patcher.start()
-        self.addCleanup(sleep_patcher.stop)
+        isolate_client(self)
+        sdk = self.enterContext(patch("app.ai.clients.google_client.genai.Client"))
+        self.generate = sdk.return_value.models.generate_content
         self.generate.return_value = _response('{"a": 1}')
-        AIClient._reasoning_unsupported.clear()
-        AIClient._structured_rejected.clear()
-        self.addCleanup(AIClient._structured_rejected.clear)
         self.client = GoogleAIClient(model="gemini-3.5-flash")
 
     def configs(self) -> list:

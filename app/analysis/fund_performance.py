@@ -11,7 +11,6 @@ The series is computed offline into ``database/fund_performance.csv`` and read
 as-is by the static site, like ``performance.csv``.
 """
 
-import csv
 import math
 from collections.abc import Callable, Iterable
 from datetime import date, datetime
@@ -21,6 +20,7 @@ from typing import Protocol
 import pandas as pd
 
 from app.utils.logger import get_logger, log_safe
+from app.utils.pd import write_performance_rows
 from app.utils.strings import get_previous_quarter, get_quarter_date
 
 logger = get_logger(__name__)
@@ -279,37 +279,6 @@ def build_fund_performance(
     return rows
 
 
-def _cell(value: object) -> object:
-    """
-    Rounds floats to six decimals; None becomes an empty cell.
-    """
-    if value is None:
-        return ""
-    if isinstance(value, float):
-        return round(value, 6)
-    return value
-
-
-def write_fund_performance(rows: list[dict[str, object]], path: Path | str) -> None:
-    """
-    Writes the series atomically so a failed run never leaves a half file.
-    """
-    target = Path(path)
-    tmp_path = target.with_suffix(".csv.tmp")
-    try:
-        with tmp_path.open("w", newline="\n", encoding="utf-8") as handle:
-            writer = csv.DictWriter(
-                handle, fieldnames=CSV_FIELDS, quoting=csv.QUOTE_ALL, lineterminator="\n"
-            )
-            writer.writeheader()
-            for row in rows:
-                writer.writerow({field: _cell(row.get(field)) for field in CSV_FIELDS})
-        tmp_path.replace(target)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
 class PriceSource(Protocol):
     """
     The slice of the backtest's PriceCache the market fallback needs.
@@ -419,6 +388,6 @@ def rebuild_fund_performance(path: Path | str | None = None) -> str:
         universe_prices_fn=tracked_universe_prices(holdings_for),
     )
     target = Path(path) if path is not None else _db._safe_db_join(FUND_PERFORMANCE_FILE)
-    write_fund_performance(rows, target)
+    write_performance_rows(target, CSV_FIELDS, rows)
     logger.success("Wrote %d fund performance row(s) to %s", len(rows), target)
     return str(target)

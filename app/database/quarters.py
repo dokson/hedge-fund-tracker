@@ -40,7 +40,6 @@ __all__ = [
     "nq_position_key",
     "read_non_quarterly_rows",
     "save_comparison",
-    "save_non_quarterly_filings",
     "write_non_quarterly_filings",
     "MIN_QUARTER_COVERAGE",
     "last_usable_quarter",
@@ -456,23 +455,6 @@ def write_non_quarterly_filings(schedule_filings: list, filepath: str) -> None:
         quoting=csv.QUOTE_ALL,
     )
     logger.success("Latest schedule filings saved to %s", filepath)
-
-
-def save_non_quarterly_filings(schedule_filings: list, filepath: str | None = None) -> None:
-    """
-    Combines the list of schedule filing DataFrames and saves them to a single CSV file.
-    """
-    if filepath is None:
-        filepath = non_quarterly_path()
-    try:
-        with file_lock(filepath):
-            write_non_quarterly_filings(schedule_filings, filepath)
-    except Exception:
-        logger.error(
-            "An error occurred while saving latest schedule filings to '%s'",
-            filepath,
-            exc_info=True,
-        )
 
 
 def get_funds_missing_quarters() -> dict[str, list[str]]:
