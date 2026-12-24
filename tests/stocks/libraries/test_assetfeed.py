@@ -103,13 +103,61 @@ class TestAssetFeed(unittest.TestCase):
         A spent limit is reported as an error, and the next lookup asks again.
         """
         mock_get.side_effect = [_chart(MENTIONS), _response(429, {"success": False})]
-        with self.assertRaisesRegex(AssetFeedError, "request limit"):
+        with self.assertRaisesRegex(AssetFeedError, "too many requests"):
             AssetFeed.get_daily_attention("AAA")
 
         mock_get.side_effect = [_chart(MENTIONS), _chart(SENTIMENT)]
         days = AssetFeed.get_daily_attention("AAA")
 
         self.assertEqual([d["sentiment"] for d in days], SENTIMENT)
+
+    def test_a_refusal_says_what_happened_and_what_to_do(self, mock_get):
+        """
+        Our own words for each refusal; the server's text is not passed on.
+        """
+        cases = [
+            (401, "invalid_api_key", "check ASSETFEED_API_KEY"),
+            (403, "tier_restricted", "set ASSETFEED_DAYS to 7"),
+            (403, "waitlist_access_required", "not allowed to read this data"),
+            (429, "credits_exhausted", "no requests left for now"),
+            (429, "insufficient_credits", "no requests left for now"),
+            (429, "member_limit_reached", "no requests left for now"),
+            (429, "rate_limited", "too many requests with this key"),
+        ]
+        for status, code, expected in cases:
+            with self.subTest(code=code):
+                body = {"success": False, "error": {"code": code, "message": "server wording"}}
+                mock_get.return_value = _response(status, body)
+
+                with self.assertRaisesRegex(AssetFeedError, expected) as raised:
+                    AssetFeed.get_daily_attention("AAA")
+
+                self.assertNotIn("server wording", str(raised.exception))
+                self.assertEqual(AssetFeed._cache, {})
+
+    def test_a_longer_window_is_requested(self, mock_get):
+        """
+        ASSETFEED_DAYS goes to the API as it is.
+        """
+        mock_get.side_effect = [_chart(MENTIONS), _chart(SENTIMENT)]
+
+        with patch.object(AssetFeed, "DAYS", "90"):
+            AssetFeed.get_daily_attention("AAA")
+
+        self.assertEqual({c.kwargs["params"]["days"] for c in mock_get.call_args_list}, {90})
+
+    def test_a_window_the_api_does_not_have_is_refused_without_a_request(self, mock_get):
+        """
+        A typo in the setting is explained instead of showing an empty panel.
+        """
+        for setting in ("60", "month"):
+            with (
+                patch.object(AssetFeed, "DAYS", setting),
+                self.assertRaisesRegex(AssetFeedError, "ASSETFEED_DAYS must be one of"),
+            ):
+                AssetFeed.get_daily_attention("AAA")
+
+        mock_get.assert_not_called()
 
     def test_impossible_numbers_are_an_error_and_are_not_cached(self, mock_get):
         """

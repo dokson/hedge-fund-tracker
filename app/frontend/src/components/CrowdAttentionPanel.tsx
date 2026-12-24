@@ -63,44 +63,47 @@ export function CrowdAttentionPanel({ ticker }: { ticker: string }) {
       ) : days.length === 0 ? (
         <p className="px-3 pb-4 text-sm">No AssetFeed data for {ticker}.</p>
       ) : (
-        <table className="w-full text-sm" aria-label={`Crowd attention for ${ticker}`}>
-          <thead>
-            <tr>
-              <th scope="col" className="text-left p-3">
-                Day (UTC)
-              </th>
-              <th scope="col" className="text-right p-3">
-                Mentions
-              </th>
-              <th scope="col" className="text-right p-3">
-                Sentiment
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {days.map((d) => (
-              <tr key={d.date} className="data-table-row">
-                <td className="p-3">{formatDay(d.date)}</td>
-                <td className="p-3 text-right font-mono">
-                  {d.mentions === null ? (
-                    <Unknown label="no data" />
-                  ) : (
-                    d.mentions.toLocaleString("en-US")
-                  )}
-                </td>
-                <td className="p-3 text-right font-mono">
-                  {d.sentiment === undefined ? (
-                    <Unknown label="—" />
-                  ) : d.sentiment === null ? (
-                    <Unknown label="too few posts" />
-                  ) : (
-                    d.sentiment
-                  )}
-                </td>
+        // A long window scrolls inside the panel.
+        <div className="max-h-96 overflow-y-auto">
+          <table className="w-full text-sm" aria-label={`Crowd attention for ${ticker}`}>
+            <thead>
+              <tr>
+                <th scope="col" className="text-left p-3">
+                  Day (UTC)
+                </th>
+                <th scope="col" className="text-right p-3">
+                  Mentions
+                </th>
+                <th scope="col" className="text-right p-3">
+                  Sentiment
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {days.map((d) => (
+                <tr key={d.date} className="data-table-row">
+                  <td className="p-3">{formatDay(d.date)}</td>
+                  <td className="p-3 text-right font-mono">
+                    {d.mentions === null ? (
+                      <Unknown label="no data" />
+                    ) : (
+                      d.mentions.toLocaleString("en-US")
+                    )}
+                  </td>
+                  <td className="p-3 text-right font-mono">
+                    {d.sentiment === undefined ? (
+                      <Unknown label="—" />
+                    ) : d.sentiment === null ? (
+                      <Unknown label="too few posts" />
+                    ) : (
+                      d.sentiment
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </Panel>
   );

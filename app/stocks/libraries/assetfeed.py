@@ -31,7 +31,9 @@ class AssetFeed:
     load_dotenv()
     API_KEY = os.getenv("ASSETFEED_API_KEY")
     ENDPOINT = "https://api.assetfeed.com/api/v2/get_chart_data"
-    DAYS = 7
+    # 7 days unless ASSETFEED_DAYS asks for more; how far back a key can go depends on the key.
+    DAYS = os.getenv("ASSETFEED_DAYS") or "7"
+    ALLOWED_DAYS = (3, 7, 14, 30, 90, 180, 365)
     TIMEOUT = 10
 
     # Every uncached ticker costs two requests from a limited quota.
@@ -59,11 +61,50 @@ class AssetFeed:
             AssetFeed._cache.clear()
 
     @staticmethod
+    def _days() -> int:
+        """
+        The configured window, refused here when the API has no such window.
+        """
+        setting = str(AssetFeed.DAYS).strip()
+        if setting not in {str(days) for days in AssetFeed.ALLOWED_DAYS}:
+            allowed = ", ".join(str(days) for days in AssetFeed.ALLOWED_DAYS)
+            raise AssetFeedError(f"AssetFeed: ASSETFEED_DAYS must be one of {allowed}")
+        return int(setting)
+
+    @staticmethod
+    def _refusal(response) -> str:
+        """
+        What happened and what to do, in our own words, for an answer that is not OK.
+        """
+        try:
+            code = response.json()["error"]["code"]
+        except ValueError, KeyError, TypeError:
+            code = None
+        if response.status_code == 401:
+            return "AssetFeed: the API key was not accepted, check ASSETFEED_API_KEY"
+        if code == "tier_restricted":
+            return "AssetFeed: this key does not include that many days, set ASSETFEED_DAYS to 7"
+        if code in ("credits_exhausted", "insufficient_credits", "member_limit_reached"):
+            return (
+                "AssetFeed: this key has no requests left for now, try again later "
+                "or check the key in your AssetFeed account"
+            )
+        if response.status_code == 429:
+            return "AssetFeed: too many requests with this key for now, try again later"
+        if response.status_code == 403:
+            return (
+                "AssetFeed: this key is not allowed to read this data, "
+                "check the key in your AssetFeed account"
+            )
+        return f"AssetFeed answered HTTP {response.status_code}"
+
+    @staticmethod
     def _series(ticker: str, kind: str) -> dict[str, int | float | None]:
         """
         Returns {date: value} of one series, empty when AssetFeed has no data of
         this kind for the ticker (HTTP 422). A None value means unknown.
         """
+        days = AssetFeed._days()
         try:
             response = requests.get(
                 AssetFeed.ENDPOINT,
@@ -71,7 +112,7 @@ class AssetFeed:
                     "class": "stock",
                     "identifier": ticker,
                     "kind": kind,
-                    "days": AssetFeed.DAYS,
+                    "days": days,
                 },
                 headers={"Authorization": f"Bearer {AssetFeed.API_KEY}"},
                 timeout=AssetFeed.TIMEOUT,
@@ -86,9 +127,7 @@ class AssetFeed:
             logger.warning(
                 "AssetFeed: HTTP %s for ticker %s", response.status_code, log_safe(ticker)
             )
-            if response.status_code == 429:
-                raise AssetFeedError("AssetFeed request limit reached")
-            raise AssetFeedError(f"AssetFeed answered HTTP {response.status_code}")
+            raise AssetFeedError(AssetFeed._refusal(response))
 
         try:
             series = response.json()["data"]["series"]
@@ -124,7 +163,7 @@ class AssetFeed:
     @staticmethod
     def get_daily_attention(ticker: str) -> list[dict]:
         """
-        Returns up to seven days of {date, mentions, sentiment?} for a ticker,
+        Returns the configured window of {date, mentions, sentiment?} for a ticker,
         cached. Raises AssetFeedError when AssetFeed cannot answer; a failure is
         not cached, so the next lookup asks again.
         """
