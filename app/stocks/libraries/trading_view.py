@@ -4,10 +4,11 @@ from typing import ClassVar
 
 from curl_cffi.requests.exceptions import RequestException
 
-from app.stocks.libraries.base_library import FinanceLibrary
+from app.stocks.libraries.base_library import IdentityProvider, PriceProvider
+from app.stocks.libraries.tradingview_ws import fetch_bars
+from app.stocks.lookup_status import note_provider_failure
 from app.stocks.utils.browser_http import browser_get
 from app.stocks.utils.identifiers import cusip_to_isin, normalize_ticker
-from app.stocks.utils.tradingview_ws import fetch_bars
 from app.utils.logger import get_logger, log_safe
 from app.utils.strings import format_string
 
@@ -18,7 +19,7 @@ _EM_TAGS = re.compile(r"</?em>")
 logger = get_logger(__name__)
 
 
-class TradingView(FinanceLibrary):
+class TradingView(IdentityProvider, PriceProvider):
     """
     Client for searching stock information using TradingView.
 
@@ -199,14 +200,15 @@ class TradingView(FinanceLibrary):
     def get_avg_price(ticker: str, date_obj: date, **kwargs) -> float | None:
         """
         Gets the average daily price, (High + Low) / 2, for a ticker on a specific date.
-        A non-trading day resolves to the last trading day before it. The 120 bars
-        fetched cover the last quarter.
+        A non-trading day resolves to the last trading day before it.
         """
-        bars = fetch_bars(ticker, "1D", 120, TradingView.EXCHANGES)
+        count = max(1, (date.today() - date_obj).days + 1)
+        bars = fetch_bars(ticker, "1D", count, TradingView.EXCHANGES)
         for bar in reversed(bars):
             if bar.day <= date_obj:
                 return round((bar.high + bar.low) / 2, 2)
         if bars:
+            note_provider_failure()
             logger.warning(
                 "TradingView: No data for %s at or before %s.", log_safe(ticker), date_obj
             )

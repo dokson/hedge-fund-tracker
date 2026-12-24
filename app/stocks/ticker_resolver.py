@@ -1,13 +1,10 @@
-from typing import cast
-
 import pandas as pd
-from pandas import Series
 
 from app.database import load_stocks, save_stock
 from app.stocks.classification import resolve_industry
 from app.stocks.libraries import (
     FMP,
-    FinanceLibrary,
+    IdentityProvider,
     OpenFIGI,
     TradingView,
     YFinance,
@@ -19,22 +16,15 @@ from app.utils.logger import get_logger, log_safe
 logger = get_logger(__name__)
 
 
-def _scalar[T](value: T | Series) -> T:
-    """
-    Returns the first element when pandas yields a Series for a duplicated CUSIP index.
-    """
-    return cast(T, value.iloc[0]) if isinstance(value, Series) else value
-
-
 class TickerResolver:
     """
     Orchestrates the resolution of CUSIPs to Tickers and Company names using a prioritized list of financial data libraries.
     """
 
     @staticmethod
-    def get_libraries() -> list[type[FinanceLibrary]]:
+    def get_libraries() -> list[type[IdentityProvider]]:
         """
-        Returns an ordered (based on priority) list of FinanceLibrary classes.
+        Returns the identity providers in lookup order.
         """
         return [YFinance, OpenFIGI, TradingView]
 
@@ -50,10 +40,26 @@ class TickerResolver:
         Returns:
             pd.DataFrame: The verified DataFrame with 'Ticker' and 'Company' columns updated.
         """
-        stocks = load_stocks().copy()
-        libraries = TickerResolver.get_libraries()
+        if df.empty:
+            return df
+        stocks = load_stocks()
+        if not stocks.index.is_unique:
+            stocks = stocks[~stocks.index.duplicated(keep="first")]
+        has_cusip = df["CUSIP"].notna() & df["CUSIP"].ne("")
+        if not has_cusip.all() and "Ticker" not in df:
+            df["Ticker"] = None
+        known = has_cusip & df["CUSIP"].isin(stocks.index)
+        if known.any():
+            blank = known & df["Company"].eq("")
+            if blank.any():
+                df.loc[blank, "Company"] = df.loc[blank, "CUSIP"].map(stocks["Company"])
+            if known.all():
+                df["Ticker"] = df["CUSIP"].map(stocks["Ticker"])
+                return df
+            df.loc[known, "Ticker"] = df.loc[known, "CUSIP"].map(stocks["Ticker"])
 
-        for index, row in df.iterrows():
+        libraries = TickerResolver.get_libraries()
+        for index, row in df.loc[has_cusip & ~known, ["CUSIP", "Company"]].iterrows():
             cusip = row["CUSIP"]
             company = row["Company"]
             ticker = None
@@ -130,10 +136,10 @@ class TickerResolver:
             if cusip in stocks.index:
                 ticker = stocks.loc[cusip, "Ticker"]
 
-            df.loc[index, "Ticker"] = _scalar(ticker)
+            df.loc[index, "Ticker"] = ticker
 
             if company == "" and cusip in stocks.index:
-                df.loc[index, "Company"] = _scalar(stocks.loc[cusip, "Company"])
+                df.loc[index, "Company"] = stocks.loc[cusip, "Company"]
 
         return df
 
@@ -149,7 +155,7 @@ class TickerResolver:
         stores real CUSIPs. This path is primarily needed for Form 4 filings that
         don't expose CUSIP.
         """
-        stocks = load_stocks().copy()
+        stocks = load_stocks()
 
         ticker_to_cusip_map = (
             stocks.reset_index()

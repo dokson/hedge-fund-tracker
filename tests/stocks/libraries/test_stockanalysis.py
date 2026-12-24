@@ -16,6 +16,20 @@ def _make_api_response(rows):
 
 class TestStockAnalysisFetchHistory(unittest.TestCase):
     @patch("app.stocks.libraries.stockanalysis.browser_get")
+    def test_json_rate_limits_and_server_errors_are_not_unknown_symbols(self, mock_get):
+        """
+        A temporary error in either status must not settle an old price gap.
+        """
+        from app.stocks.lookup_status import tracking
+
+        for status, code in ((429, 400), (503, 400), (200, 429), (200, 503)):
+            with self.subTest(status=status, code=code), tracking() as lookup:
+                mock_get.return_value.status_code = status
+                mock_get.return_value.json.return_value = {"status": code, "data": None}
+                self.assertIsNone(StockAnalysis.get_avg_price("AAA", date(2025, 3, 31)))
+                self.assertTrue(lookup.failed)
+
+    @patch("app.stocks.libraries.stockanalysis.browser_get")
     def test_returns_rows_from_api(self, mock_get):
         """
         Returns the raw rows list from a successful API response.
@@ -195,7 +209,7 @@ class TestStockAnalysisGetHistory(unittest.TestCase):
     @patch("app.stocks.libraries.stockanalysis.StockAnalysis._fetch_history")
     def test_returns_none_when_no_rows(self, mock_fetch):
         """
-        Returns None when the API has no data, matching the FinanceLibrary contract.
+        Returns None when the API has no data.
         """
         mock_fetch.return_value = []
 

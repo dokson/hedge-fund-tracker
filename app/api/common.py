@@ -98,6 +98,19 @@ def reset_rate_limits() -> None:
     _storage.reset()
 
 
+async def _json_object(request: Request) -> dict[str, object]:
+    """
+    Parse the request body as a JSON object, rejecting anything else with 422.
+    """
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Request body must be valid JSON") from None
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="Request body must be a JSON object")
+    return body
+
+
 def _require_quarter(quarter: str | None) -> str:
     """
     Validate a quarter string is YYYYQ[1-4]; raise 422 otherwise.

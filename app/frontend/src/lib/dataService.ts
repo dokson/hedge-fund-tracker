@@ -48,6 +48,7 @@ export {
 } from "./data/funds";
 
 export { getSectorHierarchy, getStocks } from "./data/stocks";
+export { getDelistedStocks } from "./data/delisted";
 
 export {
   generateModelsCSV,
@@ -58,9 +59,11 @@ export {
   type ModelProvider,
 } from "./data/models";
 
+export { aggregateHoldingsByTicker } from "./data/holdings";
+export { getFundBoards } from "./data/pagesFetch";
 export {
-  aggregateHoldingsByTicker,
   getAvailableQuarters,
+  getFiledPrices,
   getFundAvailableQuarters,
   getFundQuarterlyHoldings,
   getLatestQuarter,
@@ -76,10 +79,11 @@ export {
 } from "./data/fundPerformance";
 export type { FundPerformance } from "./data/fundPerformance";
 
-export { enrichNQFiling, getEnrichedNQFilings, getNonQuarterlyFilings } from "./data/nonQuarterly";
+export { enrichNQFiling } from "./data/disclosures";
+export { getEnrichedNQFilings, getNonQuarterlyFilings } from "./data/nonQuarterly";
 
+export { aggregateStockLevel } from "./data/analysisCore";
 export {
-  aggregateStockLevel,
   fetchQuarterAnalysis,
   mergeNonQuarterlyHoldings,
   runFundAnalysis,

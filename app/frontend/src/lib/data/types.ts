@@ -202,6 +202,33 @@ export interface FundTickerHolding {
   isHighConviction: boolean;
 }
 
+export interface RawDelistedStock {
+  Ticker: string;
+  Company: string;
+  Date: string;
+  Exchange: string;
+  Security: string;
+  Reason: string;
+  Effective: string;
+  Details: string;
+  Filing: string;
+}
+
+/** What the SEC Form 25 that removed a stock says; a field the form leaves out is empty. */
+export interface DelistedStock {
+  /** The day the notice was filed. */
+  date: string;
+  exchange: string;
+  security: string;
+  /** `converted`, `exchange`, `withdrawn`, `redeemed`, or empty. */
+  reason: string;
+  /** The day the removal took effect. */
+  effective: string;
+  /** The exchange's own account of what happened. */
+  details: string;
+  filing: string;
+}
+
 /** Stock-level aggregated analysis for a quarter */
 export interface StockQuarterAnalysis {
   ticker: string;

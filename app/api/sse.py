@@ -134,7 +134,7 @@ def _run_sse_target(target_fn: Callable[[], object], log_q: queue.SimpleQueue) -
         result = target_fn()
         log_q.put(("result", result))
         emitted = True
-    except BaseException as e:  # noqa: BLE001 — consumer must be signalled on every failure
+    except BaseException as e:
         log_q.put(("error", _describe_error(e)))
         emitted = True
     finally:

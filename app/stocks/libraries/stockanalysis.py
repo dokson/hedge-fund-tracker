@@ -5,16 +5,15 @@ from curl_cffi.requests import Response
 from curl_cffi.requests.exceptions import RequestException
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from app.stocks.libraries.base_library import FinanceLibrary
-from app.stocks.lookup_status import note_provider_failure
+from app.stocks.libraries.base_library import PriceProvider
+from app.stocks.lookup_status import failed_response, note_provider_failure
 from app.stocks.utils.browser_http import browser_get
 from app.utils.logger import get_logger, log_safe
-from app.utils.metrics import PRICE_LOOKUP_FAILURES
 
 logger = get_logger(__name__)
 
 
-class StockAnalysis(FinanceLibrary):
+class StockAnalysis(PriceProvider):
     """
     Client for fetching stock prices from stockanalysis.com's public history API.
 
@@ -44,20 +43,6 @@ class StockAnalysis(FinanceLibrary):
         "10y": ("10Y", "Monthly"),
         "max": ("10Y", "Monthly"),
     }
-
-    @staticmethod
-    def get_ticker(cusip: str, **kwargs) -> str | None:
-        """
-        Not supported: stockanalysis.com's public API has no CUSIP lookup.
-        """
-        return None
-
-    @staticmethod
-    def get_company(cusip: str, **kwargs) -> str | None:
-        """
-        Not supported: stockanalysis.com's public API has no CUSIP lookup.
-        """
-        return None
 
     @staticmethod
     @retry(
@@ -106,27 +91,28 @@ class StockAnalysis(FinanceLibrary):
         url = f"{StockAnalysis.BASE_URL}/{path}/history?range={api_range}&period={api_period}"
         try:
             response = StockAnalysis._get(url)
-            if response.status_code == 403:
-                StockAnalysis._blocked = True
-                note_provider_failure()
-                PRICE_LOOKUP_FAILURES.labels(provider="StockAnalysis").inc()
-                logger.warning("StockAnalysis: blocked (HTTP 403), skipped for the rest of the run")
+            if failed_response("StockAnalysis", response.status_code):
+                if response.status_code == 403:
+                    StockAnalysis._blocked = True
+                    logger.warning(
+                        "StockAnalysis: blocked (HTTP 403), skipped for the rest of the run"
+                    )
                 return None
             try:
                 payload = response.json()
             except json.JSONDecodeError:
-                note_provider_failure()
-                PRICE_LOOKUP_FAILURES.labels(provider="StockAnalysis").inc()
+                note_provider_failure("StockAnalysis")
                 logger.warning(
                     "StockAnalysis: no history for %s (HTTP %s, non-JSON response)",
                     log_safe(ticker),
                     response.status_code,
                 )
                 return None
+            if failed_response("StockAnalysis", payload.get("status")):
+                return None
             return payload.get("data") or []
         except Exception:
-            note_provider_failure()
-            PRICE_LOOKUP_FAILURES.labels(provider="StockAnalysis").inc()
+            note_provider_failure("StockAnalysis")
             logger.warning(
                 "StockAnalysis: failed to fetch history for %s", log_safe(ticker), exc_info=True
             )

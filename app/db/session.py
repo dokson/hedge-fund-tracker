@@ -12,7 +12,6 @@ Connection format expected:
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -58,15 +57,3 @@ AsyncSessionLocal: async_sessionmaker[AsyncSession] = async_sessionmaker(
     expire_on_commit=False,
     class_=AsyncSession,
 )
-
-
-async def get_session() -> AsyncGenerator[AsyncSession]:
-    """
-    FastAPI dependency for request-scoped sessions:
-
-        @app.get("/items")
-        async def list_items(session: AsyncSession = Depends(get_session)):
-            ...
-    """
-    async with AsyncSessionLocal() as session:
-        yield session

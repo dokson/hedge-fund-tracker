@@ -14,7 +14,9 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-__all__ = ["LookupStatus", "note_provider_failure", "tracking"]
+from app.utils.metrics import PRICE_LOOKUP_FAILURES, PRICE_RATE_LIMITED
+
+__all__ = ["LookupStatus", "failed_response", "note_provider_failure", "tracking"]
 
 
 @dataclass
@@ -29,13 +31,27 @@ class LookupStatus:
 _current: ContextVar[LookupStatus | None] = ContextVar("price_lookup_status", default=None)
 
 
-def note_provider_failure() -> None:
+def note_provider_failure(provider: str | None = None, *, rate_limited: bool = False) -> None:
     """
-    Mark the tracked lookup in progress, if any, as not answered by every provider.
+    Mark a lookup incomplete. Only count a new failure, not a skipped or partial lookup.
     """
     status = _current.get()
     if status is not None:
         status.failed = True
+    if provider is not None:
+        PRICE_LOOKUP_FAILURES.labels(provider=provider).inc()
+        if rate_limited:
+            PRICE_RATE_LIMITED.labels(provider=provider).inc()
+
+
+def failed_response(provider: str, status: int | None) -> bool:
+    """
+    Record HTTP or API failures, not ordinary unknown-symbol replies (400/404).
+    """
+    if not isinstance(status, int) or (status < 500 and status not in (401, 403, 408, 429)):
+        return False
+    note_provider_failure(provider, rate_limited=status == 429)
+    return True
 
 
 @contextmanager

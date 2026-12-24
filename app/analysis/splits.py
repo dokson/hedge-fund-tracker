@@ -167,6 +167,10 @@ def detect_splits(positions: pd.DataFrame) -> dict[str, float]:
     if held.empty:
         return {}
 
+    # Count only moved holders for eligibility, but keep every holder for the price median.
+    moved = (held["ratio"] <= _DEADBAND[0]) | (held["ratio"] >= _DEADBAND[1])
+    counts = held.loc[moved, "CUSIP"].value_counts()
+    held = held[held["CUSIP"].isin(counts[counts >= MIN_AGREEING_HOLDERS].index)]
     factors = {}
     for cusip, holdings in held.groupby("CUSIP"):
         factor = _split_factor(holdings)
@@ -250,11 +254,18 @@ def _paced(provider: SplitProvider, pacing: float) -> SplitProvider:
     Wraps a provider so each ticker is looked up once, with lookups spaced out.
     """
     answers: dict[str, list[tuple[date, float]] | None] = {}
+    next_start = 0.0
 
     def lookup(ticker: str) -> list[tuple[date, float]] | None:
+        """
+        Count time spent in the provider towards the minimum interval between starts.
+        """
+        nonlocal next_start
         if ticker not in answers:
-            if answers:
-                time.sleep(pacing)
+            remaining = next_start - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
+            next_start = time.monotonic() + pacing
             answers[ticker] = provider(ticker)
         return answers[ticker]
 
@@ -293,11 +304,17 @@ def latest_scannable_quarter() -> str | None:
 
 
 def rebuild_split_registry(
-    provider: SplitProvider | None = None, quarters: list[str] | None = None
-) -> list[dict[str, object]]:
+    provider: SplitProvider | None = None,
+    quarters: list[str] | None = None,
+    funds: list[str] | None = None,
+) -> tuple[list[dict[str, object]], list[str]]:
     """
-    Scans quarter transitions and returns one registry row per split. Pass the
-    same ``quarters`` to ``save_split_factors`` as ``replacing``.
+    Return split rows and completed transitions, including those with no splits.
+    Only completed quarters may be replaced by ``save_split_factors``.
+
+    With ``funds``, only the securities those funds hold are looked up, though
+    every holder still counts towards confirming a factor. Such a scan is
+    partial: save it with ``add_split_factors``.
     """
     if provider is None:
         from app.stocks.libraries.yfinance import YFinance
@@ -306,14 +323,19 @@ def rebuild_split_registry(
     lookup = _paced(provider, PROVIDER_PACING_SECONDS)
 
     registry: list[dict[str, object]] = []
+    completed: list[str] = []
     for quarter in scannable_quarters(quarters):
         current = _quarter_positions(quarter)
         previous = _quarter_positions(get_previous_quarter(quarter))
         if current.empty or previous.empty:
             continue
         paired = current.merge(previous, on=["Fund", "CUSIP"], suffixes=("", "_previous"))
+        if funds is not None:
+            held = paired.loc[paired["Fund"].isin(funds), "CUSIP"]
+            paired = paired[paired["CUSIP"].isin(held)]
         registry.extend(splits_for_transition(paired, quarter, lookup))
-    return registry
+        completed.append(quarter)
+    return registry, completed
 
 
 def unregistered_splits(

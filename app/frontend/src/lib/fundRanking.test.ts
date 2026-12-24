@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { QuarterlyHolding, RawFundPerformanceRow } from "./data/types";
-import { portfolioStats, rankFunds } from "./fundRanking";
+import { rankFunds } from "./fundRanking";
+import { portfolioStats } from "./data/holdings";
 
 const QUARTERS = ["2025Q1", "2025Q2", "2025Q3", "2025Q4", "2026Q1", "2026Q2"];
 

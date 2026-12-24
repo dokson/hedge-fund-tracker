@@ -5,7 +5,11 @@ import { fetchQuarterAnalysis } from "../dataService";
 function mockAnalysisFetch(rows: unknown[]) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify(rows), { status: 200 })),
+    vi.fn<typeof fetch>(async (url) =>
+      typeof url === "string" && url.includes("delisted_stocks.csv")
+        ? new Response("Ticker,Company,Date,Exchange,Security,Reason,Effective,Details,Filing\n")
+        : new Response(JSON.stringify(rows), { status: 200 }),
+    ),
   );
 }
 

@@ -10,15 +10,19 @@ from prometheus_client import REGISTRY
 from app.scraper.sec_scraper import (
     _RETRY_ATTEMPTS,
     USER_AGENT,
+    SubmissionSnapshot,
     _build_session,
+    _FilingRequestError,
     _get_primary_xml_url,
     _get_request,
     _get_session,
+    _ListingError,
     _scrape_filing,
     close_session,
     complete_new_holdings,
     fetch_latest_two_13f_filings,
     fetch_non_quarterly_after_date,
+    filed_13f_quarters,
     get_latest_13f_filing_date,
     reset_session,
     scraper_session,
@@ -275,6 +279,29 @@ class TestSecScraper(unittest.TestCase):
         self.assertTrue(mock_get_request.call_args_list[2].args[0].endswith("/a/primary_doc.xml"))
 
     @patch("app.scraper.sec_scraper._get_request")
+    def test_an_unreadable_amendment_cover_is_not_an_original(self, mock_get):
+        """
+        Neither the updater nor regeneration may use an unclassified partial amendment.
+        """
+        report = MagicMock(
+            text="""
+            <div>Filing Date</div><div class="info">2025-04-09</div>
+            <div>Period of Report</div><div class="info">2024-12-31</div>
+            """
+            + _index_page(("13F-HR/A", "primary_doc.xml"), ("INFORMATION TABLE", "table.xml"))
+        )
+        for cover in (None, MagicMock(content=b"<error/>")):
+            for strict in (False, True):
+                with self.subTest(cover=cover, strict=strict):
+                    mock_get.side_effect = [report, MagicMock(content=b"<table/>"), cover]
+                    entry = {"href": "/report_page"}
+                    if strict:
+                        with self.assertRaises(_FilingRequestError):
+                            _scrape_filing(entry, "13F-HR", raise_on_request_error=True)
+                    else:
+                        self.assertIsNone(_scrape_filing(entry, "13F-HR"))
+
+    @patch("app.scraper.sec_scraper._get_request")
     def test_fetch_latest_two_13f_filings_takes_the_newest_accepted_13fs(self, mock_get_request):
         """
         The two newest 13F-HR filings by acceptance time are scraped, other forms are
@@ -463,6 +490,25 @@ class TestSecScraper(unittest.TestCase):
         mock_get_request.assert_not_called()
 
     @patch("app.scraper.sec_scraper._get_request")
+    def test_submission_snapshot_retries_failures_and_expires_between_runs(self, mock_get):
+        """
+        A failed list must not freeze the run, or an earlier snapshot hide a later acceptance.
+        """
+        filing = ("0000000001-26-000001", "13F-HR", "2026-03-01", "2026-03-01T10:00:00Z")
+        added = ("0000000001-26-000002", "4", "2026-03-02", "2026-03-02T10:00:00Z")
+        run = SubmissionSnapshot()
+        mock_get.side_effect = [None, _submissions(filing), _submissions(filing, added)]
+        self.assertIsNone(get_latest_13f_filing_date("1", snapshot=run))
+        start = get_latest_13f_filing_date("1", snapshot=run)
+        self.assertEqual(start, "2026-03-01")
+        with patch("app.scraper.sec_scraper._scrape_filing", return_value={"type": "4"}):
+            self.assertEqual(fetch_non_quarterly_after_date("1", start, snapshot=run), [])
+            self.assertEqual(
+                fetch_non_quarterly_after_date("1", start, snapshot=SubmissionSnapshot()),
+                [{"type": "4"}],
+            )
+
+    @patch("app.scraper.sec_scraper._get_request")
     def test_get_latest_13f_filing_date(self, mock_get_request):
         """
         The filing date of the newest accepted 13F-HR or 13F-HR/A, other forms ignored.
@@ -475,16 +521,45 @@ class TestSecScraper(unittest.TestCase):
 
         self.assertEqual(get_latest_13f_filing_date("0000000123"), "2026-05-20")
 
+    @patch("app.scraper.sec_scraper._get_request")
+    def test_filed_quarters_come_from_the_reported_period(self, mock_get_request):
+        """
+        A late filing counts for the quarter it reports; an unavailable list is not "no filings".
+        """
+        mock_get_request.return_value = _submissions(
+            (
+                "0000000001-26-000003",
+                "13F-HR",
+                "2026-05-18",
+                "2026-05-18T10:00:00.000Z",
+                "2026-03-31",
+            ),
+            (
+                "0000000001-26-000002",
+                "13F-HR",
+                "2026-05-18",
+                "2026-05-18T09:00:00.000Z",
+                "2025-12-31",
+            ),
+            ("0000000001-26-000001", "4", "2026-05-01", "2026-05-01T09:00:00.000Z", "2026-04-30"),
+        )
+        self.assertEqual(filed_13f_quarters("0000000123", "2025-03-31"), {"2025Q4", "2026Q1"})
+
+        mock_get_request.return_value = None
+        self.assertIsNone(filed_13f_quarters("0000000123", "2025-03-31"))
+
 
 def _page(*filings):
     """
-    The parallel arrays of a submissions API page for (accession, form, filed, accepted) rows.
+    The parallel arrays of a submissions API page for (accession, form, filed, accepted) rows,
+    each with an optional fifth field, the reported period.
     """
     return {
         "accessionNumber": [f[0] for f in filings],
         "form": [f[1] for f in filings],
         "filingDate": [f[2] for f in filings],
         "acceptanceDateTime": [f[3] for f in filings],
+        "reportDate": [f[4] if len(f) > 4 else "" for f in filings],
     }
 
 
@@ -614,6 +689,22 @@ class TestCompleteNewHoldings(unittest.TestCase):
         with patch("app.scraper.sec_scraper._get_request") as mock_get:
             self.assertIs(complete_new_holdings("1", original), original)
         mock_get.assert_not_called()
+
+    @patch("app.scraper.sec_scraper._get_request")
+    def test_a_failed_base_lookup_is_not_an_orphan_amendment(self, mock_get):
+        """
+        A listing or document failure must not turn a partial amendment into the whole book.
+        """
+        added = self.filing("2024-12-31", "2025-04-09", "B", 20, "NEW HOLDINGS")
+        mock_get.return_value = None
+        with self.subTest("listing"), self.assertRaises(_ListingError):
+            complete_new_holdings("1", added)
+        listing = _submissions(
+            ("0000000001-25-000001", "13F-HR", "2025-02-14", "2025-02-14T09:00:00Z")
+        )
+        mock_get.side_effect = lambda url, **_: listing if "data.sec.gov" in url else None
+        with self.subTest("document"), self.assertRaises(_FilingRequestError):
+            complete_new_holdings("1", added)
 
     @patch("app.scraper.sec_scraper._scrape_filing")
     @patch("app.scraper.sec_scraper._get_request")

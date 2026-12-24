@@ -5,18 +5,27 @@
 
 import { IS_GH_PAGES_MODE } from "../config";
 import { withSmartScores } from "../smartScore";
+import { getDelistedStocks, withoutDelistedScores } from "./delisted";
 import { cachedFetch, DataFormatError } from "./fetch";
 import { formatPct, parseValueString } from "./format";
-import { fileNameToFundName } from "./funds";
+import { quarterFrame, stockHolding } from "./analysisCore";
+import { fileNameToFundName, holderBucket, unpackFrame, type BookShard } from "./pagesData";
+import { fetchArtifact } from "./pagesFetch";
 import { getEnrichedNQFilings } from "./nonQuarterly";
 import { getAvailableQuarters, getFundQuarterlyHoldings, getQuarterFundList } from "./quarterData";
 import { getStocks } from "./stocks";
+
 import type {
   EnrichedNQFiling,
   FundTickerHolding,
   QuarterlyHolding,
   StockQuarterAnalysis,
 } from "./types";
+
+/** The rows as every page shows them: scored against each other, delisted stocks unscored. */
+async function scored(rows: StockQuarterAnalysis[]): Promise<StockQuarterAnalysis[]> {
+  return withoutDelistedScores(withSmartScores(rows), await getDelistedStocks());
+}
 
 /**
  * Fetch the pre-aggregated quarter analysis from the backend (single request).
@@ -74,7 +83,7 @@ export async function fetchQuarterAnalysis(
       (r.New_Holder_Count ?? 0) === (r.Holder_Count ?? 0) && (r.Close_Count ?? 0) === 0;
     return allNew ? Infinity : 0;
   };
-  return withSmartScores(
+  return scored(
     raw.map((r) => ({
       ticker: r.Ticker ?? "",
       company: r.Company ?? "",
@@ -98,116 +107,7 @@ export async function fetchQuarterAnalysis(
 }
 
 /**
- * Aggregates per-(fund, ticker) holdings to the stock level.
- *
- * Mirrors the Python chain `_calculate_fund_level_flags` →
- * `_aggregate_stock_data` → `_calculate_derived_metrics` exactly. The two
- * implementations are kept in lockstep by a shared golden fixture
- * (tests/fixtures/analysis_golden.json) asserted from both sides; changing
- * one without the other fails CI. Input holdings must already carry
- * portfolioPctRank, fundConcentrationRatio and sharesDeltaPct (assigned
- * per-fund upstream); the activity flags are derived here.
- */
-export function aggregateStockLevel(holdings: FundTickerHolding[]): StockQuarterAnalysis[] {
-  // A fund with no position left has left the universe: it is not a seller of what it held.
-  const activeFunds = new Set(holdings.filter((h) => h.shares > 0).map((h) => h.fund));
-  const flagged = holdings
-    .filter((h) => activeFunds.has(h.fund))
-    .map((h) => {
-      const isNew = h.shares > 0 && h.shares === h.deltaShares;
-      return {
-        ...h,
-        isBuyer: h.deltaValue > 0,
-        isSeller: h.deltaValue < 0,
-        isHolder: h.shares > 0,
-        isNew,
-        isClosed: h.shares === 0,
-        isHighConviction: isNew && (h.portfolioPctRank <= 10 || h.portfolioPct > 3.0),
-      };
-    });
-
-  interface StockQuarterAccumulator extends StockQuarterAnalysis {
-    _sumPct: number;
-    _countPct: number;
-    _sumConcentration: number;
-    _sumDeltaPct: number;
-    _countDeltaPct: number;
-  }
-  const stockMap = new Map<string, StockQuarterAccumulator>();
-
-  for (const fth of flagged) {
-    const existing = stockMap.get(fth.ticker);
-    if (existing) {
-      existing.totalValue += fth.value;
-      existing.totalDeltaValue += fth.deltaValue;
-      existing.maxPortfolioPct = Math.max(existing.maxPortfolioPct, fth.portfolioPct);
-      existing._sumPct += fth.portfolioPct;
-      existing._countPct += 1;
-      existing._sumConcentration += fth.fundConcentrationRatio;
-      existing.buyerCount += fth.isBuyer ? 1 : 0;
-      existing.sellerCount += fth.isSeller ? 1 : 0;
-      existing.holderCount += fth.isHolder ? 1 : 0;
-      existing.newHolderCount += fth.isNew ? 1 : 0;
-      existing.closeCount += fth.isClosed ? 1 : 0;
-      existing.highConvictionCount += fth.isHighConviction ? 1 : 0;
-      if (fth.isBuyer && !fth.isNew && fth.sharesDeltaPct !== 0) {
-        existing._sumDeltaPct += fth.sharesDeltaPct;
-        existing._countDeltaPct += 1;
-      }
-    } else {
-      const isBuyerNotNew = fth.isBuyer && !fth.isNew && fth.sharesDeltaPct !== 0;
-      stockMap.set(fth.ticker, {
-        ticker: fth.ticker,
-        company: fth.company,
-        totalValue: fth.value,
-        totalDeltaValue: fth.deltaValue,
-        maxPortfolioPct: fth.portfolioPct,
-        avgPortfolioPct: 0,
-        buyerCount: fth.isBuyer ? 1 : 0,
-        sellerCount: fth.isSeller ? 1 : 0,
-        holderCount: fth.isHolder ? 1 : 0,
-        newHolderCount: fth.isNew ? 1 : 0,
-        closeCount: fth.isClosed ? 1 : 0,
-        highConvictionCount: fth.isHighConviction ? 1 : 0,
-        netBuyers: 0,
-        buyerSellerRatio: 0,
-        ownershipDeltaAvg: 0,
-        fundConcentrationAvg: 0,
-        delta: 0,
-        _sumPct: fth.portfolioPct,
-        _countPct: 1,
-        _sumConcentration: fth.fundConcentrationRatio,
-        _sumDeltaPct: isBuyerNotNew ? fth.sharesDeltaPct : 0,
-        _countDeltaPct: isBuyerNotNew ? 1 : 0,
-      });
-    }
-  }
-
-  const results: StockQuarterAnalysis[] = [];
-  for (const acc of stockMap.values()) {
-    const { _sumPct, _countPct, _sumConcentration, _sumDeltaPct, _countDeltaPct, ...s } = acc;
-    s.avgPortfolioPct = _countPct ? _sumPct / _countPct : 0;
-    s.netBuyers = s.buyerCount - s.sellerCount;
-    s.buyerSellerRatio = s.sellerCount > 0 ? s.buyerCount / s.sellerCount : Infinity;
-    s.ownershipDeltaAvg = _countDeltaPct ? _sumDeltaPct / _countDeltaPct : 0;
-    s.fundConcentrationAvg = _countPct ? _sumConcentration / _countPct : 0;
-
-    const previousTotal = s.totalValue - s.totalDeltaValue;
-    if (s.newHolderCount === s.holderCount && s.closeCount === 0) {
-      s.delta = Infinity;
-    } else if (previousTotal !== 0) {
-      s.delta = (s.totalDeltaValue / previousTotal) * 100;
-    } else {
-      s.delta = 0;
-    }
-
-    results.push(s);
-  }
-  return results;
-}
-
-/**
- * Loads all fund CSVs for a quarter, aggregates by Fund+Ticker,
+ * Loads the Pages frame or the fund CSVs for a quarter, aggregates by Fund+Ticker,
  * then aggregates to stock-level with buyer/seller counts etc.
  * Progress callback reports loading status.
  */
@@ -221,6 +121,9 @@ export async function runQuarterAnalysis(
       ? `quarter_analysis_${quarter}_funds_${[...fundFilter].sort().join(",")}`
       : `quarter_analysis_${quarter}`;
   return cachedFetch(cacheKey, async () => {
+    if (IS_GH_PAGES_MODE && !fundFilter?.size) {
+      return scored(unpackFrame(await fetchArtifact(`${quarter}/frame`)));
+    }
     onProgress?.("Fetching fund list…", 5);
     const [allFundNames, stocks] = await Promise.all([getQuarterFundList(quarter), getStocks()]);
     const fundNames =
@@ -232,23 +135,22 @@ export async function runQuarterAnalysis(
 
     // Batched to avoid rate limits.
     const batchSize = 20;
-    const allHoldings: { fund: string; h: QuarterlyHolding }[] = [];
+    const books = new Map<string, QuarterlyHolding[]>();
 
     for (let i = 0; i < fundNames.length; i += batchSize) {
       const batch = fundNames.slice(i, i + batchSize);
       const results = await Promise.all(
         batch.map(async (fileName) => {
+          const fund = fileNameToFundName(fileName);
           try {
-            const holdings = await getFundQuarterlyHoldings(quarter, fileNameToFundName(fileName));
-            return holdings
-              .filter((h) => h.cusip !== "Total")
-              .map((h) => ({ fund: fileNameToFundName(fileName), h }));
-          } catch {
-            return [];
+            return [fund, await getFundQuarterlyHoldings(quarter, fund)] as const;
+          } catch (error) {
+            if (IS_GH_PAGES_MODE) throw error;
+            return null;
           }
         }),
       );
-      results.forEach((r) => allHoldings.push(...r));
+      for (const book of results) if (book) books.set(...book);
       const pct = Math.round(10 + (i / fundNames.length) * 70);
       onProgress?.(
         `Loaded ${Math.min(i + batchSize, fundNames.length)}/${fundNames.length} funds`,
@@ -258,70 +160,7 @@ export async function runQuarterAnalysis(
 
     onProgress?.("Aggregating data…", 85);
 
-    const fundTickerMap = new Map<string, FundTickerHolding>();
-
-    for (const { fund, h } of allHoldings) {
-      const key = `${fund}||${h.ticker}`;
-      const existing = fundTickerMap.get(key);
-      const valueNum = parseValueString(h.value);
-      const deltaValueNum = parseValueString(h.deltaValue);
-
-      if (existing) {
-        existing.shares += h.shares;
-        existing.deltaShares += h.deltaShares;
-        existing.value += valueNum;
-        existing.deltaValue += deltaValueNum;
-        existing.portfolioPct += h.portfolioPct;
-      } else {
-        fundTickerMap.set(key, {
-          fund,
-          ticker: h.ticker,
-          company: tickerNameMap.get(h.ticker) || h.company,
-          shares: h.shares,
-          deltaShares: h.deltaShares,
-          value: valueNum,
-          deltaValue: deltaValueNum,
-          portfolioPct: h.portfolioPct,
-          portfolioPctRank: 0,
-          sharesDeltaPct: 0,
-          fundConcentrationRatio: 0,
-          delta: h.delta,
-          isBuyer: false,
-          isSeller: false,
-          isHolder: false,
-          isNew: false,
-          isClosed: false,
-          isHighConviction: false,
-        });
-      }
-    }
-
-    // Mirrors _calculate_fund_level_flags.
-    const fundGroups = new Map<string, FundTickerHolding[]>();
-    for (const fth of fundTickerMap.values()) {
-      const arr = fundGroups.get(fth.fund) || [];
-      arr.push(fth);
-      fundGroups.set(fth.fund, arr);
-    }
-
-    for (const holdings of fundGroups.values()) {
-      const sorted = holdings.toSorted((a, b) => b.portfolioPct - a.portfolioPct);
-      const top10Sum = sorted.slice(0, 10).reduce((s, h) => s + h.portfolioPct, 0);
-
-      sorted.forEach((fth, idx) => {
-        fth.portfolioPctRank = idx + 1;
-        fth.fundConcentrationRatio = top10Sum;
-
-        const prevShares = fth.shares - fth.deltaShares;
-        fth.sharesDeltaPct =
-          prevShares > 0 && fth.shares > 0 ? (fth.deltaShares / prevShares) * 100 : 0;
-      });
-    }
-
-    // Steps 3 & 4: fund flags + stock-level aggregation + derived metrics,
-    // then the on-the-fly smart score (kept OUT of the golden-pinned
-    // aggregateStockLevel so the Python/TS equivalence fixture is untouched).
-    const results = withSmartScores(aggregateStockLevel([...fundTickerMap.values()]));
+    const results = await scored(quarterFrame(books, tickerNameMap));
 
     onProgress?.("Done", 100);
     return results;
@@ -425,6 +264,20 @@ export function mergeNonQuarterlyHoldings(
   return [...merged.values()];
 }
 
+function loadStockShard(quarter: string, ticker: string): Promise<BookShard> {
+  const name = `${quarter}/holders-${holderBucket(ticker)}`;
+  return cachedFetch(name, async () => {
+    const books = await fetchArtifact<BookShard>(name);
+    if (
+      !Array.isArray(books) ||
+      !books.every(([fund, rows]) => typeof fund === "string" && Array.isArray(rows))
+    ) {
+      throw new DataFormatError(`Malformed holder data for ${quarter}`);
+    }
+    return books;
+  });
+}
+
 export async function runStockAnalysis(
   ticker: string,
   quarter: string,
@@ -433,95 +286,42 @@ export async function runStockAnalysis(
   const key = `stock_analysis_${quarter}_${ticker}`;
   return cachedFetch(key, async () => {
     onProgress?.("Fetching fund list…", 5);
-    const [fundNames, stocks] = await Promise.all([getQuarterFundList(quarter), getStocks()]);
+    const [stocks, quarters, books] = await Promise.all([
+      getStocks(),
+      getAvailableQuarters(),
+      IS_GH_PAGES_MODE ? loadStockShard(quarter, ticker) : null,
+    ]);
     const tickerNameMap = new Map(stocks.map((s) => [s.ticker, s.company]));
-    onProgress?.(`Scanning ${fundNames.length} funds for ${ticker}…`, 10);
-
-    const batchSize = 20;
     const results: FundTickerHolding[] = [];
+    const collect = (fund: string, holdings: QuarterlyHolding[]) => {
+      const rows = holdings.filter((h) => h.ticker === ticker && h.cusip !== "Total");
+      if (rows.length) results.push(stockHolding(fund, ticker, rows, tickerNameMap));
+    };
 
-    for (let i = 0; i < fundNames.length; i += batchSize) {
-      const batch = fundNames.slice(i, i + batchSize);
-      const batchResults = await Promise.all(
-        batch.map(async (fileName): Promise<FundTickerHolding | null> => {
-          try {
-            const fundName = fileNameToFundName(fileName);
-            const holdings = await getFundQuarterlyHoldings(quarter, fundName);
-            const tickerHoldings = holdings.filter(
-              (h) => h.ticker === ticker && h.cusip !== "Total",
-            );
-            if (tickerHoldings.length === 0) return null;
-
-            let shares = 0,
-              deltaShares = 0,
-              value = 0,
-              deltaValue = 0,
-              portfolioPct = 0;
-            const company = tickerNameMap.get(ticker) || tickerHoldings[0].company;
-
-            for (const h of tickerHoldings) {
-              shares += h.shares;
-              deltaShares += h.deltaShares;
-              value += parseValueString(h.value);
-              deltaValue += parseValueString(h.deltaValue);
-              portfolioPct += h.portfolioPct;
-            }
-
-            const isNew = shares > 0 && shares === deltaShares;
-            const isClosed = shares === 0;
-
-            let delta: string;
-            if (isClosed) delta = "CLOSE";
-            else if (isNew) delta = "NEW";
-            else if (deltaShares === 0) delta = "NO CHANGE";
-            else {
-              const prev = shares - deltaShares;
-              delta = prev !== 0 ? formatPct((deltaShares / prev) * 100, true) : "NEW";
-            }
-
-            const prevShares = shares - deltaShares;
-            const sharesDeltaPctVal =
-              prevShares > 0 && shares > 0 ? (deltaShares / prevShares) * 100 : 0;
-
-            return {
-              fund: fundName,
-              ticker,
-              company,
-              shares,
-              deltaShares,
-              value,
-              deltaValue,
-              portfolioPct,
-              portfolioPctRank: 0,
-              sharesDeltaPct: sharesDeltaPctVal,
-              fundConcentrationRatio: 0,
-              delta,
-              isBuyer: deltaValue > 0,
-              isSeller: deltaValue < 0,
-              isHolder: shares > 0,
-              isNew,
-              isClosed,
-              isHighConviction: false,
-            };
-          } catch {
-            return null;
-          }
-        }),
-      );
-      batchResults.forEach((r) => {
-        if (r) results.push(r);
-      });
-      const pct = Math.round(10 + (i / fundNames.length) * 85);
-      onProgress?.(
-        `Scanned ${Math.min(i + batchSize, fundNames.length)}/${fundNames.length} funds`,
-        pct,
-      );
+    if (books) {
+      for (const [fund, holdings] of books) collect(fund, holdings);
+    } else {
+      const fundNames = await getQuarterFundList(quarter);
+      onProgress?.(`Scanning ${fundNames.length} funds for ${ticker}…`, 10);
+      const batchSize = 20;
+      for (let i = 0; i < fundNames.length; i += batchSize) {
+        const batch = fundNames.slice(i, i + batchSize).map(fileNameToFundName);
+        const batchResults = await Promise.allSettled(
+          batch.map((fund) => getFundQuarterlyHoldings(quarter, fund)),
+        );
+        batchResults.forEach((result, index) => {
+          if (result.status === "fulfilled") collect(batch[index], result.value);
+        });
+        onProgress?.(
+          `Scanned ${Math.min(i + batchSize, fundNames.length)}/${fundNames.length} funds`,
+          Math.round(10 + (i / fundNames.length) * 85),
+        );
+      }
     }
 
     // The latest quarter's view overlays fresher 13D/G + Form 4 activity, so a
     // stock bought after the last 13F round still shows its holders (mirrors
     // the backend's latest-quarter merge).
-    const quarters = await getAvailableQuarters();
     if (quarter === quarters.at(-1)) {
       onProgress?.("Merging non-quarterly filings…", 96);
       const nqFilings = (await getEnrichedNQFilings()).filter((f) => f.ticker === ticker);

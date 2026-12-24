@@ -1,18 +1,81 @@
+import json
+import sys
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
 # Importing ticker_changes also pulls in app.database (it imports from it), so
 # the app.database.* patch targets below resolve regardless of suite ordering.
-# NB: endpoints backed by the top-level `database.updater` package are NOT
-# HTTP-tested here — under VS Code's `-s ./tests` discovery the `tests/database`
-# subpackage shadows the repo-root `database` package, making that import
-# unreachable. Those handlers are trivial delegators.
-import app.stocks.ticker_changes  # noqa: F401
+import app.stocks.ticker_changes
 from app.server import app
 
 client = TestClient(app)
+
+
+class TestUpdateOutcomes(unittest.TestCase):
+    def setUp(self):
+        """
+        Isolate the lazy updater import even when tests/database shadows database.
+        """
+        self.updater = Mock()
+        self.enterContext(patch.dict(sys.modules, {"database.updater": self.updater}))
+
+    def _terminal(self, path: str) -> dict:
+        """
+        Return the last event seen by a streaming client.
+        """
+        response = client.post(path + "/stream")
+        return json.loads(response.text.strip().splitlines()[-1].removeprefix("data: "))
+
+    def test_failed_save_is_an_error(self):
+        """
+        Neither transport can signal success if the previous file is still in place.
+        """
+        self.updater.run_fetch_nq_filings.return_value = SimpleNamespace(
+            saved=False, rows_saved=0, failed_funds=()
+        )
+        with self.subTest(transport="blocking"):
+            self.assertEqual(client.post("/api/fetch-nq").status_code, 500)
+        with self.subTest(transport="stream"):
+            self.assertEqual(self._terminal("/api/fetch-nq")["type"], "error")
+
+    def test_partial_save_reports_stale_funds(self):
+        """
+        A saved file can still have stale data for some funds.
+        """
+        self.updater.run_fetch_nq_filings.return_value = SimpleNamespace(
+            saved=True, rows_saved=3, failed_funds=("Fund A",)
+        )
+        path = "/api/fetch-nq"
+        for message in (client.post(path).json()["message"], self._terminal(path)["data"]):
+            self.assertIn("Fund A", message)
+
+    def test_reports_saved_count_including_zero(self):
+        """
+        No new 13Fs is not necessarily an error, nor does it mean all reports were written.
+        """
+        for count in (0, 7):
+            self.updater.run_all_funds_report.return_value = count
+            for message in (
+                client.post("/api/update-all").json()["message"],
+                self._terminal("/api/update-all")["data"],
+            ):
+                with self.subTest(count=count):
+                    self.assertRegex(message, rf"\b{count}\b")
+
+    def test_missing_target_is_not_a_success(self):
+        """
+        An unknown ticker or CUSIP returns a not-found response.
+        """
+        for path, target, field, value in (
+            ("update-ticker", "update_ticker", "old_ticker", "OLD"),
+            ("update-cusip-ticker", "update_ticker_for_cusip", "cusip", "123456789"),
+        ):
+            with self.subTest(path=path), patch(f"app.database.{target}", return_value=0):
+                response = client.post(f"/api/{path}", json={field: value, "new_ticker": "NEW"})
+                self.assertEqual(response.status_code, 404)
 
 
 class TestNonStringFieldsRejected(unittest.TestCase):

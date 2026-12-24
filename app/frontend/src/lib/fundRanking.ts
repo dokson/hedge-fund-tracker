@@ -8,9 +8,7 @@
  */
 
 import { previousQuarter, UNPRICED_LIMIT } from "./data/fundPerformance";
-import { parseValueString } from "./data/format";
-import { aggregateHoldingsByTicker } from "./data/quarterData";
-import type { QuarterlyHolding, RawFundPerformanceRow } from "./data/types";
+import type { RawFundPerformanceRow } from "./data/types";
 
 /**
  * One point of the cumulative path: the fund, the S&P 500 and the Nasdaq-100 over the same
@@ -20,18 +18,6 @@ export interface CurvePoint {
   fund: number;
   index: number;
   nasdaq: number | null;
-}
-
-/** The fund's latest 13F book, read off its newest filed quarter. */
-export interface PortfolioStats {
-  /** Reported 13F value of the open positions. */
-  aum: number;
-  /** Open positions, a ticker's several CUSIPs counted once. */
-  positions: number;
-  /** Share of the book in its ten largest positions; null on an empty book. */
-  top10Weight: number | null;
-  /** The smaller of buys and sales in the quarter, over the book; null on an empty book. */
-  turnover: number | null;
 }
 
 export interface RankedFund {
@@ -204,30 +190,6 @@ export function rankFunds(raw: readonly RawFundPerformanceRow[]): FundRanking {
     startQuarter: quarters[0] ? previousQuarter(quarters[0]) : "",
     benchmarkReturn: quarters.length ? compound(indexReturns) : 0,
     funds: sortRanking(funds, "annualReturn", "desc"),
-  };
-}
-
-/** Size, concentration and trading of one 13F book (`getFundQuarterlyHoldings` rows). */
-export function portfolioStats(holdings: QuarterlyHolding[]): PortfolioStats {
-  const byTicker = aggregateHoldingsByTicker(holdings);
-  const values = byTicker.map((h) => parseValueString(h.value)).filter((v) => v > 0);
-  const aum = values.reduce((s, v) => s + v, 0);
-  let bought = 0;
-  let sold = 0;
-  for (const h of byTicker) {
-    const traded = parseValueString(h.deltaValue);
-    if (traded > 0) bought += traded;
-    else sold -= traded;
-  }
-  const top10 = values
-    .toSorted((a, b) => b - a)
-    .slice(0, 10)
-    .reduce((s, v) => s + v, 0);
-  return {
-    aum,
-    positions: values.length,
-    top10Weight: aum > 0 ? top10 / aum : null,
-    turnover: aum > 0 ? Math.min(bought, sold) / aum : null,
   };
 }
 

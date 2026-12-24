@@ -8,6 +8,7 @@ honoured at call time.
 
 import csv
 from collections.abc import Mapping
+from os.path import normcase
 from pathlib import Path
 
 import pandas as pd
@@ -22,6 +23,7 @@ logger = get_logger(__name__)
 
 __all__ = [
     "count_funds_in_quarter",
+    "filings_by_quarter",
     "get_all_quarter_files",
     "get_all_quarters",
     "get_funds_missing_quarters",
@@ -38,7 +40,6 @@ __all__ = [
     "nq_position_key",
     "read_non_quarterly_rows",
     "save_comparison",
-    "save_non_quarterly_filings",
     "write_non_quarterly_filings",
     "MIN_QUARTER_COVERAGE",
     "last_usable_quarter",
@@ -117,7 +118,21 @@ def count_funds_in_quarter(quarter: str) -> int:
     return len(get_all_quarter_files(quarter))
 
 
-def get_last_quarter_for_fund(fund_name: str) -> str | None:
+def filings_by_quarter() -> dict[str, set[str]]:
+    """
+    Snapshot the fund names on disk, newest quarter first, for a batch of lookups.
+    """
+    return {
+        quarter: {
+            normcase(Path(path).stem.replace("_", " ")) for path in get_all_quarter_files(quarter)
+        }
+        for quarter in get_all_quarters()
+    }
+
+
+def get_last_quarter_for_fund(
+    fund_name: str, filings: Mapping[str, set[str]] | None = None
+) -> str | None:
     """
     Finds the most recent quarter for which a given fund has a filing.
 
@@ -127,6 +142,9 @@ def get_last_quarter_for_fund(fund_name: str) -> str | None:
     Returns:
         str | None: The most recent quarter string (e.g., '2025Q1'), or None if no filing is found.
     """
+    if filings is not None:
+        name = normcase(fund_name.replace("_", " "))
+        return next((q for q, funds in filings.items() if name in funds), None)
     quarters = get_quarters_for_fund(fund_name)
     return quarters[0] if quarters else None
 
@@ -201,7 +219,23 @@ def get_all_quarter_files(quarter: str) -> list[str]:
         return []
 
 
-def load_fund_data(fund: str, quarter: str) -> pd.DataFrame:
+_QUARTER_COLUMNS = [
+    "CUSIP",
+    "Ticker",
+    "Company",
+    "Shares",
+    "Delta_Shares",
+    "Value",
+    "Delta_Value",
+    "Delta",
+    "Portfolio%",
+    "Fund",
+]
+
+
+def load_fund_data(
+    fund: str, quarter: str, *, register: pd.DataFrame | None = None
+) -> pd.DataFrame:
     """
     Loads 13F data for a specific fund and quarter, with the filing register's
     restated figures applied on top (see app.database.filing_anomalies).
@@ -216,18 +250,23 @@ def load_fund_data(fund: str, quarter: str) -> pd.DataFrame:
     fund_filename = f"{fund.replace(' ', '_')}.csv"
     try:
         filepath = _db._safe_db_join(quarter, fund_filename)
-        if filepath.exists():
-            from app.database.filing_anomalies import apply_restatements
+        if not filepath.exists():
+            return pd.DataFrame(columns=_QUARTER_COLUMNS)
+        df = pd.read_csv(filepath)
+        df["Fund"] = fund
+        holdings = df[df["CUSIP"] != "Total"]
+    except OSError, ValueError, KeyError:
+        logger.error("Could not read 13F for %s", log_safe(fund), exc_info=True)
+        return pd.DataFrame(columns=_QUARTER_COLUMNS)
 
-            df = pd.read_csv(filepath)
-            df["Fund"] = fund
-            return apply_restatements(df[df["CUSIP"] != "Total"], quarter)
-    except ValueError:
-        pass
-    return pd.DataFrame()
+    from app.database.filing_anomalies import apply_restatements
+
+    return apply_restatements(holdings, quarter, register)
 
 
-def load_fund_holdings(fund: str, quarter: str) -> pd.DataFrame:
+def load_fund_holdings(
+    fund: str, quarter: str, *, register: pd.DataFrame | None = None
+) -> pd.DataFrame:
     """
     Loads and cleans holdings data for a specific fund and quarter.
     This includes converting 'Value' and 'Shares' to numeric and calculating 'Reported_Price'.
@@ -241,7 +280,7 @@ def load_fund_holdings(fund: str, quarter: str) -> pd.DataFrame:
     """
     from app.utils.pd import get_numeric_series
 
-    df = load_fund_data(fund, quarter)
+    df = load_fund_data(fund, quarter, register=register)
     if df.empty:
         return df
 
@@ -251,9 +290,7 @@ def load_fund_holdings(fund: str, quarter: str) -> pd.DataFrame:
         df["Value"] = get_numeric_series(df["Value"]).fillna(0)
 
     # Calculate price per share from the report
-    df["Reported_Price"] = df.apply(
-        lambda r: r["Value"] / r["Shares"] if r["Shares"] > 0 else 0, axis=1
-    )
+    df["Reported_Price"] = (df["Value"] / df["Shares"]).where(df["Shares"] > 0, 0.0)
 
     return df
 
@@ -320,9 +357,23 @@ def load_non_quarterly_data(filepath: str | None = None, latest_only: bool = Tru
             return df
         df = df.sort_values(by=["Date", "Filing_Date"], ascending=False)
         return df[~df.assign(_Key=nq_position_key(df)).duplicated(subset=["Fund", "_Key"])]
-    except Exception:
-        logger.error("while reading schedule filings from '%s'", filepath, exc_info=True)
-        return pd.DataFrame()
+    except FileNotFoundError:
+        pass
+    except OSError, ValueError, KeyError:
+        logger.error("while reading schedule filings from '%s'", log_safe(filepath), exc_info=True)
+    return pd.DataFrame(
+        columns=[
+            "Fund",
+            "CUSIP",
+            "Ticker",
+            "Company",
+            "Shares",
+            "Value",
+            "Avg_Price",
+            "Date",
+            "Filing_Date",
+        ]
+    )
 
 
 def load_quarterly_data(quarter: str) -> pd.DataFrame:
@@ -341,16 +392,15 @@ def load_quarterly_data(quarter: str) -> pd.DataFrame:
     for file_path in get_all_quarter_files(quarter):
         try:
             fund_df = pd.read_csv(file_path)
-        except OSError, pd.errors.ParserError, pd.errors.EmptyDataError:
+            fund_df["Fund"] = Path(file_path).stem.replace("_", " ")
+            all_fund_data.append(fund_df[fund_df["CUSIP"] != "Total"])
+        except OSError, ValueError, KeyError:
             # One malformed/locked fund file shouldn't abort the whole quarter.
-            logger.error("while reading quarterly file '%s'", file_path, exc_info=True)
-            continue
-        fund_df["Fund"] = Path(file_path).stem.replace("_", " ")
-        all_fund_data.append(fund_df[fund_df["CUSIP"] != "Total"])
+            logger.error("while reading quarterly file '%s'", log_safe(file_path), exc_info=True)
 
     if not all_fund_data:
         # No (readable) fund files for this quarter — pd.concat([]) would raise.
-        return pd.DataFrame()
+        return pd.DataFrame(columns=_QUARTER_COLUMNS)
     from app.database.filing_anomalies import apply_restatements
 
     return apply_restatements(pd.concat(all_fund_data, ignore_index=True), quarter)
@@ -368,23 +418,16 @@ def save_comparison(comparison_dataframe: pd.DataFrame, date: str, fund_name: st
         date (str or datetime): A date used to determine the correct quarter folder.
         fund_name (str): The name of the fund, used for the filename.
     """
-    try:
-        quarter_name = get_quarter(date)
-        quarter_folder = _db._safe_db_join(quarter_name)
-        quarter_folder.mkdir(parents=True, exist_ok=True)
+    from app.utils.pd import atomic_to_csv, escape_csv_text_columns
 
-        from app.utils.pd import atomic_to_csv, escape_csv_text_columns
+    quarter_name = get_quarter(date)
+    quarter_folder = _db._safe_db_join(quarter_name)
+    quarter_folder.mkdir(parents=True, exist_ok=True)
 
-        filename = _db._safe_db_join(quarter_name, f"{fund_name.replace(' ', '_')}.csv")
-        with file_lock(filename):
-            atomic_to_csv(escape_csv_text_columns(comparison_dataframe), filename, index=False)
-        logger.success("Created %s", filename)
-    except Exception:
-        logger.error(
-            "An error occurred while writing comparison file for '%s'",
-            log_safe(fund_name),
-            exc_info=True,
-        )
+    filename = _db._safe_db_join(quarter_name, f"{fund_name.replace(' ', '_')}.csv")
+    with file_lock(filename):
+        atomic_to_csv(escape_csv_text_columns(comparison_dataframe), filename, index=False)
+    logger.success("Created %s", log_safe(str(filename), max_len=200))
 
 
 def write_non_quarterly_filings(schedule_filings: list, filepath: str) -> None:
@@ -414,23 +457,6 @@ def write_non_quarterly_filings(schedule_filings: list, filepath: str) -> None:
     logger.success("Latest schedule filings saved to %s", filepath)
 
 
-def save_non_quarterly_filings(schedule_filings: list, filepath: str | None = None) -> None:
-    """
-    Combines the list of schedule filing DataFrames and saves them to a single CSV file.
-    """
-    if filepath is None:
-        filepath = non_quarterly_path()
-    try:
-        with file_lock(filepath):
-            write_non_quarterly_filings(schedule_filings, filepath)
-    except Exception:
-        logger.error(
-            "An error occurred while saving latest schedule filings to '%s'",
-            filepath,
-            exc_info=True,
-        )
-
-
 def get_funds_missing_quarters() -> dict[str, list[str]]:
     """
     Identifies funds that are missing data for one or more available quarters.
@@ -438,16 +464,13 @@ def get_funds_missing_quarters() -> dict[str, list[str]]:
     Returns:
         dict: A dictionary mapping fund names to a list of missing quarters.
     """
-    all_quarters = set(get_all_quarters())
-    funds = _db.load_hedge_funds()
+    filings = filings_by_quarter()
     missing_data_funds = {}
-
-    for fund in funds:
+    for fund in _db.load_hedge_funds():
         fund_name = fund["Fund"]
-        fund_quarters = set(get_quarters_for_fund(fund_name))
-
-        if fund_quarters != all_quarters:
-            missing = sorted(all_quarters - fund_quarters)
+        name = normcase(fund_name.replace("_", " "))
+        missing = [q for q in reversed(filings) if name not in filings[q]]
+        if missing:
             missing_data_funds[fund_name] = missing
 
     return missing_data_funds

@@ -1,5 +1,6 @@
 """
-Service layer for applying NASDAQ ticker (symbol) changes to the database.
+Service layer for applying ticker (symbol) changes to the database. NASDAQ's feed
+reports the changes on the exchanges; the SEC and FINRA those of the stocks that left one.
 
 Kept separate from the HTTP handlers in app/server.py so the orchestration is
 unit-testable without FastAPI and reusable from the CLI.
@@ -10,7 +11,8 @@ from datetime import date, datetime
 from difflib import SequenceMatcher
 from typing import TypedDict
 
-from app.database import find_cusips_for_ticker, load_stocks, update_ticker
+from app.database import load_stocks, update_ticker
+from app.scraper.delistings import find_moved_tickers
 from app.stocks.classification import resolve_industry
 from app.stocks.libraries.nasdaq import Nasdaq
 from app.stocks.libraries.openfigi import OpenFIGI
@@ -26,7 +28,7 @@ logger = get_logger(__name__)
 # filings-fetch job runs several times a day, so genuine changes are seen fresh.
 _MAX_CHANGE_AGE_DAYS = 90
 
-# NASDAQ renames a deleted line to digits plus "D" (e.g. 2703355D): never a
+# NASDAQ and OpenFIGI rename a deleted line to digits plus "D" (e.g. 2703355D): never a
 # tradable ticker, even when the security lives on under a new CUSIP.
 _DELETED_LINE_SYMBOL = re.compile(r"\d+D")
 
@@ -200,7 +202,19 @@ def _effective_age_days(effective: str, today: date) -> int | None:
     return None
 
 
-def _verify_change(entry: TickerChange, matching: list[dict], age_days: int | None) -> str | None:
+def _matching_company(change: TickerChange) -> str | None:
+    """
+    Return the tracked spelling when the feed still names the same company.
+    """
+    for name in change["trackedCompanies"]:
+        if company_names_match(name, change["companyName"]):
+            return name
+    return None
+
+
+def _verify_change(
+    entry: TickerChange, destination: list[tuple[str, str]], age_days: int | None
+) -> str | None:
     """
     Verifies a candidate ticker change: a placeholder destination symbol is
     rejected outright, then OpenFIGI (CUSIP identity), the change's age, the
@@ -221,15 +235,13 @@ def _verify_change(entry: TickerChange, matching: list[dict], age_days: int | No
         return "new symbol is NASDAQ's placeholder for a deleted line, not a ticker"
     old_norm, new_norm = _norm_symbol(entry["oldSymbol"]), _norm_symbol(entry["newSymbol"])
     figi_symbols = {
-        _norm_symbol(ticker)
-        for stock in matching
-        if (ticker := OpenFIGI.get_ticker(stock["CUSIP"]))
+        _norm_symbol(ticker) for cusip in entry["cusips"] if (ticker := OpenFIGI.get_ticker(cusip))
     }
     if new_norm in figi_symbols:
         return None
     if figi_symbols - {old_norm, new_norm}:
         return "OpenFIGI maps the tracked CUSIP to a different ticker"
-    if any(company_names_match(s["Company"], entry["companyName"]) for s in matching):
+    if _matching_company(entry) is not None:
         return None
     if age_days is not None and age_days > _MAX_CHANGE_AGE_DAYS:
         return (
@@ -237,7 +249,7 @@ def _verify_change(entry: TickerChange, matching: list[dict], age_days: int | No
             "reassigned since"
         )
     tracked_cusips = set(entry["cusips"])
-    if any(s["CUSIP"] not in tracked_cusips for s in find_cusips_for_ticker(entry["newSymbol"])):
+    if any(cusip not in tracked_cusips for cusip, _ in destination):
         return "new symbol is already tracked under a different CUSIP"
     return None
 
@@ -252,10 +264,19 @@ def _classify_changes(changes: list[dict]) -> tuple[list[TickerChange], list[Ski
     """
     applicable: list[TickerChange] = []
     skipped: list[SkippedChange] = []
+    if not changes:
+        return applicable, skipped
+    stocks = load_stocks()
+    if stocks.empty:
+        return applicable, skipped
+    by_symbol: dict[str, list[tuple[str, str]]] = {}
+    for cusip, ticker, company in stocks[["Ticker", "Company"]].itertuples(name=None):
+        by_symbol.setdefault(ticker, []).append((str(cusip), company))
+
     today = date.today()
     for change in changes:
         old_symbol = change.get("oldSymbol", "")
-        matching = find_cusips_for_ticker(old_symbol)
+        matching = by_symbol.get(old_symbol)
         if not matching:
             continue
         age_days = _effective_age_days(change.get("effective", ""), today)
@@ -263,10 +284,10 @@ def _classify_changes(changes: list[dict]) -> tuple[list[TickerChange], list[Ski
             "oldSymbol": old_symbol,
             "newSymbol": change.get("newSymbol", ""),
             "companyName": change.get("companyName", ""),
-            "cusips": [s["CUSIP"] for s in matching],
-            "trackedCompanies": [s["Company"] for s in matching],
+            "cusips": [cusip for cusip, _ in matching],
+            "trackedCompanies": [company for _, company in matching],
         }
-        reason = _verify_change(entry, matching, age_days)
+        reason = _verify_change(entry, by_symbol.get(entry["newSymbol"], []), age_days)
         if reason is None:
             applicable.append(entry)
         else:
@@ -284,15 +305,13 @@ def _classify_changes(changes: list[dict]) -> tuple[list[TickerChange], list[Ski
 
 def detect_applicable_ticker_changes() -> TickerChangeReport:
     """
-    Fetch recent NASDAQ symbol changes and return those whose old symbol maps to
-    one or more CUSIPs already tracked in stocks.csv.
-
-    Shape: ``{"total_changes": int, "applicable": [{"oldSymbol", "newSymbol",
-    "companyName", "cusips", "trackedCompanies"}, ...], "skipped": [...]}``
-    where skipped entries are tracked tickers whose NASDAQ company name did not
-    match the tracked company (ticker collision — needs manual review).
+    Verify NASDAQ changes and moves off-exchange against the symbols in stocks.csv.
     """
-    changes = Nasdaq.get_symbol_changes()
+    moved = (
+        {"oldSymbol": change.old, "newSymbol": change.new, "companyName": change.company}
+        for change in find_moved_tickers()
+    )
+    changes = [*Nasdaq.get_symbol_changes(), *moved]
     applicable, skipped = _classify_changes(changes)
     return {"total_changes": len(changes), "applicable": applicable, "skipped": skipped}
 
@@ -340,7 +359,7 @@ def detect_stale_tickers() -> StaleTickerReport:
     candidates: list[StaleTicker] = []
     for cusip, record in records.items():
         figi_ticker = normalize_ticker(record.get("ticker") or "")
-        if not figi_ticker:
+        if not figi_ticker or _DELETED_LINE_SYMBOL.fullmatch(figi_ticker):
             continue
         db_ticker = tickers.get(cusip, "")
         figi_norm, db_norm = _norm_symbol(figi_ticker), _norm_symbol(normalize_ticker(db_ticker))
@@ -362,33 +381,41 @@ def detect_stale_tickers() -> StaleTickerReport:
     return {"checked": len(stocks), "resolved": len(records), "candidates": candidates}
 
 
-def apply_ticker_change(change: TickerChange) -> AppliedChange:
+def apply_ticker_change(change: TickerChange) -> AppliedChange | None:
     """
-    Applies one verified NASDAQ change across the database.
+    Applies one verified NASDAQ change across the database. None when the old symbol
+    is no longer tracked; a failed write raises.
 
-    Yahoo's name is preferred for its cleaner form, but only when it names the
-    company NASDAQ reports: for a reassigned symbol Yahoo can keep serving the
-    previous occupant for months. Its industry would then be wrong too, so the
-    stored one is kept.
+    Prefer the destination's stored name and industry for the same company. A
+    symbol-only change otherwise preserves each row's issuer and industry. Only
+    a real rename needs reclassification, and Yahoo may still name the previous
+    occupant of a reassigned symbol.
     """
     old, new = change["oldSymbol"], change["newSymbol"]
     company = normalize_company_name(_SHARE_DESCRIPTOR.sub("", change["companyName"]))
-    yahoo_company = YFinance.get_company("", ticker=new)
+    stocks = load_stocks()
+    tracked = stocks.loc[stocks["Ticker"] == new, ["Company", "Industry"]].astype(str)
     industry = ""
-    if yahoo_company and company and not company_names_match(yahoo_company, company):
-        logger.warning(
-            "Yahoo names %s '%s', NASDAQ '%s': using NASDAQ's name and keeping the industry",
-            log_safe(new),
-            log_safe(yahoo_company),
-            log_safe(company),
-        )
-    else:
-        company = yahoo_company or company
-        # A rename often follows a reverse merger, so the stored industry
-        # describes a business the issuer has left.
-        industry = resolve_industry(new, company)
-    update_ticker(old, new, new_company=company, new_industry=industry or None)
-    return {"old": old, "new": new, "companyName": company}
+    unchanged = None
+    if not tracked.empty and company_names_match(tracked["Company"].iloc[0], company):
+        company, industry = tracked.iloc[0]
+    elif (unchanged := _matching_company(change)) is None:
+        yahoo_company = YFinance.get_company("", ticker=new) if tracked.empty else None
+        if yahoo_company and company and not company_names_match(yahoo_company, company):
+            logger.warning(
+                "Yahoo names %s '%s', NASDAQ '%s': using NASDAQ's name and keeping the industry",
+                log_safe(new),
+                log_safe(yahoo_company),
+                log_safe(company),
+            )
+        else:
+            company = yahoo_company or company
+            industry = resolve_industry(new, company)
+    if not update_ticker(
+        old, new, new_company=None if unchanged else company, new_industry=industry or None
+    ):
+        return None
+    return {"old": old, "new": new, "companyName": unchanged or company}
 
 
 def apply_ticker_changes() -> ApplyReport:
@@ -398,12 +425,12 @@ def apply_ticker_changes() -> ApplyReport:
     Shape: ``{"applied": [{"old", "new", "companyName"}, ...],
     "skipped": [...], "message": str}``.
     """
-    changes = Nasdaq.get_symbol_changes()
-    applicable, skipped = _classify_changes(changes)
-    applied = [apply_ticker_change(change) for change in applicable]
+    report = detect_applicable_ticker_changes()
+    skipped = report["skipped"]
+    applied = [done for change in report["applicable"] if (done := apply_ticker_change(change))]
 
     if not applied:
-        message = "No applicable ticker changes found on NASDAQ."
+        message = "No applicable ticker changes found."
     else:
         lines = [f"{a['old']} → {a['new']} ({a['companyName']})" for a in applied]
         message = f"Applied {len(applied)} ticker change(s):\n" + "\n".join(lines)

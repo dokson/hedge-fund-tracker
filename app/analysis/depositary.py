@@ -55,7 +55,7 @@ def listed_units(
 
     if ratio <= _MAX_CONFIRMABLE_RATIO:
         confirmed = snap_to_simple_ratio(ratio, tolerance=_RATIO_TOLERANCE, max_denominator=1)
-        return int(round(filed_shares / confirmed)) if confirmed != ratio else None
+        return int(round(filed_shares / confirmed)) if confirmed.is_integer() else None
 
     units = int(round(stake_in_listed_units))
     return units if 0 < units <= shares_outstanding else None

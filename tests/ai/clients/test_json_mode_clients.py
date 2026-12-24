@@ -1,7 +1,8 @@
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from app.ai.clients.zai_client import ZaiClient
+from tests.ai.clients import FakeStream, isolate_client
 
 _SCHEMA = {
     "type": "object",
@@ -21,13 +22,11 @@ class TestZaiJsonMode(unittest.TestCase):
         """
         The schema reaches the model as text, with plain JSON mode as the only server-side hint.
         """
+        isolate_client(self)
         create = mock_openai.return_value.chat.completions.create
-        create.return_value.__enter__.return_value = [
-            MagicMock(choices=[MagicMock(delta=MagicMock(content='{"score": 7}'))])
-        ]
+        create.return_value = FakeStream('{"score": 7}')
         client = ZaiClient(api_key="test_key")
-        with patch.object(client, "_log_response"):
-            client.generate_content("Rate AAPL.", response_schema=_SCHEMA)
+        client.generate_content("Rate AAPL.", response_schema=_SCHEMA)
 
         kwargs = create.call_args.kwargs
         self.assertEqual(kwargs["response_format"], {"type": "json_object"})

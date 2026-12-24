@@ -47,16 +47,13 @@ def _write_rows(
 
 __all__ = [
     "clean_stocks",
-    "find_cusips_for_ticker",
     "load_sector_hierarchy",
     "load_stocks",
     "save_stock",
-    "save_stocks",
     "sort_stocks",
     "stocks_lock",
     "update_non_quarterly_filings",
     "update_quarterly_filings",
-    "update_stocks_csv",
     "update_ticker",
     "update_ticker_for_cusip",
 ]
@@ -125,7 +122,7 @@ def _clear_load_stocks_cache() -> None:
     _load_stocks_cached.cache_clear()
 
 
-load_stocks.cache_clear = _clear_load_stocks_cache  # type: ignore[attr-defined]
+load_stocks.cache_clear = _clear_load_stocks_cache
 
 
 @contextmanager
@@ -192,36 +189,6 @@ def save_stock(
                         escape_csv_formula(industry.strip()),
                     ]
                 )
-    except Exception:
-        logger.error("An error occurred while writing to '%s'", _db.STOCKS_FILE, exc_info=True)
-
-
-def save_stocks(stocks_df: pd.DataFrame, filepath: str | None = None) -> None:
-    """
-    Overwrites the master stocks CSV file with the given DataFrame.
-
-    Takes the stocks lock (a concurrent ``save_stock`` append between the
-    caller's read and this write would otherwise be clobbered) and writes
-    atomically so a crash mid-write cannot truncate the file.
-
-    Company names are normalized here rather than at each caller, so provider
-    padding ("... Common Stock", "Foo, Inc.") cannot reach the file however the
-    frame was assembled. Every other stocks.csv writer that sets a company name
-    (``save_stock``, ``update_stocks_csv``, ``update_ticker_for_cusip``) normalizes
-    it the same way.
-    """
-    if filepath is None:
-        filepath = str(Path(_db.DB_FOLDER) / _db.STOCKS_FILE)
-    try:
-        from app.stocks.utils.identifiers import normalize_company_name
-        from app.utils.pd import atomic_to_csv, escape_csv_text_columns
-
-        if "Company" in stocks_df.columns:
-            stocks_df = stocks_df.assign(
-                Company=stocks_df["Company"].astype(str).map(normalize_company_name)
-            )
-        with stocks_lock():
-            atomic_to_csv(escape_csv_text_columns(stocks_df), filepath, quoting=csv.QUOTE_ALL)
     except Exception:
         logger.error("An error occurred while writing to '%s'", _db.STOCKS_FILE, exc_info=True)
 
@@ -337,86 +304,6 @@ def sort_stocks(filepath: str | None = None) -> None:
         logger.error("An error occurred while processing file '%s'", filepath, exc_info=True)
 
 
-def find_cusips_for_ticker(old_ticker: str) -> list[dict[str, str]]:
-    """
-    Finds all CUSIPs associated with a given ticker in the stocks.csv file.
-
-    Args:
-        old_ticker (str): The ticker to search for.
-
-    Returns:
-        list: A list of dictionaries containing CUSIP, Ticker, and Company information.
-    """
-    stocks_path = Path(_db.DB_FOLDER) / _db.STOCKS_FILE
-    matching_stocks: list[dict[str, str]] = []
-
-    if not stocks_path.exists():
-        logger.error("%s not found at %s", _db.STOCKS_FILE, stocks_path)
-        return matching_stocks
-
-    with stocks_path.open(encoding="utf-8", newline="") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            if row["Ticker"] == old_ticker:
-                matching_stocks.append(
-                    {"CUSIP": row["CUSIP"], "Ticker": row["Ticker"], "Company": row["Company"]}
-                )
-
-    return matching_stocks
-
-
-def update_stocks_csv(
-    old_ticker: str,
-    new_ticker: str,
-    new_company: str | None = None,
-    new_industry: str | None = None,
-) -> int:
-    """
-    Updates the ticker (and optionally company name) in stocks.csv for all matching CUSIPs.
-
-    Args:
-        old_ticker (str): The current ticker to replace.
-        new_ticker (str): The new ticker to use.
-        new_company (str, optional): The new company name. If None, the existing name is preserved.
-        new_industry (str, optional): The new industry. If None, the existing one is preserved.
-
-    Returns:
-        int: The number of rows updated.
-    """
-    stocks_path = Path(_db.DB_FOLDER) / _db.STOCKS_FILE
-
-    if not stocks_path.exists():
-        logger.error("%s not found", _db.STOCKS_FILE)
-        return 0
-
-    from app.stocks.utils.identifiers import normalize_company_name
-
-    company = normalize_company_name(new_company) if new_company else None
-    rows = []
-    updated_count = 0
-
-    # Read and write under one lock: reading outside the lock and writing inside
-    # it would be a TOCTOU race — a concurrent writer's changes get clobbered.
-    with stocks_lock():
-        with stocks_path.open(encoding="utf-8", newline="") as f:
-            reader = csv.DictReader(f)
-            fieldnames = reader.fieldnames or []
-
-            for row in reader:
-                if row["Ticker"] == old_ticker:
-                    row["Ticker"] = new_ticker
-                    if company:
-                        row["Company"] = company
-                    if new_industry:
-                        row["Industry"] = new_industry
-                    updated_count += 1
-                rows.append(row)
-
-        _write_rows(stocks_path, fieldnames, rows)
-
-    return updated_count
-
-
 def _retick_rows(
     path: Path, cusips: set[str], new_ticker: str
 ) -> tuple[list[str], list[dict], int]:
@@ -476,7 +363,8 @@ def update_quarterly_filings(cusips: list[str], new_ticker: str) -> None:
                 logger.success("Updated %s/%s", quarter, csv_file.name)
 
             except Exception:
-                logger.error("processing %s", csv_file, exc_info=True)
+                logger.error("processing %s", log_safe(csv_file), exc_info=True)
+                raise
 
 
 def update_non_quarterly_filings(cusips: list[str], new_ticker: str) -> int:
@@ -493,6 +381,8 @@ def update_non_quarterly_filings(cusips: list[str], new_ticker: str) -> int:
         int: Number of rows updated.
     """
     nq_path = Path(_db.DB_FOLDER) / _db.LATEST_SCHEDULE_FILINGS_FILE
+    if not nq_path.exists():
+        return 0
 
     try:
         with file_lock(nq_path):
@@ -507,73 +397,72 @@ def update_non_quarterly_filings(cusips: list[str], new_ticker: str) -> int:
 
     except Exception:
         logger.error("processing %s", _db.LATEST_SCHEDULE_FILINGS_FILE, exc_info=True)
-        return 0
+        raise
 
     return updated_count
 
 
-def update_ticker_for_cusip(cusip: str, new_ticker: str, new_company: str | None = None) -> None:
+def _retick(
+    column: str,
+    old: str,
+    new_ticker: str,
+    new_company: str | None,
+    new_industry: str | None = None,
+) -> int:
     """
-    Updates the ticker for a single CUSIP across the entire database.
-
-    This function:
-    1. Updates the ticker (and optionally company name) for the specified CUSIP in stocks.csv
-    2. Updates all quarterly filings for that CUSIP
-    3. Updates the non_quarterly.csv file
-
-    Args:
-        cusip (str): The CUSIP to update.
-        new_ticker (str): The new ticker to use.
-        new_company (str, optional): The new company name. If None, the existing name is preserved.
+    Rewrite matching master rows in one lock scope, then cascade just those CUSIPs.
     """
-    stocks_path = Path(_db.DB_FOLDER) / _db.STOCKS_FILE
-
-    if not stocks_path.exists():
-        logger.error("%s not found", _db.STOCKS_FILE)
-        return
-
     from app.stocks.utils.identifiers import normalize_company_name
 
-    # Update stocks.csv — read, check, and write under one lock (avoids the
-    # TOCTOU race where a concurrent writer's changes are clobbered).
-    replacement_company = normalize_company_name(new_company) if new_company else None
-    rows = []
-    found = False
-    old_ticker = None
-    company = None
-
+    stocks_path = Path(_db.DB_FOLDER) / _db.STOCKS_FILE
+    company = normalize_company_name(new_company) if new_company else None
+    cusips = []
     with stocks_lock():
         with stocks_path.open(encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
             fieldnames = reader.fieldnames or []
+            rows = list(reader)
 
-            for row in reader:
-                if row["CUSIP"] == cusip:
-                    old_ticker = row["Ticker"]
-                    company = row["Company"]
-                    row["Ticker"] = new_ticker
-                    if replacement_company:
-                        row["Company"] = replacement_company
-                    found = True
-                rows.append(row)
+        for row in rows:
+            if row[column] != old:
+                continue
+            cusips.append(row["CUSIP"])
+            if column == "Ticker":
+                logger.info(
+                    "  - CUSIP: %s, Company: %s", log_safe(row["CUSIP"]), log_safe(row["Company"])
+                )
+            else:
+                logger.info(
+                    "  - CUSIP: %s, Company: %s, Old Ticker: %s -> New Ticker: %s",
+                    log_safe(old),
+                    log_safe(row["Company"]),
+                    log_safe(row["Ticker"]),
+                    log_safe(new_ticker),
+                )
+            row["Ticker"] = new_ticker
+            if company:
+                row["Company"] = company
+            if new_industry:
+                row["Industry"] = new_industry
 
-        if not found:
-            logger.error("CUSIP '%s' not found in %s", log_safe(cusip), _db.STOCKS_FILE)
-            return
-
-        logger.info(
-            "  - CUSIP: %s, Company: %s, Old Ticker: %s -> New Ticker: %s",
-            log_safe(cusip),
-            log_safe(company),
-            log_safe(old_ticker),
-            log_safe(new_ticker),
-        )
+        if not cusips:
+            if column == "Ticker":
+                logger.error("No stocks found with ticker '%s'", log_safe(old))
+            else:
+                logger.error("CUSIP '%s' not found in %s", log_safe(old), _db.STOCKS_FILE)
+            return 0
         _write_rows(stocks_path, fieldnames, rows)
 
-    # Update quarterly filings and non-quarterly filings (other files; the
-    # stocks lock is released first since these don't touch stocks.csv).
-    update_quarterly_filings([cusip], new_ticker)
-    update_non_quarterly_filings([cusip], new_ticker)
+    update_quarterly_filings(cusips, new_ticker)
+    update_non_quarterly_filings(cusips, new_ticker)
+    return len(cusips)
+
+
+def update_ticker_for_cusip(cusip: str, new_ticker: str, new_company: str | None = None) -> int:
+    """
+    Correct one CUSIP across the database and return the number of master rows updated.
+    """
+    return _retick("CUSIP", cusip, new_ticker, new_company)
 
 
 def update_ticker(
@@ -581,35 +470,8 @@ def update_ticker(
     new_ticker: str,
     new_company: str | None = None,
     new_industry: str | None = None,
-) -> None:
+) -> int:
     """
-    Updates a ticker across the entire database.
-
-    This function:
-    1. Finds all CUSIPs associated with the old ticker in stocks.csv
-    2. Updates the ticker (and optionally company name) in stocks.csv
-    3. Updates all quarterly filings for those CUSIPs
-    4. Updates the non_quarterly.csv file
-
-    Args:
-        old_ticker (str): The current ticker to replace.
-        new_ticker (str): The new ticker to use.
-        new_company (str, optional): The new company name. If None, the existing name is preserved.
-        new_industry (str, optional): The new industry. If None, the existing one is preserved.
+    Rename every CUSIP using a ticker and return the number of master rows updated.
     """
-    matching_stocks = find_cusips_for_ticker(old_ticker)
-
-    if not matching_stocks:
-        logger.error("No stocks found with ticker '%s'", log_safe(old_ticker))
-        return
-
-    for stock in matching_stocks:
-        logger.info(
-            "  - CUSIP: %s, Company: %s", log_safe(stock["CUSIP"]), log_safe(stock["Company"])
-        )
-
-    cusips = [stock["CUSIP"] for stock in matching_stocks]
-
-    update_stocks_csv(old_ticker, new_ticker, new_company, new_industry)
-    update_quarterly_filings(cusips, new_ticker)
-    update_non_quarterly_filings(cusips, new_ticker)
+    return _retick("Ticker", old_ticker, new_ticker, new_company, new_industry)

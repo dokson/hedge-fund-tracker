@@ -174,8 +174,36 @@ class TestPriceFetcherMetrics(unittest.TestCase):
         self.assertEqual(_sample("hft_price_lookup_failures_total", "YFinance"), failed + 1)
         self.assertEqual(_sample("hft_price_rate_limited_total", "YFinance"), limited)
 
+    @patch("time.sleep")
+    @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
+    def test_historical_rate_limits_reach_the_fetcher(self, history, _sleep):
+        """
+        A rate limit on the original symbol or a suffix counts once after retries.
+        """
+        import pandas as pd
+
+        from app.stocks.libraries import YFinance
+
+        day = date(2025, 3, 31)
+        with patch.object(PriceFetcher, "get_libraries", return_value=[YFinance]):
+            for lookup, args, suffix in (
+                (PriceFetcher.get_avg_price, (day,), False),
+                (PriceFetcher.get_avg_price, (day,), True),
+                (PriceFetcher.get_last_price_in_range, (day, date(2025, 6, 30)), True),
+            ):
+                with self.subTest(lookup=lookup, suffix=suffix):
+                    outcomes = (
+                        [pd.DataFrame(), YFRateLimitError()] if suffix else [YFRateLimitError()]
+                    )
+                    history.side_effect = outcomes * 3
+                    limited = _sample("hft_price_rate_limited_total", "YFinance")
+                    self.assertIsNone(lookup("AAA", *args))
+                    self.assertEqual(
+                        _sample("hft_price_rate_limited_total", "YFinance"), limited + 1
+                    )
+
     @patch("app.stocks.price_fetcher.TradingView.get_history", return_value=[{"close": 1}])
-    @patch("app.stocks.price_fetcher.YFinance.get_history")
+    @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
     def test_rate_limit_is_counted_separately(self, mock_yf, _mock_tv):
         """
         A Yahoo rate limit increments both the failure and the rate-limit counters.

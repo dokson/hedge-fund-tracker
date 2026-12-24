@@ -22,17 +22,18 @@ import { useSortState } from "@/hooks/useSortState";
 import { useFundRanking } from "@/hooks/useFundRanking";
 import {
   formatValue,
+  getFundBoards,
   getAvailableQuarters,
   getQuarterFundList,
   getFundQuarterlyHoldings,
 } from "@/lib/dataService";
 import { fundNameToFileName } from "@/lib/data/funds";
 import { HttpError } from "@/lib/data/fetch";
+import { IS_GH_PAGES_MODE } from "@/lib/config";
+import { portfolioStats, type PortfolioStats } from "@/lib/data/holdings";
 import {
   MIN_ANNUALIZED_QUARTERS,
-  portfolioStats,
   sortRanking,
-  type PortfolioStats,
   type RankedFund,
   type RankingKey,
 } from "@/lib/fundRanking";
@@ -271,6 +272,7 @@ function tabColumns(tab: RankingTab, lastQuarter: string): Column[] {
 async function loadPortfolios(
   funds: readonly string[],
 ): Promise<Map<string, PortfolioStats & { quarter: string }>> {
+  if (IS_GH_PAGES_MODE) return (await getFundBoards()).portfolios;
   const stats = new Map<string, PortfolioStats & { quarter: string }>();
   const quarters = await getAvailableQuarters();
   const manifests = await Promise.all(

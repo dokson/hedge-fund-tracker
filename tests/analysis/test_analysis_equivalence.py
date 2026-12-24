@@ -16,11 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from app.analysis.stocks import (
-    _aggregate_stock_data,
-    _calculate_derived_metrics,
-    _calculate_fund_level_flags,
-)
+from app.analysis.stocks import aggregate_stock_level
 
 _FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "analysis_golden.json"
 
@@ -51,8 +47,7 @@ class TestAnalysisEquivalence(unittest.TestCase):
         """
         data = json.loads(_FIXTURE.read_text(encoding="utf-8"))
         self.expected = data["expected"]
-        df = pd.DataFrame(data["input"])
-        result = _calculate_derived_metrics(_aggregate_stock_data(_calculate_fund_level_flags(df)))
+        result = aggregate_stock_level(pd.DataFrame(data["input"]))
         self.by_ticker = {row["Ticker"]: row for _, row in result.iterrows()}
 
     def test_tickers_match(self):

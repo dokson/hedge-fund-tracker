@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import httpx2 as httpx
 from openai import (
@@ -17,6 +17,7 @@ from tenacity import RetryError
 
 from app.ai.clients.base_client import AIClient
 from app.ai.clients.base_openai_client import OpenAIClient, OpenAIProviderConfig
+from tests.ai.clients import FakeStream, isolate_client
 
 _REQUEST = httpx.Request("POST", "https://api.test-provider.com/v1")
 
@@ -26,57 +27,6 @@ def _response(status: int) -> httpx.Response:
     Builds a bare HTTP response with the given status for SDK error construction.
     """
     return httpx.Response(status, request=_REQUEST)
-
-
-class _FakeStream:
-    """
-    Stand-in for the SDK's Stream: iterable, closable and a context manager.
-    """
-
-    def __init__(self, chunks, error: BaseException | None = None):
-        """
-        Hold the chunks to yield and an optional error raised after them.
-        """
-        self._chunks = chunks
-        self._error = error
-        self.closed = False
-
-    def __iter__(self):
-        """
-        Yield the chunks, then raise the configured error if any.
-        """
-        yield from self._chunks
-        if self._error is not None:
-            raise self._error
-
-    def close(self):
-        """
-        Record that the underlying connection was released.
-        """
-        self.closed = True
-
-    def __enter__(self):
-        """
-        Enter the context, returning the stream itself.
-        """
-        return self
-
-    def __exit__(self, *exc_info):
-        """
-        Close on exit, like the SDK's Stream.
-        """
-        self.close()
-        return False
-
-
-def _stream(*contents, error: BaseException | None = None) -> _FakeStream:
-    """
-    Builds a fake streaming response: one chunk per content delta. A ``None``
-    delta models a chunk that carries no text (e.g. role-only or final chunk).
-    """
-    return _FakeStream(
-        [MagicMock(choices=[MagicMock(delta=MagicMock(content=c))]) for c in contents], error
-    )
 
 
 def _reasoning_effort_rejected() -> BadRequestError:
@@ -108,19 +58,9 @@ class ConcreteOpenAIClient(OpenAIClient):
 class TestOpenAIClientGenerateContent(unittest.TestCase):
     def setUp(self):
         """
-        Patches time.sleep to avoid wait_exponential delay in tenacity retry,
-        and clears the reasoning-unsupported cache so tests don't leak state.
+        Isolate retries and provider rejection memory.
         """
-        self.enterContext(patch.object(AIClient, "_log_response"))
-        self.sleep_patcher = patch("time.sleep")
-        self.sleep_patcher.start()
-        AIClient._reasoning_unsupported.clear()
-
-    def tearDown(self):
-        """
-        Stops the sleep patcher started in setUp.
-        """
-        self.sleep_patcher.stop()
+        isolate_client(self)
 
     @patch("app.ai.clients.base_openai_client.OpenAI")
     def test_reads_and_closes_the_stream(self, mock_openai):
@@ -135,7 +75,7 @@ class TestOpenAIClientGenerateContent(unittest.TestCase):
             (("hi",), "hi"),
         ):
             with self.subTest(contents=contents):
-                stream = _stream(*contents)
+                stream = FakeStream(*contents)
                 mock_openai.return_value.chat.completions.create.return_value = stream
                 self.assertEqual(client.generate_content("Test prompt"), expected)
                 self.assertTrue(stream.closed)
@@ -191,7 +131,7 @@ class TestOpenAIClientGenerateContent(unittest.TestCase):
         """
         A stream that breaks mid-read is still closed.
         """
-        stream = _stream("partial", error=RuntimeError("connection reset"))
+        stream = FakeStream("partial", error=RuntimeError("connection reset"))
         mock_openai.return_value.chat.completions.create.return_value = stream
 
         with patch.dict("os.environ", {"TEST_API_KEY": "key"}):
@@ -209,8 +149,8 @@ class TestOpenAIClientGenerateContent(unittest.TestCase):
         mock_instance = mock_openai.return_value
         mock_instance.chat.completions.create.side_effect = [
             _reasoning_effort_rejected(),
-            _stream("OK"),
-            _stream("OK again"),
+            FakeStream("OK"),
+            FakeStream("OK again"),
         ]
         with patch.dict("os.environ", {"TEST_API_KEY": "key"}):
             client = ConcreteOpenAIClient()
@@ -254,16 +194,9 @@ class TestOpenAIClientStructuredOutput(unittest.TestCase):
         """
         Patches the OpenAI SDK and sleep, and clears the shared rejection memories.
         """
-        self.enterContext(patch.object(AIClient, "_log_response"))
-        sleep_patcher = patch("time.sleep")
-        sleep_patcher.start()
-        self.addCleanup(sleep_patcher.stop)
-        openai_patcher = patch("app.ai.clients.base_openai_client.OpenAI")
-        self.create = openai_patcher.start().return_value.chat.completions.create
-        self.addCleanup(openai_patcher.stop)
-        AIClient._reasoning_unsupported.clear()
-        AIClient._structured_rejected.clear()
-        self.addCleanup(AIClient._structured_rejected.clear)
+        isolate_client(self)
+        sdk = self.enterContext(patch("app.ai.clients.base_openai_client.OpenAI"))
+        self.create = sdk.return_value.chat.completions.create
         with patch.dict("os.environ", {"TEST_API_KEY": "key"}):
             self.client = ConcreteOpenAIClient()
 
@@ -277,7 +210,7 @@ class TestOpenAIClientStructuredOutput(unittest.TestCase):
         """
         The strongest mode asks the provider to enforce the schema strictly.
         """
-        self.create.return_value = _stream('{"a": 1}')
+        self.create.return_value = FakeStream('{"a": 1}')
         self.assertEqual(self.client.generate_content("p", response_schema=_SCHEMA), '{"a": 1}')
         self.assertEqual(
             self.formats(),
@@ -294,7 +227,7 @@ class TestOpenAIClientStructuredOutput(unittest.TestCase):
         """
         Plain-text requests are unchanged.
         """
-        self.create.return_value = _stream("ok")
+        self.create.return_value = FakeStream("ok")
         self.client.generate_content("p")
         self.assertEqual(self.formats(), [None])
 
@@ -305,8 +238,8 @@ class TestOpenAIClientStructuredOutput(unittest.TestCase):
         self.create.side_effect = [
             _structured_output_rejected(mode="json_schema"),
             _structured_output_rejected(mode="json_object"),
-            _stream('{"a": 1}'),
-            _stream('{"a": 1}'),
+            FakeStream('{"a": 1}'),
+            FakeStream('{"a": 1}'),
         ]
         self.client.generate_content("p", response_schema=_SCHEMA)
         self.assertEqual(self.formats()[1:], [{"type": "json_object"}, None])
@@ -363,7 +296,7 @@ class TestOpenAIClientStructuredOutput(unittest.TestCase):
         """
         A model rejecting reasoning_effort keeps its enforced schema.
         """
-        self.create.side_effect = [_reasoning_effort_rejected(), _stream("{}")]
+        self.create.side_effect = [_reasoning_effort_rejected(), FakeStream("{}")]
         self.client.generate_content("p", response_schema=_SCHEMA)
         last = self.create.call_args.kwargs
         self.assertEqual(last["response_format"]["type"], "json_schema")

@@ -179,10 +179,10 @@ function TopFunds({ funds }: { funds: readonly HedgeFund[] }) {
 
 export default function Landing() {
   const { data: funds = [] } = useQuery({
-    queryKey: ["hedge_funds"],
+    queryKey: ["hedgeFunds"],
     queryFn: getHedgeFunds,
   });
-  const { data: stocks = [] } = useQuery({
+  const { data: stocks = [], error: stocksError } = useQuery({
     queryKey: ["stocks"],
     queryFn: getStocks,
   });
@@ -243,6 +243,9 @@ export default function Landing() {
             <Stat label="Funds tracked" value={funds.length || "…"} />
             <Stat label="Tickers" value={tickers ? tickers.toLocaleString("en-US") : "…"} />
           </StatGrid>
+          {stocksError && (
+            <QueryState isError error={stocksError} title="Could not load the stock catalog" />
+          )}
           <FaqLink item="when-are-13f-due" className="tap-target mt-2 text-[13px]">
             Understand reporting delays <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </FaqLink>

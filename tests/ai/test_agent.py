@@ -9,21 +9,6 @@ from app.ai.agent import AnalystAgent
 from app.ai.prompts import DUE_DILIGENCE_SCHEMA, SCORES_SCHEMA, WEIGHTS_SCHEMA
 
 
-def _make_stock_df(**kwargs):
-    """
-    Builds a minimal stock DataFrame for due diligence tests, with optional overrides.
-    """
-    defaults = {
-        "Ticker": ["AAPL"],
-        "Company": ["Apple Inc"],
-        "Value": [1_000_000],
-        "Delta_Value": [50_000],
-        "Delta": ["NEW"],
-    }
-    defaults.update(kwargs)
-    return pd.DataFrame(defaults)
-
-
 def _make_analysis_df():
     """
     Builds a minimal analysis DataFrame with two numeric metrics for Promise Score tests.
@@ -278,6 +263,18 @@ class TestGenerateScoredListPriceScores(unittest.TestCase):
             self.addCleanup(patcher.stop)
             patcher.start()
 
+    def test_delisted_leader_is_excluded_before_ranking(self):
+        """
+        A removed stock must neither occupy a slot nor skew the remaining stocks' ranks.
+        """
+        with (
+            patch("app.ai.agent.load_delisted_tickers", return_value=frozenset({"MSFT"})),
+            patch.object(self.agent, "_get_ai_scores", return_value={}),
+        ):
+            result = self.agent.generate_scored_list(2)
+        self.assertEqual(result["Ticker"].tolist(), ["GOOGL", "AAPL"])
+        self.assertEqual(result["Promise_Score"].tolist(), [100.0, 0.0])
+
     def test_merges_computed_scores_with_llm_risk(self):
         """
         Each row carries the computed price scores and industry next to the LLM's risk;
@@ -368,121 +365,100 @@ class TestComputeAutonomousScores(unittest.TestCase):
                 self.assertEqual(result["AAPL"]["Industry"], expected)
 
 
-class TestRunStockDueDiligence(unittest.TestCase):
-    def setUp(self):
+class _AgentCase(unittest.TestCase):
+    def make_agent(
+        self, ticker: str, *, price: float | None = 150, filing_price: float | None = 145
+    ):
         """
-        Patches time.sleep and initializes AnalystAgent with mocked dependencies.
+        Run the real prompts and parser against one holding and a configurable JSON answer.
         """
-        # Patch time.sleep to speed up tenacity retries (wait_fixed(1) would add ~4s per test)
-        analysis_df = pd.DataFrame(
+        analysis = pd.DataFrame(
             {
-                "Ticker": ["AAPL"],
+                "Ticker": [ticker],
                 "High_Conviction_Count": [2],
                 "Ownership_Delta_Avg": [0.5],
                 "Portfolio_Concentration_Avg": [1.2],
             }
         )
-        for patcher in (
-            patch("time.sleep"),
-            patch("app.ai.agent.quarter_analysis", return_value=analysis_df),
-            patch("app.ai.agent.get_quarter_date", return_value="2023-12-31"),
-        ):
-            self.addCleanup(patcher.stop)
-            patcher.start()
-        self.mock_ai_client = MagicMock()
-        self.agent = AnalystAgent("2023Q4", ai_client=self.mock_ai_client)
+        holdings = pd.DataFrame(
+            {
+                "Ticker": [ticker],
+                "Company": ["Example Corp"],
+                "Value": [1_000_000],
+                "Delta_Value": [50_000],
+                "Delta": ["NEW"],
+            }
+        )
+        self.enterContext(patch("time.sleep"))
+        self.enterContext(patch("app.ai.agent.quarter_analysis", return_value=analysis))
+        self.stock_analysis = self.enterContext(
+            patch("app.ai.agent.stock_analysis", return_value=holdings)
+        )
+        self.enterContext(patch("app.ai.agent.PriceFetcher.get_current_price", return_value=price))
+        self.enterContext(
+            patch("app.ai.agent.PriceFetcher.get_avg_price", return_value=filing_price)
+        )
+        self.response: dict = {}
+        self.client = MagicMock()
+        self.client.get_model_name.return_value = "test-model"
+        self.client.generate_content.side_effect = lambda *a, **k: json.dumps(self.response)
+        self.agent = AnalystAgent("2023Q4", ai_client=self.client)
 
-    @patch("app.ai.agent.stock_analysis")
-    def test_returns_empty_dict_when_no_institutional_data(self, mock_stock_analysis):
+
+class TestRunStockDueDiligence(_AgentCase):
+    def test_returns_empty_dict_when_no_institutional_data(self):
         """
         Returns an empty dict when the ticker has no institutional filing data.
         """
-        mock_stock_analysis.return_value = pd.DataFrame()
+        self.make_agent("UNKNOWN")
+        self.stock_analysis.return_value = pd.DataFrame()
 
         result = self.agent.run_stock_due_diligence("UNKNOWN")
 
         self.assertEqual(result, {})
 
-    @patch("app.ai.agent.PriceFetcher.get_current_price")
-    @patch("app.ai.agent.stock_analysis")
-    def test_returns_empty_dict_when_current_price_unavailable(
-        self, mock_stock_analysis, mock_price
-    ):
+    def test_returns_empty_dict_when_current_price_unavailable(self):
         """
         Returns an empty dict when the current price cannot be fetched.
         """
-        mock_stock_analysis.return_value = _make_stock_df()
-        mock_price.return_value = None
+        self.make_agent("AAPL", price=None)
 
         result = self.agent.run_stock_due_diligence("AAPL")
 
         self.assertEqual(result, {})
 
-    @patch("app.ai.agent.encode")
-    @patch("app.ai.agent.ResponseParser.parse_json")
-    @patch("app.ai.agent.stock_due_diligence_prompt")
-    @patch("app.ai.agent.PriceFetcher.get_avg_price")
-    @patch("app.ai.agent.PriceFetcher.get_current_price")
-    @patch("app.ai.agent.stock_analysis")
-    def test_proceeds_without_filing_date_price(
-        self, mock_stock_analysis, mock_price, mock_avg_price, mock_prompt, mock_parse, mock_encode
-    ):
+    def test_proceeds_without_filing_date_price(self):
         """
         Returns a valid analysis even when the price on the filing date is unavailable.
         """
-        mock_stock_analysis.return_value = _make_stock_df()
-        mock_price.return_value = 150.0
-        mock_avg_price.return_value = None  # filing date price not available
-        self.mock_ai_client.generate_content.return_value = "mock_response"
-        mock_parse.return_value = {"thesis": "Buy"}
+        self.make_agent("AAPL", filing_price=None)
+        self.response = _due_diligence_response("AAPL")
 
         result = self.agent.run_stock_due_diligence("AAPL")
 
-        self.assertIn("thesis", result)
+        self.assertEqual(result["filing_date_price"], "N/A")
+        self.assertIn("thesis", result["investment_thesis"])
 
-    @patch("app.ai.agent.encode")
-    @patch("app.ai.agent.ResponseParser.parse_json")
-    @patch("app.ai.agent.stock_due_diligence_prompt")
-    @patch("app.ai.agent.PriceFetcher.get_avg_price")
-    @patch("app.ai.agent.PriceFetcher.get_current_price")
-    @patch("app.ai.agent.stock_analysis")
-    def test_request_log_is_lazy_and_sanitises_ticker(
-        self, mock_stock_analysis, mock_price, mock_avg_price, mock_prompt, mock_parse, mock_encode
-    ):
+    def test_request_log_is_lazy_and_sanitises_ticker(self):
         """
         The request log uses lazy formatting and strips control characters from the ticker.
         """
-        mock_stock_analysis.return_value = _make_stock_df()
-        mock_price.return_value = 150.0
-        mock_avg_price.return_value = 145.0
-        self.mock_ai_client.generate_content.return_value = "mock_response"
-        self.mock_ai_client.get_model_name.return_value = "test-model"
-        mock_parse.return_value = {"thesis": "Buy"}
+        ticker = "AAA\nFAKE LOG LINE"
+        self.make_agent(ticker)
+        self.response = _due_diligence_response(ticker)
 
         with self.assertLogs("app.ai.agent", level="DEBUG") as cm:
-            self.agent.run_stock_due_diligence("AAA\nFAKE LOG LINE")
+            self.agent.run_stock_due_diligence(ticker)
 
         record = next(r for r in cm.records if "due diligence on" in r.getMessage())
         self.assertTrue(record.args)
         self.assertNotIn("\n", record.getMessage())
 
-    @patch("app.ai.agent.encode")
-    @patch("app.ai.agent.ResponseParser.parse_json")
-    @patch("app.ai.agent.stock_due_diligence_prompt")
-    @patch("app.ai.agent.PriceFetcher.get_avg_price")
-    @patch("app.ai.agent.PriceFetcher.get_current_price")
-    @patch("app.ai.agent.stock_analysis")
-    def test_empty_answer_is_retried_with_a_lazy_log(
-        self, mock_stock_analysis, mock_price, mock_avg_price, mock_prompt, mock_parse, mock_encode
-    ):
+    def test_empty_answer_is_retried_with_a_lazy_log(self):
         """
         An empty answer is retried until exhausted; the retry log uses lazy %-format arguments.
         """
-        mock_stock_analysis.return_value = _make_stock_df()
-        mock_price.return_value = 150.0
-        mock_avg_price.return_value = 145.0
-        self.mock_ai_client.generate_content.return_value = "mock_response"
-        mock_parse.return_value = {}
+        self.make_agent("AAPL")
 
         with self.assertLogs("app.ai.agent", level="DEBUG") as cm, self.assertRaises(RetryError):
             self.agent.run_stock_due_diligence("AAPL")
@@ -492,7 +468,7 @@ class TestRunStockDueDiligence(unittest.TestCase):
         self.assertTrue(all(r.args for r in retry_records))
 
 
-class TestStructuredResponses(unittest.TestCase):
+class TestStructuredResponses(_AgentCase):
     """
     Each call sends its JSON schema, and the agent validates and converts the JSON answer.
     """
@@ -501,28 +477,7 @@ class TestStructuredResponses(unittest.TestCase):
         """
         Builds an AnalystAgent whose client returns the JSON in ``self.response``.
         """
-        analysis_df = pd.DataFrame(
-            {
-                "Ticker": ["AAA"],
-                "High_Conviction_Count": [2],
-                "Ownership_Delta_Avg": [0.5],
-                "Portfolio_Concentration_Avg": [1.2],
-            }
-        )
-        for patcher in (
-            patch("time.sleep"),
-            patch("app.ai.agent.quarter_analysis", return_value=analysis_df),
-            patch("app.ai.agent.get_quarter_date", return_value="2023-12-31"),
-            patch("app.ai.agent.PriceFetcher.get_avg_price", return_value=145.0),
-            patch("app.ai.agent.PriceFetcher.get_current_price", return_value=150.0),
-            patch("app.ai.agent.stock_analysis", return_value=_make_stock_df(Ticker=["AAA"])),
-        ):
-            self.addCleanup(patcher.stop)
-            patcher.start()
-        self.client = MagicMock()
-        self.client.generate_content.side_effect = lambda *a, **k: json.dumps(self.response)
-        self.agent = AnalystAgent("2023Q4", ai_client=self.client)
-        self.response: dict = {}
+        self.make_agent("AAA")
 
     def schema_sent(self) -> dict:
         """
@@ -583,6 +538,7 @@ class TestStructuredResponses(unittest.TestCase):
             ("unknown metric", _weights_response(_six_weights(UnknownMetric=1.0))),
             ("wrong sign", _weights_response(_six_weights(Seller_Count=0.6))),
             ("zero", _weights_response(_six_weights(Net_Buyers=0.0))),
+            ("boolean", _weights_response(_six_weights(Net_Buyers=True))),
             ("non-numeric", _weights_response(_six_weights(Net_Buyers="0.30Max_Portfolio_Pct"))),
             ("too few", _weights_response({"Net_Buyers": 0.5, "Holder_Count": 0.5})),
         ):
@@ -614,6 +570,7 @@ class TestStructuredResponses(unittest.TestCase):
                 [_stock_scores("AAA"), _stock_scores("AAA", risk_score=90)],
             ),
             ("missing stock", ("AAA", "BBB-B"), [_stock_scores("AAA")]),
+            ("extra stock", ("AAA",), [_stock_scores("AAA"), _stock_scores("BBB")]),
             ("no ticker", ("AAA",), [no_ticker]),
             ("scalar entry", ("AAPL",), [95]),
             ("empty", ("AAPL",), []),
@@ -627,7 +584,7 @@ class TestStructuredResponses(unittest.TestCase):
         """
         Reject strings, booleans and values outside 1-100 before they reach numeric columns.
         """
-        for bad_value in ("high", 0, 101, 250, True):
+        for bad_value in ("high", 0, 101, 250, True, 54.5):
             with self.subTest(bad_value=bad_value), self.assertRaises(RetryError):
                 self.response = {"stocks": [_stock_scores("AAPL", risk_score=bad_value)]}
                 self.scores("AAPL")
@@ -664,18 +621,34 @@ class TestStructuredResponses(unittest.TestCase):
         wrong_sentiment["investment_thesis"]["overall_sentiment"] = "Very Bullish"
         non_object = _due_diligence_response()
         non_object["analysis"] = "n/a"
-        for case, response in (("sentiment", wrong_sentiment), ("section", non_object)):
+        valid = _due_diligence_response()
+        incomplete = _due_diligence_response()
+        del incomplete["analysis"]["valuation"]
+        for case, response in (
+            ("sentiment", wrong_sentiment),
+            ("section", non_object),
+            ("wrong ticker", {**valid, "ticker": "BBB"}),
+            ("no company", {k: v for k, v in valid.items() if k != "company"}),
+            ("blank company", {**valid, "company": " "}),
+            ("null section", {**valid, "analysis": None}),
+            ("missing section", {k: v for k, v in valid.items() if k != "investment_thesis"}),
+            ("missing field", incomplete),
+            (
+                "invalid price target",
+                {**valid, "investment_thesis": {**valid["investment_thesis"], "price_target": 15}},
+            ),
+        ):
             with self.subTest(case=case), self.assertRaises(RetryError):
                 self.response = response
                 self.agent.run_stock_due_diligence("AAA")
 
 
-def _due_diligence_response() -> dict:
+def _due_diligence_response(ticker: str = "AAA") -> dict:
     """
     A valid due-diligence answer for a placeholder ticker.
     """
     return {
-        "ticker": "AAA",
+        "ticker": ticker,
         "company": "Example Corp",
         "analysis": {
             "business_summary": "s",

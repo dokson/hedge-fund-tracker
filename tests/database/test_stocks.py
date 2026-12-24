@@ -126,6 +126,13 @@ class TestStocksDatabase(unittest.TestCase):
             )
             self.fail(error_message)
 
+    def test_hand_kept_prices_name_a_tracked_ticker(self):
+        """
+        A renamed ticker would leave its delisted prices unused and its exits counted flat.
+        """
+        quotes = pd.read_csv(Path(DB_FOLDER) / "delisted_prices.csv")
+        self.assertEqual(set(quotes["Ticker"]) - set(load_stocks()["Ticker"]), set())
+
     def test_stocks_file_is_sorted(self):
         """
         Verifies that stocks.csv is sorted by 'Ticker' and then by 'CUSIP'.

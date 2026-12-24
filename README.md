@@ -303,6 +303,7 @@ hedge-fund-tracker/
 │   │   ├── 📊 fund_2.csv
 │   │   └── 📊 fund_n.csv
 │   ├── 📁 YYYYQN/
+│   ├── 📝 delisted_prices.csv      # Last trades of acquired stocks that price providers dropped
 │   ├── 📝 excluded_hedge_funds.csv # Funds deliberately not tracked (see Notable Exclusions)
 │   ├── 📊 filing_anomalies.csv     # Corrections applied on top of wrongly filed rows
 │   ├── 📊 fund_performance.csv     # Estimated quarterly return of each fund vs the benchmarks
@@ -384,7 +385,7 @@ However, despite their strong performance, several funds with portfolios predomi
 
 #### Notable Exclusions
 
-The quality of the output analysis is directly tied to the quality of the input data. To enhance the accuracy of the insights and opportunities identified, many popular high-profile funds have been intentionally excluded by design (the list below is automatically managed and capped to 50 funds, but you can see the full list in `excluded_hedge_funds.csv`):
+The quality of the output analysis is directly tied to the quality of the input data. To enhance the accuracy of the insights and opportunities identified, many popular high-profile funds have been intentionally excluded by design (the list below is automatically managed and capped to 60 funds, but you can see the full list in `excluded_hedge_funds.csv`):
 
 <!-- EXCLUDED_FUNDS_LIST_START -->
 - _Peter Thiel_'s [Thiel Macro](https://www.linkedin.com/company/thiel-macro)

@@ -1,6 +1,7 @@
 import math
 import os
 import shutil
+from collections.abc import Callable
 
 from tabulate import tabulate
 
@@ -51,6 +52,31 @@ def print_centered_table(table):
         print_centered(line)
 
 
+def run_menu(title: str, options: list[tuple[str, Callable[[], object]]]) -> None:
+    """
+    Show numbered commands until one explicitly returns False or the user interrupts.
+    """
+    commands = {str(number): option for number, option in enumerate(options)}
+    while True:
+        try:
+            horizontal_rule()
+            print_centered(title)
+            horizontal_rule()
+            for number, (label, _) in commands.items():
+                print(f"{number}. {label}")
+            horizontal_rule()
+
+            choice = input(f"Choose an option (0-{len(commands) - 1}): ")
+            if choice not in commands:
+                print("❌ Invalid selection. Try again.")
+            elif commands[choice][1]() is False:
+                print("Bye! 👋 Exited.")
+                return
+        except KeyboardInterrupt:
+            print("\nOperation cancelled by user. Bye! 👋")
+            return
+
+
 def print_dataframe(
     dataframe, top_n, title, sort_by, cols=None, formatters=None, ascending_sort=False
 ):
@@ -74,14 +100,7 @@ def print_dataframe(
     print("\n")
     print_centered(title, "-")
 
-    ascending = (
-        ascending_sort
-        if isinstance(sort_by, list)
-        else [ascending_sort] * len(sort_by)
-        if isinstance(sort_by, list)
-        else ascending_sort
-    )
-    display_df = dataframe.sort_values(by=sort_by, ascending=ascending).head(top_n).copy()
+    display_df = dataframe.sort_values(by=sort_by, ascending=ascending_sort).head(top_n).copy()
 
     for col, formatter in formatters.items():
         if col in display_df.columns:

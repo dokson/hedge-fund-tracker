@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { LoadingState } from "@/components/ui/LoadingState";
+import { QueryState } from "@/components/ui/QueryState";
 import { HoldingsTreemap } from "@/components/HoldingsTreemap";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/Panel";
@@ -40,12 +41,19 @@ export default function CompositionPanel({ strategyId }: { strategyId: string })
   const quarter = selectedQuarter ?? latestQuarter;
   const def = STRATEGY_BY_ID[strategyId];
 
-  const { data: analysis = [], isLoading } = useQuery({
+  const {
+    data: analysis = [],
+    isLoading,
+    error: analysisError,
+  } = useQuery({
     queryKey: ["quarterAnalysis", quarter, "all"],
     queryFn: quarter ? () => runQuarterAnalysis(quarter) : skipToken,
     staleTime: 10 * 60 * 1000,
   });
-  const { data: stocks = [] } = useQuery({ queryKey: ["stocks"], queryFn: getStocks });
+  const { data: stocks = [], error: stocksError } = useQuery({
+    queryKey: ["stocks"],
+    queryFn: getStocks,
+  });
   const { data: fundList = [] } = useQuery({
     queryKey: ["quarterFundList", quarter],
     queryFn: quarter ? () => getQuarterFundList(quarter) : skipToken,
@@ -151,7 +159,13 @@ export default function CompositionPanel({ strategyId }: { strategyId: string })
       }
     >
       <div className="p-3">
-        {isLoading ? (
+        {analysisError || stocksError ? (
+          <QueryState
+            isError
+            error={analysisError ?? stocksError}
+            title="Could not load composition"
+          />
+        ) : isLoading ? (
           <LoadingState message="Loading composition…" className="h-[260px] py-0" />
         ) : stockItems.length === 0 ? (
           <div className="h-[260px] flex items-center justify-center text-sm text-muted-foreground">

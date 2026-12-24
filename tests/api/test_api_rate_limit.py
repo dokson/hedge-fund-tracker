@@ -72,7 +72,9 @@ class TestApiRateLimit(_EnforcedLimits):
         for _ in range(API_RATE_LIMIT.amount):
             self.assertEqual(client.get("/api/database/quarters").status_code, 200)
 
-        self.assertEqual(client.get("/api/database/quarters").status_code, 429)
+        response = client.get("/api/database/quarters")
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers.get("Retry-After"), str(API_RATE_LIMIT.get_expiry()))
 
     def test_every_api_router_is_throttled(self):
         """

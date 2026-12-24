@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from app.backtest.report import rebuild_strategy_performance, write_rows
+from app.backtest.report import rebuild_strategy_performance
 
 
 def _full_analysis(rows: list[dict]) -> pd.DataFrame:
@@ -23,36 +23,6 @@ def _full_analysis(rows: list[dict]) -> pd.DataFrame:
         "Total_Delta_Value": 0.0,
     }
     return pd.DataFrame([{**cols, **r} for r in rows])
-
-
-class TestWriteRows(unittest.TestCase):
-    """
-    Tests for the atomic long-format CSV writer.
-    """
-
-    def setUp(self):
-        """
-        Create a temp output path.
-        """
-        self.tmp = tempfile.mkdtemp(prefix="hft_perf_")
-        self.path = Path(self.tmp) / "performance.csv"
-
-    def tearDown(self):
-        """
-        Remove the temp directory.
-        """
-        import shutil
-
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
-    def test_empty_rows_still_writes_header(self):
-        """
-        With no windows, an empty CSV (header only) is still produced.
-        """
-        write_rows([], self.path)
-        with self.path.open(newline="", encoding="utf-8") as handle:
-            content = handle.read()
-        self.assertIn("series_id", content)
 
 
 class TestRebuild(unittest.TestCase):
@@ -74,6 +44,16 @@ class TestRebuild(unittest.TestCase):
         import shutil
 
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_empty_rows_still_writes_header(self):
+        """
+        With no windows, an empty CSV (header only) is still produced.
+        """
+        rebuild_strategy_performance(path=self.path, quarters=[])
+        with self.path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            self.assertIn("series_id", reader.fieldnames or [])
+            self.assertEqual(list(reader), [])
 
     def test_rebuild_writes_strategy_and_benchmark_rows(self):
         """

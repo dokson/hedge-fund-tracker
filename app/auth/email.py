@@ -1,9 +1,8 @@
 """
 Transactional email sender.
 
-v1 ships a stub that logs the email to stdout — sufficient for local dev and
-to verify the auth flow without burning Resend quota. When `RESEND_API_KEY`
-is set, switches to actually sending via the Resend HTTP API.
+The development fallback logs mail only in local mode. When `RESEND_API_KEY`
+is set, messages go through the Resend HTTP API.
 
 Add a real provider integration (Resend, Postmark, AWS SES, ...) when ready.
 This module is the single seam that has to change.
@@ -17,7 +16,7 @@ from typing import Final
 from curl_cffi import requests
 from curl_cffi.requests.exceptions import RequestException
 
-from app.utils.logger import get_logger
+from app.utils.logger import get_logger, log_safe
 
 logger = get_logger(__name__)
 
@@ -32,12 +31,22 @@ _REQUEST_TIMEOUT: Final = 10
 
 async def _send(to: str, subject: str, html: str) -> None:
     """
-    Dispatch one email. Logs to stdout if RESEND_API_KEY is unset (dev mode);
+    Dispatch one email. Log mail locally only if RESEND_API_KEY is unset;
     POSTs to Resend otherwise. Failures are logged, not raised — a transient
     email outage shouldn't block signup.
     """
     if not RESEND_API_KEY:
-        logger.info("[email:dev-stub] to=%s subject=%r body=%r", to, subject, html)
+        from app.auth import backend
+
+        if backend.COOKIE_SECURE:
+            logger.warning("Email delivery disabled: RESEND_API_KEY is not configured")
+        else:
+            logger.info(
+                "[email:dev-stub] to=%s subject=%r body=%r",
+                log_safe(to),
+                log_safe(subject),
+                log_safe(html, max_len=4096),
+            )
         return
 
     try:

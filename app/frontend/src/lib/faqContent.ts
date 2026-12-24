@@ -44,7 +44,7 @@ export const FAQ_META = {
  * line and as schema `dateModified` — content freshness is a ranking and
  * AI-citation signal, so bump this whenever the answers are revised.
  */
-export const FAQ_LAST_UPDATED = "2026-12-22";
+export const FAQ_LAST_UPDATED = "2026-12-24";
 
 export const FAQ_SECTIONS: FaqSection[] = [
   {
@@ -149,7 +149,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
         id: "what-is-smart-score",
         question: "What is the Smart Score?",
         answer: [
-          "The Smart Score is a 1 to 10 rating computed from the institutional filings on this site, with no model and no price data involved. For each stock in the selected quarter it takes three percentiles against every other stock tracked that quarter: Breadth (how many tracked funds hold it), Momentum (net buyers: funds that bought or opened a position minus funds that sold or closed one) and Conviction (how large the position is in a typical holder's portfolio, plus a bonus for each fund that opened a large new position, capped at 100). The three are averaged and rescaled to the 1 to 10 range.",
+          "The Smart Score is a 1 to 10 rating computed from the institutional filings on this site, with no model and no price data involved. For each stock in the selected quarter it takes three percentiles against every other stock tracked that quarter: Breadth (how many tracked funds hold it), Momentum (net buyers: funds that bought or opened a position minus funds that sold or closed one) and Conviction (how large the position is in a typical holder's portfolio, plus a bonus for each fund that opened a large new position, capped at 100). The three are averaged and rescaled to the 1 to 10 range. A delisted stock has no score: it no longer trades and cannot be bought. A stock that left its exchange but still trades over the counter keeps its score.",
           "The score is relative, not absolute, and is displayed to one decimal place. Different underlying signals can therefore show the same score; tied displayed scores are ordered by the unrounded component mean. Even a displayed 10.0 is not a forecast or a guarantee of top marks on every component. Momentum means net fund buying, not price momentum. The score ignores fundamentals, valuation, price and analyst opinion. Use it to sort a long list into a shorter one, not as investment advice.",
         ],
       },

@@ -37,9 +37,15 @@ def holdings_value(table_xml: bytes) -> float:
     """
     The total value of an information table's rows, as filed.
     """
-    return sum(
-        float(v) for row in _INFO_TABLE_RE.findall(table_xml) for v in _VALUE_RE.findall(row)[:1]
+    values = (
+        float(value.group(1))
+        for row in _INFO_TABLE_RE.finditer(table_xml)
+        if (value := _VALUE_RE.search(row.group()))
     )
+    first = next(values, None)
+    if first is None:
+        raise ValueError("The 13F information table has no readable values")
+    return sum(values, first)
 
 
 def merge_new_holdings(base_xml: bytes, added_xml: bytes) -> bytes:

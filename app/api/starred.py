@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import current_active_verified_user
 from app.db.models import StarredItem, StarredItemType, User
@@ -74,35 +75,29 @@ class StarredItemOut(BaseModel):
     starred_at: datetime
 
 
-def _to_out(row: StarredItem) -> StarredItemOut:
-    """
-    ORM row → wire DTO.
-    """
-    return StarredItemOut(
-        id=row.id,
-        item_type=row.item_type,
-        item_id=row.item_id,
-        note=row.note,
-        starred_at=row.starred_at,
-    )
-
-
 @router.get("", response_model=list[StarredItemOut])
 async def list_starred(
-    type: StarredItemType | None = None,  # noqa: A002 — query name reads natural
+    type: StarredItemType | None = None,
     user: User = Depends(current_active_verified_user),
 ) -> list[StarredItemOut]:
     """
     List the user's stars, optionally filtered by item_type. Newest first.
     """
-    stmt = select(StarredItem).where(StarredItem.user_id == user.id)
-    if type is not None:
-        stmt = stmt.where(StarredItem.item_type == type)
-    stmt = stmt.order_by(StarredItem.starred_at.desc())
-
     async with AsyncSessionLocal() as session:
-        rows = (await session.execute(stmt)).scalars().all()
-        return [_to_out(r) for r in rows]
+        return await list_starred_for_user(session, user, type)
+
+
+async def list_starred_for_user(
+    session: AsyncSession, user: User, item_type: StarredItemType | None = None
+) -> list[StarredItemOut]:
+    """
+    Fetch only this user's starred items for the list and account export.
+    """
+    stmt = select(StarredItem).where(StarredItem.user_id == user.id)
+    if item_type is not None:
+        stmt = stmt.where(StarredItem.item_type == item_type)
+    rows = (await session.execute(stmt.order_by(StarredItem.starred_at.desc()))).scalars()
+    return [StarredItemOut.model_validate(row, from_attributes=True) for row in rows]
 
 
 @router.post(
@@ -145,7 +140,7 @@ async def star_item(
             )
         ).scalar_one()
         await session.commit()
-        return _to_out(existing)
+        return StarredItemOut.model_validate(existing, from_attributes=True)
 
 
 @router.delete(

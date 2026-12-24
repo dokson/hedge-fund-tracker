@@ -1,16 +1,14 @@
 from datetime import date, timedelta
 
-from curl_cffi.requests.exceptions import RequestException
-
-from app.stocks.libraries.base_library import FinanceLibrary
-from app.stocks.lookup_status import note_provider_failure
+from app.stocks.libraries.base_library import PriceProvider
+from app.stocks.lookup_status import failed_response, note_provider_failure
 from app.stocks.utils.browser_http import browser_get
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 
-class Nasdaq(FinanceLibrary):
+class Nasdaq(PriceProvider):
     """
     Client for fetching stock prices from the Nasdaq API.
     Covers stocks, ETFs, and mutual funds that yfinance/TradingView may miss.
@@ -39,20 +37,6 @@ class Nasdaq(FinanceLibrary):
             return []
 
     @staticmethod
-    def get_ticker(cusip: str, **kwargs) -> str | None:
-        """
-        Not supported by the Nasdaq API.
-        """
-        return None
-
-    @staticmethod
-    def get_company(cusip: str, **kwargs) -> str | None:
-        """
-        Not supported by the Nasdaq API.
-        """
-        return None
-
-    @staticmethod
     def _historical_rows(ticker: str, start: date, end: date, limit: int) -> list[dict[str, str]]:
         """
         Fetches the daily rows between two dates, newest first, from every asset class.
@@ -65,13 +49,17 @@ class Nasdaq(FinanceLibrary):
                 f"&fromdate={start.isoformat()}&todate={end.isoformat()}&limit={limit}"
             )
             try:
-                data = browser_get(url).json().get("data")
+                response = browser_get(url)
+                if failed_response("Nasdaq", response.status_code):
+                    continue
+                payload = response.json()
+                if failed_response("Nasdaq", payload.get("status", {}).get("rCode")):
+                    continue
+                data = payload["data"]
                 if data:
                     rows.extend(data.get("tradesTable", {}).get("rows") or [])
-            except RequestException:
-                note_provider_failure()
             except Exception:
-                continue
+                note_provider_failure("Nasdaq")
         return rows
 
     @staticmethod

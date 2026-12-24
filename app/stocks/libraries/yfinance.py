@@ -1,14 +1,18 @@
 import logging
 import re
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import cast
 
 import pandas as pd
 import yfinance as yf
 from curl_cffi.requests.exceptions import RequestException
 from tenacity import retry, stop_after_attempt, wait_exponential
-from yfinance.exceptions import YFRateLimitError
+from yfinance.exceptions import YFRateLimitError, YFTickerMissingError
 
-from app.stocks.libraries.base_library import FinanceLibrary
+from app.stocks.libraries.base_library import IdentityProvider, PriceProvider
+from app.stocks.lookup_status import note_provider_failure
 from app.stocks.utils.browser_http import browser_get
 from app.utils.logger import get_logger, log_safe
 from app.utils.metrics import PRICE_RATE_LIMITED
@@ -19,9 +23,40 @@ logger = get_logger(__name__)
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 
-class YFinance(FinanceLibrary):
+@dataclass(slots=True)
+class ExitQuote:
     """
-    Client for searching stock information using the yfinance library, implementing the FinanceLibrary interface.
+    Optional second daily quote from a window's primary Yahoo download.
+    """
+
+    day: date
+    price: float | None = None
+
+
+def _daily_bars(ticker: str, start: date, end: date) -> pd.DataFrame | None:
+    """
+    Get one symbol's bars without yf.download folding request failures into an empty frame.
+    """
+    try:
+        return yf.Ticker(YFinance._sanitize_ticker(ticker)).history(
+            start=start, end=end, auto_adjust=False, actions=False, raise_errors=True
+        )
+    except YFTickerMissingError:
+        return None
+
+
+def _last_average(bars: pd.DataFrame) -> float | None:
+    """
+    The rounded high/low midpoint of the last available bar.
+    """
+    if bars.empty:
+        return None
+    return round((bars["High"].iloc[-1].item() + bars["Low"].iloc[-1].item()) / 2, 2)
+
+
+class YFinance(IdentityProvider, PriceProvider):
+    """
+    Looks up stock identifiers and prices using yfinance.
     """
 
     FALLBACK_SUFFIXES = [".TO", ".V"]
@@ -156,11 +191,16 @@ class YFinance(FinanceLibrary):
     @retry(
         stop=stop_after_attempt(2),
         wait=wait_exponential(multiplier=1, min=2, max=8),
+        reraise=True,
         before_sleep=lambda retry_state: logger.progress(
-            f"Retrying get_avg_price for {retry_state.args[0]} (attempt #{retry_state.attempt_number})..."
+            "Retrying get_avg_price for %s (attempt #%d)...",
+            log_safe(retry_state.args[0]),
+            retry_state.attempt_number,
         ),
     )
-    def get_avg_price(ticker: str, date_obj: date, **kwargs) -> float | None:
+    def get_avg_price(
+        ticker: str, date_obj: date, *, exit_quote: ExitQuote | None = None, **kwargs
+    ) -> float | None:
         """
         Gets the average daily price for a ticker on a specific date using the yfinance library.
         The average price is calculated as (High + Low) / 2.
@@ -179,22 +219,25 @@ class YFinance(FinanceLibrary):
             """
             Average the High/Low of the last bar at or before the date for one symbol.
             """
-            search_ticker = YFinance._sanitize_ticker(t)
-            # Look back a few days so non-trading dates (weekends/holidays) resolve to
-            # the last trading day at or before the requested date. 'end' is exclusive.
-            price_data = yf.download(
-                tickers=search_ticker,
-                start=date_obj - timedelta(days=YFinance.AVG_PRICE_LOOKBACK_DAYS),
-                end=date_obj + timedelta(days=1),
-                auto_adjust=False,
-                progress=False,
+            # A suffix fallback must never displace the primary symbol at exit.
+            extra = exit_quote if t == ticker else None
+            lookback = timedelta(days=YFinance.AVG_PRICE_LOOKBACK_DAYS)
+            price_data = _daily_bars(
+                t, date_obj - lookback, (extra.day if extra else date_obj) + timedelta(days=1)
             )
-
             if price_data is None or price_data.empty:
                 return None
-            return round(
-                (price_data["High"].iloc[-1].item() + price_data["Low"].iloc[-1].item()) / 2, 2
-            )
+            if extra is None:
+                return _last_average(price_data)
+
+            # Use local calendar dates even when the lookback crosses a daylight-saving change.
+            tz = cast(pd.DatetimeIndex, price_data.index).tz
+            start, end = pd.Timestamp(date_obj - lookback, tz=tz), pd.Timestamp(date_obj, tz=tz)
+            price = _last_average(price_data.loc[start:end])
+            if price is not None:
+                start = pd.Timestamp(extra.day - lookback, tz=tz)
+                extra.price = _last_average(price_data.loc[start : pd.Timestamp(extra.day, tz=tz)])
+            return price
 
         try:
             # Try original ticker first
@@ -212,8 +255,10 @@ class YFinance(FinanceLibrary):
                     price = _get_single_avg_price(fallback_ticker)
                     if price is not None:
                         return price
+                except YFRateLimitError:
+                    raise
                 except Exception:
-                    continue
+                    note_provider_failure()
 
             logger.warning("YFinance: No price for %s at or before %s.", log_safe(ticker), date_obj)
             return None
@@ -238,18 +283,8 @@ class YFinance(FinanceLibrary):
             """
             Average the High/Low of the last bar in (start, end] for one symbol.
             """
-            price_data = yf.download(
-                tickers=YFinance._sanitize_ticker(t),
-                start=start + timedelta(days=1),
-                end=end + timedelta(days=1),
-                auto_adjust=False,
-                progress=False,
-            )
-            if price_data is None or price_data.empty:
-                return None
-            return round(
-                (price_data["High"].iloc[-1].item() + price_data["Low"].iloc[-1].item()) / 2, 2
-            )
+            price_data = _daily_bars(t, start + timedelta(days=1), end + timedelta(days=1))
+            return _last_average(price_data) if price_data is not None else None
 
         price = _get_single_last_price(ticker)
         if price is not None:
@@ -257,7 +292,10 @@ class YFinance(FinanceLibrary):
         for fallback_ticker in YFinance._fallback_tickers(ticker):
             try:
                 price = _get_single_last_price(fallback_ticker)
+            except YFRateLimitError:
+                raise
             except Exception:
+                note_provider_failure()
                 continue
             if price is not None:
                 return price
@@ -317,12 +355,15 @@ class YFinance(FinanceLibrary):
             f"Retrying get_stocks_info for {retry_state.args[0]} (attempt #{retry_state.attempt_number})..."
         ),
     )
-    def get_stocks_info(tickers: list[str]) -> dict[str, dict]:
+    def get_stocks_info(
+        tickers: list[str], *, known_industries: Collection[str] = ()
+    ) -> dict[str, dict]:
         """
         Gets the current market prices and sector information for a list of tickers efficiently.
 
         Args:
             tickers (list[str]): A list of stock tickers.
+            known_industries: Tickers for which the caller only needs a price.
 
         Returns:
             dict[str, dict]: A dictionary mapping tickers to their info (price, sector, industry).
@@ -346,6 +387,7 @@ class YFinance(FinanceLibrary):
                 group_by="ticker",
                 auto_adjust=False,
                 progress=False,
+                threads=2,  # type: ignore[arg-type]  # yfinance documents bool | int, infers bool.
             )
 
             data_to_use = None if data is None else data
@@ -371,8 +413,9 @@ class YFinance(FinanceLibrary):
                 except Exception:
                     continue
 
-            # Get sector info for all tickers (both successful and failed price fetches)
             for sanitized, original in ticker_map.items():
+                if original in stocks_info and original in known_industries:
+                    continue
                 try:
                     stock = yf.Ticker(sanitized)
                     industry = stock.info.get("industry")
@@ -522,7 +565,10 @@ class YFinance(FinanceLibrary):
                     }
                 )
             return points or None
+        except YFRateLimitError:
+            raise
         except Exception:
+            note_provider_failure()
             logger.error(
                 "Failed to get history for Ticker %s using YFinance",
                 log_safe(ticker),

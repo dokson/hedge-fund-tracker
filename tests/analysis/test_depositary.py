@@ -4,6 +4,12 @@ from app.analysis.depositary import listed_units
 
 
 class TestListedUnits(unittest.TestCase):
+    def test_exact_ratio_converts_ordinary_shares_to_receipts(self):
+        """
+        A 10% stake in a million receipts is 100,000 receipts even at exactly 5:1.
+        """
+        self.assertEqual(listed_units(500_000, 10.0, 1_000_000), 100_000)
+
     def test_converts_by_the_confirmed_ratio_when_it_is_unambiguous(self):
         # 24.7M ordinary reported as 12.7% of a class listed as 39.76M receipts
         # implies five ordinary each; the filed count divided by five is exact,

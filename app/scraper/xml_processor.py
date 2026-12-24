@@ -1,11 +1,13 @@
 import re
 import warnings
+from collections import deque
 from collections.abc import Mapping
 
+import lxml.etree as etree
 import pandas as pd
 from bs4 import BeautifulSoup, Tag, XMLParsedAsHTMLWarning
+from bs4.dammit import EncodingDetector
 
-from app.stocks.ticker_resolver import TickerResolver
 from app.utils.logger import get_logger, log_safe
 
 logger = get_logger(__name__)
@@ -13,7 +15,7 @@ logger = get_logger(__name__)
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
 # Strip ``<!ENTITY ...>`` and ``<!DOCTYPE ...>`` declarations before parsing.
-# We currently use BeautifulSoup with lxml's HTML parser, which does not
+# We use lxml's HTML parser, which does not
 # resolve external entities, so XXE is not exploitable today. This sanitiser
 # is belt-and-suspenders: if a future change switches to ``lxml-xml`` or a
 # different parser that honours DTDs, SEC filings cannot smuggle in external
@@ -25,6 +27,7 @@ _DOCTYPE_RE = re.compile(rb"<!DOCTYPE[^>]*>", re.IGNORECASE)
 # A title of class naming the option itself ("PUT", "CALLS", "PUT OPTION"): some filers mark
 # an option there and leave <putCall> empty, so the row would otherwise read as shares.
 _OPTION_CLASS_RE = re.compile(r"^\s*(PUT|CALL)S?(\s+OPTIONS?)?\s*$", re.IGNORECASE)
+_HOLDING_FIELDS = {"nameofissuer", "cusip", "value", "sshprnamt", "putcall", "titleofclass"}
 
 
 class UnparseableHoldingsError(ValueError):
@@ -70,19 +73,44 @@ def xml_to_dataframe_13f(
     issuer really has (see app.database.filing_anomalies); it is applied before
     rows are grouped by CUSIP, so a corrected row merges as a correct filing would.
     """
-    soup_xml = BeautifulSoup(_sanitize_xml(xml_content), "lxml")
+    # Match the tolerant lxml HTML builder's encoding order, including a bad XML declaration.
+    detector = EncodingDetector(_sanitize_xml(xml_content), is_html=True)
+    for encoding in detector.encodings:
+        try:
+            parser = etree.HTMLParser(encoding=encoding, no_network=True)
+            root = etree.HTML(detector.markup, parser=parser)
+            # lxml decodes on read: a stray byte must fail here, where the next encoding is tried.
+            if root is not None:
+                deque(root.itertext(), maxlen=0)
+            break
+        except UnicodeDecodeError, LookupError, etree.ParserError:
+            continue
+    else:
+        raise UnparseableHoldingsError("The 13F information table has no readable encoding")
 
     columns = ["Company", "CUSIP", "Value", "Shares", "Put/Call"]
-
     data = []
-
-    for info_table in soup_xml.find_all(lambda tag: tag.name.endswith("infotable")):
-        company = _get_tag_text(info_table, "nameofissuer")
-        cusip = _get_tag_text(info_table, "cusip")
-        value = _get_tag_text(info_table, "value")
-        shares = _get_tag_text(info_table, "sshprnamt")
-        put_call = _get_tag_text(info_table, "putcall") or ""
-        title = _get_tag_text(info_table, "titleofclass") or ""
+    for info_table in root.iter() if root is not None else ():
+        if not isinstance(info_table.tag, str) or not info_table.tag.endswith("infotable"):
+            continue
+        fields = {}
+        for tag in info_table.iterdescendants():
+            if not isinstance(tag.tag, str):
+                continue
+            key = tag.tag.rsplit(":", 1)[-1]
+            if key not in _HOLDING_FIELDS:
+                key = next((name for name in _HOLDING_FIELDS if key.endswith(name)), "")
+            if not key or key in fields:
+                continue
+            nested = tag.find(".//value")
+            source = nested if nested is not None else tag
+            fields[key] = "".join(source.itertext()).strip()
+        company = fields.get("nameofissuer")
+        cusip = fields.get("cusip")
+        value = fields.get("value")
+        shares = fields.get("sshprnamt")
+        put_call = fields.get("putcall") or ""
+        title = fields.get("titleofclass") or ""
         if not put_call and _OPTION_CLASS_RE.match(title):
             put_call = title.split()[0].title()
 
@@ -397,4 +425,4 @@ def xml_to_dataframe_4(xml_content):
     df["Owner"] = df["Owner"].str.upper()
     df["Date"] = pd.to_datetime(df["Date"], format="%Y-%m-%d", errors="coerce")
 
-    return TickerResolver.assign_cusip(df)
+    return df

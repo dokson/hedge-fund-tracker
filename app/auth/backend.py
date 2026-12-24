@@ -16,15 +16,15 @@ import uuid
 from collections.abc import AsyncGenerator
 
 from fastapi import Depends
-from fastapi_users.authentication import (  # pyright: ignore[reportMissingImports]
+from fastapi_users.authentication import (
     AuthenticationBackend,
     CookieTransport,
 )
-from fastapi_users.authentication.strategy.db import (  # pyright: ignore[reportMissingImports]
+from fastapi_users.authentication.strategy.db import (
     AccessTokenDatabase,
     DatabaseStrategy,
 )
-from fastapi_users_db_sqlalchemy.access_token import (  # pyright: ignore[reportMissingImports]
+from fastapi_users_db_sqlalchemy.access_token import (
     SQLAlchemyAccessTokenDatabase,
 )
 
@@ -47,7 +47,7 @@ cookie_transport = CookieTransport(
 )
 
 
-# `# type: ignore[type-var]` on the four sites below: our User/AccessToken
+# The type-var ignores below: our User/AccessToken
 # override Mapped[...] columns from the fastapi-users mixins, which makes
 # mypy lose track of the UserProtocol/AccessTokenProtocol conformance even
 # though it holds at runtime. Localised here, not silenced globally.
@@ -70,7 +70,7 @@ def get_database_strategy(
     return DatabaseStrategy(access_token_db, lifetime_seconds=SESSION_LIFETIME_SECONDS)  # type: ignore[type-var]
 
 
-auth_backend = AuthenticationBackend(  # type: ignore[type-var]
+auth_backend = AuthenticationBackend(
     name="cookie-db",
     transport=cookie_transport,
     get_strategy=get_database_strategy,  # pyright: ignore[reportArgumentType]

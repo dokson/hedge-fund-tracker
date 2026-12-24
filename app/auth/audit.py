@@ -83,7 +83,9 @@ def audit(
         resource_id=resource_id,
         ip=ip,
         user_agent=user_agent,
-        metadata_=_scrub_metadata(metadata),
     )
+    # Assigning None to JSONB would store JSON null rather than SQL NULL.
+    if metadata is not None:
+        row.metadata_ = _scrub_metadata(metadata)
     session.add(row)
     return row

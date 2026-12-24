@@ -17,8 +17,10 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from tenacity import RetryError
 
+from app.ai import SUPPORTED_PROVIDERS
 from app.api.common import (
     _df_to_json_safe_records,
+    _json_object,
     _require_quarter,
     _require_ticker,
     enforce_ai_rate_limit,
@@ -34,16 +36,13 @@ from app.db.session import AsyncSessionLocal
 from app.utils.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from app.ai.clients.base_client import AIClient
     from app.db.models import User
 
 logger = get_logger(__name__)
 
-router = APIRouter(tags=["ai"])
-
-_ai_rate_limited = [Depends(enforce_ai_rate_limit)]
+router = APIRouter(prefix="/api/ai", tags=["ai"])
+_analysis = APIRouter(dependencies=[Depends(enforce_ai_rate_limit)])
 
 # Provider ids that no longer exist. A stored user config may still point at one,
 # so we degrade to the default instead of failing the request.
@@ -74,27 +73,12 @@ def _build_ai_client(
     the client fall back to its env-var key (local mode only). Unknown
     provider → 400.
     """
-    from app.ai.clients import (
-        GoogleAIClient,
-        GroqClient,
-        NvidiaClient,
-        OpenRouterClient,
-        ZaiClient,
-    )
-
-    client_map: dict[str, Callable[..., AIClient]] = {
-        "google": GoogleAIClient,
-        "groq": GroqClient,
-        "nvidia": NvidiaClient,
-        "openrouter": OpenRouterClient,
-        "zai": ZaiClient,
-    }
     provider_id, model_id = _resolve_provider(provider_id, model_id)
-    client_cls = client_map.get(provider_id)
-    if client_cls is None:
+    provider = SUPPORTED_PROVIDERS.get(provider_id)
+    if provider is None:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported provider {provider_id!r}. Allowed: {sorted(client_map.keys())}",
+            detail=f"Unsupported provider {provider_id!r}. Allowed: {sorted(SUPPORTED_PROVIDERS)}",
         )
 
     kwargs: dict = {}
@@ -102,7 +86,7 @@ def _build_ai_client(
         kwargs["model"] = model_id
     if api_key is not None:
         kwargs["api_key"] = api_key
-    return client_cls(**kwargs)
+    return provider.client(**kwargs)
 
 
 async def _resolve_request_key(user: User | None, provider_id: str) -> str | None:
@@ -141,6 +125,36 @@ async def _resolve_request_key(user: User | None, provider_id: str) -> str | Non
             ) from None
         finally:
             await session.commit()  # persist last_used_at update from get_for_use
+
+
+@router.get("/providers")
+async def configured_providers(
+    user: User | None = Depends(current_optional_user),
+) -> dict[str, object]:
+    """
+    List the caller's active key IDs and local-only fallback providers, without secrets.
+    """
+    from app.api.settings import get_env
+    from app.auth import api_keys, backend
+
+    local = not backend.COOKIE_SECURE
+    if not local:
+        if user is None:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        if not user.is_verified:
+            raise HTTPException(status_code=403, detail="Verify your email to manage API keys")
+
+    keys = []
+    if user is not None and user.is_verified:
+        async with AsyncSessionLocal() as session:
+            keys = [
+                {"provider": key.provider, "id": str(key.id)}
+                for key in await api_keys.list_for_user(session, user)
+            ]
+
+    env = await run_in_threadpool(get_env) if local else {}
+    providers = sorted(p for p, spec in SUPPORTED_PROVIDERS.items() if env.get(spec.env_key))
+    return {"local": local, "keys": keys, "env": providers}
 
 
 _DEFAULT_TOP_N = 20
@@ -188,12 +202,7 @@ async def _parse_ai_request(
     """
     Validate an AI request body and build its client, rejecting a non-object body with 422.
     """
-    try:
-        body = await request.json()
-    except ValueError:
-        raise HTTPException(status_code=422, detail="Request body must be valid JSON") from None
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=422, detail="Request body must be a JSON object")
+    body = await _json_object(request)
 
     ticker = _require_ticker(_str_field(body, "ticker")) if with_ticker else None
     quarter = _require_quarter(_str_field(body, "quarter"))
@@ -227,7 +236,7 @@ def _due_diligence(req: _AIRequest) -> dict[str, object]:
     return agent.run_stock_due_diligence(ticker=req.ticker)
 
 
-@router.post("/api/ai/promise-score", dependencies=_ai_rate_limited)
+@_analysis.post("/promise-score")
 async def ai_promise_score(
     request: Request,
     user: User | None = Depends(current_optional_user),
@@ -247,7 +256,7 @@ async def ai_promise_score(
         raise
 
 
-@router.post("/api/ai/due-diligence", dependencies=_ai_rate_limited)
+@_analysis.post("/due-diligence")
 async def ai_due_diligence(
     request: Request,
     user: User | None = Depends(current_optional_user),
@@ -268,7 +277,7 @@ async def ai_due_diligence(
         ) from exc
 
 
-@router.post("/api/ai/promise-score/stream", dependencies=_ai_rate_limited)
+@_analysis.post("/promise-score/stream")
 async def ai_promise_score_stream(
     request: Request,
     user: User | None = Depends(current_optional_user),
@@ -280,7 +289,7 @@ async def ai_promise_score_stream(
     return _make_sse_stream(lambda: _scored_list(req))
 
 
-@router.post("/api/ai/due-diligence/stream", dependencies=_ai_rate_limited)
+@_analysis.post("/due-diligence/stream")
 async def ai_due_diligence_stream(
     request: Request,
     user: User | None = Depends(current_optional_user),
@@ -290,3 +299,6 @@ async def ai_due_diligence_stream(
     """
     req = await _parse_ai_request(request, user, with_ticker=True)
     return _make_sse_stream(lambda: _due_diligence(req))
+
+
+router.include_router(_analysis)

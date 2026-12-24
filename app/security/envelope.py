@@ -139,7 +139,7 @@ def encrypt_dek(plaintext_dek: bytes) -> EncryptedDEK:
     )
 
 
-def decrypt_dek(ciphertext: bytes, kek_version: int) -> bytes:  # noqa: ARG001
+def decrypt_dek(ciphertext: bytes, kek_version: int) -> bytes:
     """
     Decrypt a DEK ciphertext. `kek_version` is currently informational — the
     MultiFernet under the hood transparently tries every available KEK. We

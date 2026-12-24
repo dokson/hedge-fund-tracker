@@ -1,4 +1,7 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -6,6 +9,20 @@ from app.api.paths import _FRONTEND_ROOT
 from app.server import app
 
 client = TestClient(app)
+
+
+class TestAccountRoutes(unittest.TestCase):
+    def test_unknown_account_resources_never_return_the_spa(self):
+        """
+        Extensionless account URLs must still return JSON 404s when the SPA is built.
+        """
+        with tempfile.TemporaryDirectory() as tmp, patch("app.server._FRONTEND_ROOT", Path(tmp)):
+            (Path(tmp) / "index.html").write_text("<html></html>", encoding="utf-8")
+            for path in ("/users/missing/item", "/auth/missing"):
+                with self.subTest(path=path):
+                    response = client.get(path)
+                    self.assertEqual(response.status_code, 404)
+                    self.assertIn("application/json", response.headers["content-type"])
 
 
 @unittest.skipUnless(

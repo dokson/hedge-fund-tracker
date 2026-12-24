@@ -3,8 +3,10 @@
  * fund's own latest 13F snapshot.
  */
 
-import { cachedFetch, fetchCSV } from "./fetch";
-import { parseValueString } from "./format";
+import { cachedFetch, DataFormatError, fetchCSV } from "./fetch";
+import { IS_GH_PAGES_MODE } from "../config";
+import { enrichFilings, fundSnapshot, latestNQPerPosition, parseFilings } from "./disclosures";
+import { fetchArtifact } from "./pagesFetch";
 import { getFundAvailableQuarters, getFundQuarterlyHoldings } from "./quarterData";
 import { quarterEndDate } from "../quarters";
 import { getStocks } from "./stocks";
@@ -23,7 +25,7 @@ import type {
  */
 export async function getNonQuarterlyFilings(): Promise<NonQuarterlyFiling[]> {
   return cachedFetch("non_quarterly", async () => {
-    const companyByCusip = new Map((await getStocks()).map((s) => [s.cusip, s.company] as const));
+    const stocks = await getStocks();
     const raw = await fetchCSV<RawNonQuarterly>("/database/non_quarterly.csv", [
       "Fund",
       "CUSIP",
@@ -35,104 +37,8 @@ export async function getNonQuarterlyFilings(): Promise<NonQuarterlyFiling[]> {
       "Date",
       "Filing_Date",
     ] satisfies readonly (keyof RawNonQuarterly)[]);
-    return raw.map((r) => ({
-      fund: r.Fund,
-      cusip: r.CUSIP,
-      ticker: r.Ticker,
-      company: companyByCusip.get(r.CUSIP) ?? r.Company,
-      shares: parseInt(r.Shares, 10) || 0,
-      value: r.Value,
-      avgPrice: r.Avg_Price,
-      date: r.Date,
-      filingDate: r.Filing_Date,
-    }));
+    return parseFilings(raw, stocks);
   });
-}
-
-/**
- * A filing's position identity, mirroring the Python nq_position_key: its ticker
- * when resolved, else its CUSIP, else a key unique to the row (`index`), so
- * unresolved rows never collapse into one another on an empty ticker.
- */
-export function nqPositionKey(f: NonQuarterlyFiling, index: number): string {
-  const ticker = f.ticker.trim();
-  if (ticker) return `TICKER:${ticker}`;
-  const cusip = f.cusip.trim();
-  if (cusip) return `CUSIP:${cusip}`;
-  return `ROW:${index}`;
-}
-
-/** Keeps the latest filing (by Date, then Filing Date) of each fund's position. */
-export function latestNQPerPosition(filings: readonly NonQuarterlyFiling[]): NonQuarterlyFiling[] {
-  const latest = new Map<string, NonQuarterlyFiling>();
-  filings.forEach((f, i) => {
-    const key = `${f.fund}||${nqPositionKey(f, i)}`;
-    const existing = latest.get(key);
-    if (
-      !existing ||
-      f.date > existing.date ||
-      (f.date === existing.date && f.filingDate > existing.filingDate)
-    ) {
-      latest.set(key, f);
-    }
-  });
-  return [...latest.values()];
-}
-
-/**
- * Computes the delta of one non-quarterly filing against the fund's latest 13F
- * snapshot. NEW positions get an estimated portfolio weight over the merged
- * total (mirrors the backend, which recomputes weights after the merge).
- */
-export function enrichNQFiling(
-  f: NonQuarterlyFiling,
-  fundData: FundQuarterSnapshot | undefined,
-): EnrichedNQFiling {
-  if (!fundData) {
-    return {
-      ...f,
-      quarterShares: 0,
-      deltaShares: f.shares,
-      deltaType: f.shares === 0 ? "CLOSED" : "NEW",
-      deltaPct: null,
-      quarterPortfolioPct: null,
-      estimatedPortfolioPct: null,
-    };
-  }
-
-  const qHolding = fundData.tickerMap.get(f.ticker);
-  const qShares = qHolding ? qHolding.shares : 0;
-  const qPct = qHolding ? qHolding.portfolioPct : null;
-  const delta = f.shares - qShares;
-
-  let deltaType: EnrichedNQFiling["deltaType"];
-  if (f.shares === 0) {
-    deltaType = "CLOSED";
-  } else if (qShares === 0) {
-    deltaType = "NEW";
-  } else if (delta > 0) {
-    deltaType = "INCREASE";
-  } else if (delta < 0) {
-    deltaType = "DECREASE";
-  } else {
-    deltaType = "NO CHANGE";
-  }
-
-  let estimatedPortfolioPct: number | null = null;
-  if (deltaType === "NEW" && fundData.totalValue > 0) {
-    const valueNum = parseValueString(f.value);
-    estimatedPortfolioPct = (valueNum / (fundData.totalValue + valueNum)) * 100;
-  }
-
-  return {
-    ...f,
-    quarterShares: qShares,
-    deltaShares: delta,
-    deltaType,
-    deltaPct: qShares > 0 ? (delta / qShares) * 100 : null,
-    quarterPortfolioPct: qPct,
-    estimatedPortfolioPct,
-  };
 }
 
 /**
@@ -144,6 +50,16 @@ export async function getEnrichedNQFilings(
   onProgress?: (msg: string, pct: number) => void,
 ): Promise<EnrichedNQFiling[]> {
   return cachedFetch("enriched_nq", async () => {
+    if (IS_GH_PAGES_MODE) {
+      const rows = await fetchArtifact<EnrichedNQFiling[]>("disclosures");
+      if (
+        !Array.isArray(rows) ||
+        !rows.every((r) => typeof r.ticker === "string" && typeof r.deltaType === "string")
+      ) {
+        throw new DataFormatError("Malformed non-quarterly disclosures");
+      }
+      return rows;
+    }
     onProgress?.("Loading filings…", 5);
     const allFilings = await getNonQuarterlyFilings();
 
@@ -156,10 +72,6 @@ export async function getEnrichedNQFilings(
 
     // Load quarterly holdings for each fund using its OWN latest quarter (which may be
     // older than the overall latest quarter, e.g. early in a Q1 13F filing window).
-    const emptySnapshot = (): FundQuarterSnapshot => ({
-      tickerMap: new Map(),
-      totalValue: 0,
-    });
     const fundQuarterlyMap = new Map<string, FundQuarterSnapshot>();
     // Quarter-end date of each fund's latest 13F (Python `drop_superseded_filings`).
     const fundAsOf = new Map<string, string>();
@@ -174,27 +86,10 @@ export async function getEnrichedNQFilings(
           const fundQuarters = await getFundAvailableQuarters(fundName);
           const fundLatest = fundQuarters[fundQuarters.length - 1];
           if (!fundLatest) {
-            return { fundName, snapshot: emptySnapshot(), asOf: null };
+            return { fundName, snapshot: fundSnapshot([]), asOf: null };
           }
           const holdings = await getFundQuarterlyHoldings(fundLatest, fundName);
-          const snapshot = emptySnapshot();
-          for (const h of holdings) {
-            if (h.cusip === "Total") {
-              snapshot.totalValue = parseValueString(h.value);
-            } else if (h.ticker) {
-              const existing = snapshot.tickerMap.get(h.ticker);
-              if (existing) {
-                existing.shares += h.shares;
-                existing.portfolioPct += h.portfolioPct;
-              } else {
-                snapshot.tickerMap.set(h.ticker, {
-                  shares: h.shares,
-                  portfolioPct: h.portfolioPct,
-                });
-              }
-            }
-          }
-          return { fundName, snapshot, asOf: quarterEndDate(fundLatest) };
+          return { fundName, snapshot: fundSnapshot(holdings), asOf: quarterEndDate(fundLatest) };
         }),
       );
       for (const { fundName, snapshot, asOf } of results) {
@@ -210,19 +105,7 @@ export async function getEnrichedNQFilings(
 
     onProgress?.("Computing deltas…", 95);
 
-    // Enrich each filing, filtering out NO CHANGE (delta = 0%)
-    const enriched: EnrichedNQFiling[] = [];
-    for (const f of filings) {
-      // Dated on or before the fund's latest 13F: older than it, so it must not
-      // replace the 13F's share count (a 13G can be filed months after its event).
-      const asOf = fundAsOf.get(f.fund);
-      if (asOf && f.date <= asOf) continue;
-      const entry = enrichNQFiling(f, fundQuarterlyMap.get(f.fund));
-      if (entry.deltaType !== "NO CHANGE") {
-        enriched.push(entry);
-      }
-    }
-
+    const enriched = enrichFilings(filings, fundQuarterlyMap, fundAsOf);
     onProgress?.("Done", 100);
     return enriched;
   });

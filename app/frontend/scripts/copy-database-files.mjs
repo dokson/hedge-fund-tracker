@@ -16,4 +16,5 @@ export const staticFiles = [
   "performance.csv",
   "fund_performance.csv",
   "filing_anomalies.csv",
+  "delisted_stocks.csv",
 ];

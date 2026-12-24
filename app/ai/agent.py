@@ -21,12 +21,29 @@ from app.analysis.performance_evaluator import PerformanceEvaluator
 from app.analysis.price_scores import NEUTRAL_SCORE, compute_price_scores
 from app.analysis.stocks import quarter_analysis, stock_analysis
 from app.database import load_stocks
+from app.database.delisted import load_delisted_tickers
 from app.stocks.libraries import YFinance
 from app.stocks.price_fetcher import PriceFetcher
 from app.utils.logger import get_logger, log_safe
 from app.utils.strings import get_quarter_date
 
 logger = get_logger(__name__)
+
+
+def _retry_invalid_answer(attempts: int):
+    """
+    Retry invalid model answers, leaving exhaustion handling to the caller.
+    """
+    return retry(
+        retry=retry_if_exception_type(InvalidAIResponseError),
+        wait=wait_fixed(1),
+        stop=stop_after_attempt(attempts),
+        before_sleep=lambda rs: logger.progress(
+            "%s. Retrying in %.0fs...",
+            log_safe(rs.outcome.exception(), max_len=300),  # type: ignore[union-attr]
+            rs.next_action.sleep,  # type: ignore[union-attr]
+        ),
+    )
 
 
 class AnalystAgent:
@@ -43,16 +60,7 @@ class AnalystAgent:
         self.filing_date = get_quarter_date(quarter)
         self.analysis_df = quarter_analysis(self.quarter)
 
-    @retry(
-        retry=retry_if_exception_type(InvalidAIResponseError),
-        wait=wait_fixed(1),
-        stop=stop_after_attempt(7),
-        before_sleep=lambda rs: logger.progress(
-            "%s. Retrying in %.0fs...",
-            log_safe(rs.outcome.exception(), max_len=300),  # type: ignore[union-attr]
-            rs.next_action.sleep,  # type: ignore[union-attr]
-        ),
-    )
+    @_retry_invalid_answer(attempts=7)
     def _get_promise_score_weights(self) -> dict:
         """
         Uses the LLM to determine the optimal weights for the Promise Score.
@@ -112,6 +120,8 @@ class AnalystAgent:
             metric = str(item["metric"])
             if metric in weights:
                 raise InvalidAIResponseError(f"AI returned metric {metric} more than once")
+            if isinstance(item["weight"], bool):
+                raise InvalidAIResponseError("AI returned a boolean weight")
             try:
                 weights[metric] = float(item["weight"])
             except (TypeError, ValueError) as e:
@@ -135,33 +145,41 @@ class AnalystAgent:
 
         scores: dict[str, dict] = {}
         for entry in entries:
-            fields = dict(entry)
-            ticker = str(fields.pop("ticker"))
+            ticker = entry["ticker"]
+            if not isinstance(ticker, str):
+                raise InvalidAIResponseError("AI returned a non-string ticker")
             if ticker in scores:
                 raise InvalidAIResponseError(
                     f"AI returned ticker {log_safe(ticker)} more than once"
                 )
-            scores[ticker] = fields
+            score = entry.get("risk_score")
+            if isinstance(score, bool) or not isinstance(score, int) or not 1 <= score <= 100:
+                raise InvalidAIResponseError("AI risk score must be an integer from 1 to 100")
+            scores[ticker] = {"risk_score": score}
         return scores
 
     @staticmethod
-    def _validate_due_diligence(response: dict) -> None:
+    def _validate_due_diligence(response: dict, expected_ticker: str) -> None:
         """
-        Checks the sections are objects and every sentiment is a known value or null.
-
-        Raises:
-            InvalidAIResponseError: On a non-object section or an unknown sentiment.
+        Require a report for the requested ticker before attaching its price data.
         """
+        if response.get("ticker") != expected_ticker:
+            raise InvalidAIResponseError("AI returned a report for the wrong ticker")
+        company = response.get("company")
+        if not isinstance(company, str) or not company.strip():
+            raise InvalidAIResponseError("AI returned no company name")
         for section_name in ("analysis", "investment_thesis"):
             section = response.get(section_name)
-            if section is None:
-                continue
             if not isinstance(section, dict):
                 raise InvalidAIResponseError(f"AI returned a non-object {section_name}")
             field_schemas = DUE_DILIGENCE_SCHEMA["properties"][section_name]["properties"]
-            for key, value in section.items():
-                is_sentiment = "enum" in field_schemas.get(key, {})
-                if is_sentiment and value is not None and value not in SENTIMENTS:
+            for key, schema in field_schemas.items():
+                if key not in section:
+                    raise InvalidAIResponseError(f"AI omitted {key}")
+                value = section[key]
+                if value is None:
+                    continue
+                if not isinstance(value, str) or ("enum" in schema and value not in SENTIMENTS):
                     raise InvalidAIResponseError(f"AI returned an invalid {key}: {log_safe(value)}")
 
     @staticmethod
@@ -224,16 +242,7 @@ class AnalystAgent:
         df["Promise_Score"] = 100 * (score + offset)
         return df
 
-    @retry(
-        retry=retry_if_exception_type(InvalidAIResponseError),
-        wait=wait_fixed(1),
-        stop=stop_after_attempt(5),
-        before_sleep=lambda rs: logger.progress(
-            "%s. Retrying in %.0fs...",
-            log_safe(rs.outcome.exception(), max_len=300),  # type: ignore[union-attr]
-            rs.next_action.sleep,  # type: ignore[union-attr]
-        ),
-    )
+    @_retry_invalid_answer(attempts=5)
     def _get_ai_scores(self, stocks_context: list[dict]) -> dict:
         """
         Uses the LLM to score each stock's fundamental risk.
@@ -241,7 +250,6 @@ class AnalystAgent:
         """
         assert self.ai_client is not None, "AnalystAgent requires an AIClient"
         prompt = quantitative_scores_prompt(encode(stocks_context), self.filing_date)
-        required_keys = ["risk_score"]
 
         logger.progress(
             "Sending request to AI (%s) for thematic scores...", self.ai_client.get_model_name()
@@ -249,22 +257,8 @@ class AnalystAgent:
         response_text = self.ai_client.generate_content(prompt, response_schema=SCORES_SCHEMA)
         parsed_data = self._scores_from_response(ResponseParser.parse_json(response_text))
 
-        if not all(all(key in data for key in required_keys) for data in parsed_data.values()):
-            raise InvalidAIResponseError("AI response was missing required keys")
-
-        for data in parsed_data.values():
-            for key in required_keys:
-                value = data[key]
-                if isinstance(value, bool) or not isinstance(value, int | float):
-                    raise InvalidAIResponseError(f"AI returned a non-numeric {key}")
-                if not 1 <= value <= 100:
-                    raise InvalidAIResponseError(f"AI returned an out-of-range {key}")
-
-        # A truncated stream decodes to a valid prefix: without this check the
-        # missing tickers would silently score 0 downstream.
-        missing = {stock["ticker"] for stock in stocks_context} - parsed_data.keys()
-        if missing:
-            raise InvalidAIResponseError(f"AI response is missing {len(missing)} ticker(s)")
+        if {stock["ticker"] for stock in stocks_context} != parsed_data.keys():
+            raise InvalidAIResponseError("AI scores do not match the requested tickers")
 
         logger.success("Successfully parsed AI scores for %d tickers", len(parsed_data))
         return parsed_data
@@ -277,10 +271,10 @@ class AnalystAgent:
         logger.progress(
             "Fetching programmatic data for %d tickers from YFinance...", len(tickers), emoji="🔍"
         )
-        stocks_info = YFinance.get_stocks_info(tickers)
         stocks = load_stocks()
         classified = stocks[stocks["Industry"] != ""].drop_duplicates("Ticker")
         industry_by_ticker = dict(zip(classified["Ticker"], classified["Industry"], strict=True))
+        stocks_info = YFinance.get_stocks_info(tickers, known_industries=industry_by_ticker)
 
         autonomous_scores = {}
         for ticker in tickers:
@@ -341,8 +335,11 @@ class AnalystAgent:
             )
             return pd.DataFrame()
 
+        candidates = self.analysis_df
+        if delisted := load_delisted_tickers():
+            candidates = candidates[~candidates["Ticker"].isin(delisted)]
         try:
-            df = self._calculate_promise_scores(self.analysis_df, promise_weights)
+            df = self._calculate_promise_scores(candidates, promise_weights)
         except ValueError:
             logger.error("Failed to calculate promise scores", exc_info=True)
             return pd.DataFrame()
@@ -382,16 +379,7 @@ class AnalystAgent:
         )
         return suggestions_df
 
-    @retry(
-        retry=retry_if_exception_type(InvalidAIResponseError),
-        wait=wait_fixed(1),
-        stop=stop_after_attempt(5),
-        before_sleep=lambda rs: logger.progress(
-            "%s. Retrying in %.0fs...",
-            log_safe(rs.outcome.exception(), max_len=300),  # type: ignore[union-attr]
-            rs.next_action.sleep,  # type: ignore[union-attr]
-        ),
-    )
+    @_retry_invalid_answer(attempts=5)
     def run_stock_due_diligence(self, ticker: str) -> dict:
         """
         Performs AI-powered due diligence on a single stock.
@@ -422,7 +410,7 @@ class AnalystAgent:
 
         if not parsed_data:
             raise InvalidAIResponseError("AI returned an empty or invalid JSON object")
-        self._validate_due_diligence(parsed_data)
+        self._validate_due_diligence(parsed_data, ticker)
 
         parsed_data["current_price"] = stock_data["current_price"]
         parsed_data["filing_date_price"] = stock_data["filing_date_price"]

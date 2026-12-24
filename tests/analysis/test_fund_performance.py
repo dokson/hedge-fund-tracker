@@ -11,14 +11,15 @@ from pathlib import Path
 import pandas as pd
 
 from app.analysis.fund_performance import (
+    CSV_FIELDS,
     build_fund_performance,
     cached_market_return,
     holding_based_return,
     position_returns,
     reported_prices,
     unpriced_weight,
-    write_fund_performance,
 )
+from app.utils.pd import write_performance_rows
 
 
 def holdings(*rows: tuple[str, str, float, float]) -> pd.DataFrame:
@@ -400,7 +401,7 @@ class TestWriteFundPerformance(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "fund_performance.csv"
-            write_fund_performance(rows, target)
+            write_performance_rows(target, CSV_FIELDS, rows)
             with target.open(encoding="utf-8", newline="") as handle:
                 written = list(csv.DictReader(handle))
         self.assertEqual(written[0]["fund_return"], "0.123457")

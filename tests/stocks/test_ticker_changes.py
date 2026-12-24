@@ -1,8 +1,12 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pandas as pd
 
+from app.database import load_stocks
+from app.scraper.delistings import MovedTicker
 from app.stocks.ticker_changes import (
     apply_ticker_changes,
     company_names_match,
@@ -18,7 +22,7 @@ def _stocks_df(rows: list[tuple[str, str, str]]) -> pd.DataFrame:
     Builds a stocks.csv-shaped DataFrame (indexed by CUSIP) from
     (cusip, ticker, company) tuples.
     """
-    df = pd.DataFrame(rows, columns=["CUSIP", "Ticker", "Company"])
+    df = pd.DataFrame(rows, columns=["CUSIP", "Ticker", "Company"]).assign(Industry="Biotechnology")
     return df.set_index("CUSIP")
 
 
@@ -103,6 +107,17 @@ class TestDetectStaleTickers(unittest.TestCase):
         self.assertEqual(result["resolved"], 0)
         self.assertEqual(result["candidates"], [])
 
+    def test_a_deleted_line_is_no_new_symbol(self, mock_load, mock_figi):
+        """
+        OpenFIGI answers a placeholder for a security that no longer trades.
+        """
+        mock_load.return_value = _stocks_df([("G39637205", "GOGL", "Golden Ocean Group Ltd")])
+        mock_figi.map_cusips.return_value = {
+            "G39637205": {"ticker": "2663476D", "name": "GOLDEN OCEAN GROUP LTD"}
+        }
+
+        self.assertEqual(detect_stale_tickers()["candidates"], [])
+
 
 class TestCompanyNamesMatch(unittest.TestCase):
     """
@@ -142,6 +157,7 @@ class TestCompanyNamesMatch(unittest.TestCase):
                 self.assertFalse(company_names_match(tracked, listed))
 
 
+@patch(f"{_MODULE}.find_moved_tickers", new=lambda: [])
 @patch(f"{_MODULE}.OpenFIGI")
 class TestDetectApplicableTickerChanges(unittest.TestCase):
     """
@@ -153,9 +169,9 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
     tests configure ``get_ticker`` per scenario (None = FIGI unavailable).
     """
 
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
-    def test_returns_only_changes_present_in_stocks(self, mock_nasdaq, mock_find, mock_figi):
+    def test_returns_only_changes_present_in_stocks(self, mock_nasdaq, mock_stocks, mock_figi):
         """
         Only NASDAQ changes whose oldSymbol resolves to tracked CUSIPs are
         returned; the total reflects every fetched change.
@@ -165,9 +181,7 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
             {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "Co One"},
             {"oldSymbol": "OLD2", "newSymbol": "NEW2", "companyName": "Co Two"},
         ]
-        mock_find.side_effect = lambda sym: (
-            [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Co One"}] if sym == "OLD1" else []
-        )
+        mock_stocks.return_value = _stocks_df([("C1", "OLD1", "Co One")])
 
         result = detect_applicable_ticker_changes()
 
@@ -176,9 +190,27 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
         self.assertEqual(result["applicable"][0]["oldSymbol"], "OLD1")
         self.assertEqual(result["applicable"][0]["cusips"], ["C1"])
 
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
-    def test_skips_changes_with_mismatched_company(self, mock_nasdaq, mock_find, mock_figi):
+    def test_includes_stocks_that_moved_to_the_otc_market(
+        self, mock_nasdaq, mock_stocks, mock_figi
+    ):
+        """
+        NASDAQ's feed never reports a stock that left the exchange and trades on over the counter.
+        """
+        mock_figi.get_ticker.return_value = "CASIF"
+        mock_nasdaq.get_symbol_changes.return_value = []
+        mock_stocks.return_value = _stocks_df([("G1933S101", "CASI", "Casi Pharmaceuticals")])
+        moved = [MovedTicker("CASI", "CASIF", "CASI Pharmaceuticals, Inc.")]
+
+        with patch(f"{_MODULE}.find_moved_tickers", return_value=moved):
+            result = detect_applicable_ticker_changes()
+
+        self.assertEqual([c["newSymbol"] for c in result["applicable"]], ["CASIF"])
+
+    @patch(f"{_MODULE}.load_stocks")
+    @patch(f"{_MODULE}.Nasdaq")
+    def test_skips_changes_with_mismatched_company(self, mock_nasdaq, mock_stocks, mock_figi):
         """
         A ticker collision is excluded from applicable and reported as skipped:
         the names are unrelated AND the new symbol is already tracked under a
@@ -188,10 +220,12 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
         mock_nasdaq.get_symbol_changes.return_value = [
             {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "Thematic New Issue ETF"},
         ]
-        mock_find.side_effect = lambda symbol: {
-            "OLD1": [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Orbital Rocket Technologies"}],
-            "NEW1": [{"CUSIP": "C2", "Ticker": "NEW1", "Company": "Thematic New Issue ETF"}],
-        }.get(symbol, [])
+        mock_stocks.return_value = _stocks_df(
+            [
+                ("C1", "OLD1", "Orbital Rocket Technologies"),
+                ("C2", "NEW1", "Thematic New Issue ETF"),
+            ]
+        )
 
         result = detect_applicable_ticker_changes()
 
@@ -202,10 +236,10 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
         self.assertEqual(result["skipped"][0]["trackedCompanies"], ["Orbital Rocket Technologies"])
         self.assertIn("already tracked", result["skipped"][0]["reason"])
 
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
     def test_accepts_rename_without_a_different_destination_cusip(
-        self, mock_nasdaq, mock_find, mock_figi
+        self, mock_nasdaq, mock_stocks, mock_figi
     ):
         """
         A rebrand looks like a collision by name alone. An untracked destination
@@ -219,18 +253,18 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
                 "companyName": "Ridgeline Compute Holdings Inc",
             },
         ]
-        original = {"CUSIP": "C1", "Ticker": "OLD1", "Company": "Cutter Lane Capital Inc"}
-        for destination in ([], [{**original, "Ticker": "NEW1"}]):
+        original = ("C1", "OLD1", "Cutter Lane Capital Inc")
+        for destination in ([], [("C1", "NEW1", original[2])]):
             with self.subTest(destination=destination):
-                mock_find.side_effect = {"OLD1": [original], "NEW1": destination}.get
+                mock_stocks.return_value = _stocks_df([original, *destination])
                 result = detect_applicable_ticker_changes()
                 self.assertEqual(result["skipped"], [])
                 self.assertEqual(len(result["applicable"]), 1)
                 self.assertEqual(result["applicable"][0]["newSymbol"], "NEW1")
 
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
-    def test_skips_changes_effective_long_ago(self, mock_nasdaq, mock_find, mock_figi):
+    def test_skips_changes_effective_long_ago(self, mock_nasdaq, mock_stocks, mock_figi):
         """
         A long-past change describes a previous occupant of the ticker: the feed
         keeps reporting it, but the symbol has since been reassigned to the
@@ -245,9 +279,7 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
                 "effective": "01/09/2020",
             },
         ]
-        mock_find.side_effect = lambda symbol: {
-            "OLD1": [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Orbital Rocket Technologies"}],
-        }.get(symbol, [])
+        mock_stocks.return_value = _stocks_df([("C1", "OLD1", "Orbital Rocket Technologies")])
 
         result = detect_applicable_ticker_changes()
 
@@ -255,10 +287,10 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
         self.assertEqual(len(result["skipped"]), 1)
         self.assertIn("effective", result["skipped"][0]["reason"])
 
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
     def test_accepts_changes_with_unparseable_or_absent_effective_date(
-        self, mock_nasdaq, mock_find, mock_figi
+        self, mock_nasdaq, mock_stocks, mock_figi
     ):
         """
         A missing or malformed effective date must not silently drop a change:
@@ -274,19 +306,18 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
             },
             {"oldSymbol": "OLD2", "newSymbol": "NEW2", "companyName": "Cutter Lane Capital Inc"},
         ]
-        mock_find.side_effect = lambda symbol: {
-            "OLD1": [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Cutter Lane Capital Inc"}],
-            "OLD2": [{"CUSIP": "C2", "Ticker": "OLD2", "Company": "Cutter Lane Capital Inc"}],
-        }.get(symbol, [])
+        mock_stocks.return_value = _stocks_df(
+            [("C1", "OLD1", "Cutter Lane Capital Inc"), ("C2", "OLD2", "Cutter Lane Capital Inc")]
+        )
 
         result = detect_applicable_ticker_changes()
 
         self.assertEqual(result["skipped"], [])
         self.assertEqual(len(result["applicable"]), 2)
 
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
-    def test_figi_confirmation_overrides_name_mismatch(self, mock_nasdaq, mock_find, mock_figi):
+    def test_figi_confirmation_overrides_name_mismatch(self, mock_nasdaq, mock_stocks, mock_figi):
         """
         When OpenFIGI maps the tracked CUSIP to the NEW symbol, the change is
         applicable even if the company was renamed (names no longer match).
@@ -295,18 +326,16 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
         mock_nasdaq.get_symbol_changes.return_value = [
             {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "Rebranded Ventures Inc"},
         ]
-        mock_find.return_value = [
-            {"CUSIP": "C1", "Ticker": "OLD1", "Company": "Original Legacy Industries Inc"}
-        ]
+        mock_stocks.return_value = _stocks_df([("C1", "OLD1", "Original Legacy Industries Inc")])
 
         result = detect_applicable_ticker_changes()
 
         self.assertEqual(len(result["applicable"]), 1)
         self.assertEqual(result["skipped"], [])
 
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
-    def test_skips_when_figi_maps_cusip_elsewhere(self, mock_nasdaq, mock_find, mock_figi):
+    def test_skips_when_figi_maps_cusip_elsewhere(self, mock_nasdaq, mock_stocks, mock_figi):
         """
         When OpenFIGI maps the tracked CUSIP to a third, unrelated symbol, the
         change is skipped even if the company names happen to match.
@@ -315,7 +344,7 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
         mock_nasdaq.get_symbol_changes.return_value = [
             {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "Co One"},
         ]
-        mock_find.return_value = [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Co One"}]
+        mock_stocks.return_value = _stocks_df([("C1", "OLD1", "Co One")])
 
         result = detect_applicable_ticker_changes()
 
@@ -323,9 +352,9 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
         self.assertEqual(len(result["skipped"]), 1)
         self.assertIn("OpenFIGI", result["skipped"][0]["reason"])
 
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
-    def test_skips_nasdaq_placeholder_for_a_deleted_line(self, mock_nasdaq, mock_find, mock_figi):
+    def test_skips_nasdaq_placeholder_for_a_deleted_line(self, mock_nasdaq, mock_stocks, mock_figi):
         """
         NASDAQ renames a deleted line to a digits-plus-D placeholder (an ETF
         moved into another trust keeps its ticker under a new CUSIP): never a
@@ -339,11 +368,7 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
                 "companyName": "Fairlead Tactical Sector Fund",
             },
         ]
-        mock_find.side_effect = lambda sym: (
-            [{"CUSIP": "C1", "Ticker": "TACK", "Company": "Fairlead Tactical Sector Fund"}]
-            if sym == "TACK"
-            else []
-        )
+        mock_stocks.return_value = _stocks_df([("C1", "TACK", "Fairlead Tactical Sector Fund")])
 
         result = detect_applicable_ticker_changes()
 
@@ -352,22 +377,54 @@ class TestDetectApplicableTickerChanges(unittest.TestCase):
         self.assertIn("placeholder", result["skipped"][0]["reason"])
 
 
+@patch(f"{_MODULE}.find_moved_tickers", new=lambda: [])
 @patch(f"{_MODULE}.OpenFIGI")
 class TestApplyTickerChanges(unittest.TestCase):
     """
-    Tests the apply step: each applicable change triggers an update_ticker call,
-    enriched with the new company name from YFinance when available.
+    Tests how ticker changes preserve issuer identity or reclassify a renamed company.
 
     The class-level OpenFIGI mock is passed as each test's last argument.
     """
 
+    @patch(f"{_MODULE}.resolve_industry", return_value="Internet Content & Information")
+    @patch(f"{_MODULE}.YFinance.get_company", return_value="PSQ Holdings Inc")
+    @patch(f"{_MODULE}.Nasdaq.get_symbol_changes")
+    def test_symbol_only_change_keeps_warrant_and_share_class_consistent(
+        self, changes, yahoo, _industry, figi
+    ):
+        """
+        A warrant's new ticker must not split its issuer into two names and industries.
+        """
+        figi.get_ticker.return_value = None
+        changes.return_value = [
+            {"oldSymbol": "PSQH.WS", "newSymbol": "PSQHW", "companyName": "PSQ Holdings Inc"}
+        ]
+        issuer = "Psq Holdings Inc"
+        industry = "Software - Application"
+        with TemporaryDirectory() as folder, patch("app.database.DB_FOLDER", folder):
+            Path(folder, "stocks.csv").write_text(
+                "CUSIP,Ticker,Company,Industry\n"
+                f"693691107,PSQH,{issuer},{industry}\n"
+                f"693691115,PSQH.WS,{issuer},{industry}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            result = apply_ticker_changes()
+            stocks = load_stocks()
+
+        self.assertEqual(stocks["Ticker"].tolist(), ["PSQH", "PSQHW"])
+        self.assertEqual(set(stocks["Company"]), {issuer})
+        self.assertEqual(set(stocks["Industry"]), {industry})
+        self.assertEqual(result["applied"][0]["companyName"], issuer)
+        yahoo.assert_not_called()
+
     @patch(f"{_MODULE}.resolve_industry", return_value="")
     @patch(f"{_MODULE}.update_ticker")
     @patch(f"{_MODULE}.YFinance")
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
     def test_applies_matching_change_with_yfinance_company(
-        self, mock_nasdaq, mock_find, mock_yf, mock_update, _mock_industry, mock_figi
+        self, mock_nasdaq, mock_stocks, mock_yf, mock_update, _mock_industry, mock_figi
     ):
         """
         A matching change calls update_ticker with the YFinance-resolved company
@@ -377,7 +434,7 @@ class TestApplyTickerChanges(unittest.TestCase):
         mock_nasdaq.get_symbol_changes.return_value = [
             {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "FRESH CO. Common Stock"},
         ]
-        mock_find.return_value = [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Stale Co"}]
+        mock_stocks.return_value = _stocks_df([("C1", "OLD1", "Stale Co")])
         mock_yf.get_company.return_value = "Fresh Co"
 
         result = apply_ticker_changes()
@@ -393,10 +450,10 @@ class TestApplyTickerChanges(unittest.TestCase):
     @patch(f"{_MODULE}.resolve_industry")
     @patch(f"{_MODULE}.update_ticker")
     @patch(f"{_MODULE}.YFinance")
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
     def test_reclassifies_the_industry_after_a_rename(
-        self, mock_nasdaq, mock_find, mock_yf, mock_update, mock_industry, mock_figi
+        self, mock_nasdaq, mock_stocks, mock_yf, mock_update, mock_industry, mock_figi
     ):
         """
         A rename often follows a reverse merger, so the stored industry describes
@@ -406,7 +463,7 @@ class TestApplyTickerChanges(unittest.TestCase):
         mock_nasdaq.get_symbol_changes.return_value = [
             {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "FRESH CO. Common Stock"},
         ]
-        mock_find.return_value = [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Stale Co"}]
+        mock_stocks.return_value = _stocks_df([("C1", "OLD1", "Stale Co")])
         mock_yf.get_company.return_value = "Fresh Co"
         mock_industry.return_value = "Aerospace & Defense"
 
@@ -420,19 +477,17 @@ class TestApplyTickerChanges(unittest.TestCase):
     @patch(f"{_MODULE}.resolve_industry", return_value="ETF")
     @patch(f"{_MODULE}.update_ticker")
     @patch(f"{_MODULE}.YFinance")
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
     def test_yahoo_naming_the_symbols_previous_occupant_is_ignored(
-        self, mock_nasdaq, mock_find, mock_yf, mock_update, _mock_industry, mock_figi
+        self, mock_nasdaq, mock_stocks, mock_yf, mock_update, _mock_industry, mock_figi
     ):
         """
         Yahoo kept serving a delisted ETN under a reassigned symbol, which stored
         both its name and the ETF industry on an operating company.
         """
         mock_figi.get_ticker.return_value = None
-        mock_find.side_effect = lambda symbol: (
-            [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Before Ltd"}] if symbol == "OLD1" else []
-        )
+        mock_stocks.return_value = _stocks_df([("C1", "OLD1", "Before Ltd")])
         cases = (
             ("Nexpu Ltd. Class A Ordinary Shares", "DB Commodity Long ETN", "Nexpu Ltd"),
             (
@@ -457,19 +512,19 @@ class TestApplyTickerChanges(unittest.TestCase):
     @patch(f"{_MODULE}.resolve_industry", return_value="")
     @patch(f"{_MODULE}.update_ticker")
     @patch(f"{_MODULE}.YFinance")
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
     def test_falls_back_to_nasdaq_company_when_yfinance_empty(
-        self, mock_nasdaq, mock_find, mock_yf, mock_update, _mock_industry, mock_figi
+        self, mock_nasdaq, mock_stocks, mock_yf, mock_update, _mock_industry, mock_figi
     ):
         """
-        When YFinance returns no company, the NASDAQ-provided companyName is used.
+        For a real rename with no Yahoo company, NASDAQ supplies the new name.
         """
         mock_figi.get_ticker.return_value = None
         mock_nasdaq.get_symbol_changes.return_value = [
             {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "Nasdaq Co"},
         ]
-        mock_find.return_value = [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Nasdaq Co"}]
+        mock_stocks.return_value = _stocks_df([("C1", "OLD1", "Before Ltd")])
         mock_yf.get_company.return_value = None
 
         result = apply_ticker_changes()
@@ -480,11 +535,37 @@ class TestApplyTickerChanges(unittest.TestCase):
         self.assertEqual(result["applied"][0]["companyName"], "Nasdaq Co")
 
     @patch(f"{_MODULE}.update_ticker")
+    @patch(f"{_MODULE}.load_stocks")
+    @patch(f"{_MODULE}.Nasdaq")
+    def test_a_symbol_already_tracked_keeps_its_stored_name(
+        self, mock_nasdaq, mock_stocks, mock_update, mock_figi
+    ):
+        """
+        After a reverse split two CUSIPs end on one ticker, which must not carry two spellings.
+        """
+        mock_figi.get_ticker.return_value = None
+        mock_nasdaq.get_symbol_changes.return_value = [
+            {"oldSymbol": "BTAI", "newSymbol": "BTAIQ", "companyName": "BioXcel Therapeutics Inc"},
+        ]
+        mock_stocks.return_value = _stocks_df(
+            [
+                ("C1", "BTAI", "BioXcel Therapeutics Inc"),
+                ("C2", "BTAIQ", "Bioxcel Therapeutics Inc"),
+            ]
+        )
+
+        apply_ticker_changes()
+
+        mock_update.assert_called_once_with(
+            "BTAI", "BTAIQ", new_company="Bioxcel Therapeutics Inc", new_industry="Biotechnology"
+        )
+
+    @patch(f"{_MODULE}.update_ticker")
     @patch(f"{_MODULE}.YFinance")
-    @patch(f"{_MODULE}.find_cusips_for_ticker")
+    @patch(f"{_MODULE}.load_stocks")
     @patch(f"{_MODULE}.Nasdaq")
     def test_does_not_apply_mismatched_company(
-        self, mock_nasdaq, mock_find, _mock_yf, mock_update, mock_figi
+        self, mock_nasdaq, mock_stocks, _mock_yf, mock_update, mock_figi
     ):
         """
         A ticker collision is never applied: no update_ticker call, and the
@@ -494,10 +575,12 @@ class TestApplyTickerChanges(unittest.TestCase):
         mock_nasdaq.get_symbol_changes.return_value = [
             {"oldSymbol": "OLD1", "newSymbol": "NEW1", "companyName": "Thematic New Issue ETF"},
         ]
-        mock_find.side_effect = lambda symbol: {
-            "OLD1": [{"CUSIP": "C1", "Ticker": "OLD1", "Company": "Orbital Rocket Technologies"}],
-            "NEW1": [{"CUSIP": "C2", "Ticker": "NEW1", "Company": "Thematic New Issue ETF"}],
-        }.get(symbol, [])
+        mock_stocks.return_value = _stocks_df(
+            [
+                ("C1", "OLD1", "Orbital Rocket Technologies"),
+                ("C2", "NEW1", "Thematic New Issue ETF"),
+            ]
+        )
 
         result = apply_ticker_changes()
 

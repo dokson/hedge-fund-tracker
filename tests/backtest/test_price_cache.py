@@ -2,6 +2,9 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
 
 from app.backtest.price_cache import PriceCache
 
@@ -50,6 +53,100 @@ class TestPriceCache(unittest.TestCase):
         if ticker == "MISS":
             return None
         return 100.0
+
+    @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
+    def test_paired_entry_never_supplies_a_stale_exit(self, download):
+        """
+        An eight-day-old bar is outside the exit lookback even on a combined download.
+        """
+        start, end = date(2025, 5, 15), date(2025, 8, 14)
+        download.side_effect = [
+            pd.DataFrame(
+                {"High": [12.0, 60.0], "Low": [8.0, 40.0]},
+                index=pd.to_datetime(["2025-05-14", "2025-08-06"]),
+            ),
+            pd.DataFrame({"High": [88.0], "Low": [72.0]}, index=pd.to_datetime(["2025-08-14"])),
+        ]
+        cache = PriceCache(path=self.path, delisted={})
+        self.assertEqual(cache.get("AAA", start, window_end=end), 10.0)
+        self.assertEqual(cache.get("AAA", end), 80.0)
+
+    @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
+    def test_paired_fallback_entry_does_not_replace_primary_exit(self, download):
+        """
+        A fallback listing may set the entry but the primary symbol wins again at exit.
+        """
+        start, end = date(2025, 5, 15), date(2025, 8, 14)
+        primary = pd.DataFrame(
+            {"High": [110.0], "Low": [90.0]}, index=pd.to_datetime(["2025-08-14"])
+        )
+        download.side_effect = [
+            primary,
+            pd.DataFrame({"High": [70.0], "Low": [50.0]}, index=pd.to_datetime(["2025-05-15"])),
+            primary,
+        ]
+        cache = PriceCache(path=self.path, delisted={})
+        self.assertEqual(cache.get("AAA", start, window_end=end), 60.0)
+        self.assertEqual(cache.get("AAA", end), 100.0)
+
+    def test_a_quarter_end_quote_is_not_the_last_trade(self):
+        """
+        A window before delisting must use its own last bar, not an earlier quarter close.
+        """
+        quotes = {("GONE", "2025-07-17"): 149.0, ("GONE", "2025-06-30"): 138.0}
+        cache = PriceCache(path=self.path, delisted=quotes, range_fetch_fn=self._fetch_range)
+        start = date(2025, 5, 15)
+        self.assertEqual(cache.last_in_range("GONE", start, date(2025, 7, 16)), 42.0)
+        self.assertEqual(cache.last_in_range("GONE", start, date(2025, 7, 17)), 149.0)
+
+    @patch("time.sleep")
+    @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
+    def test_yahoo_suffix_failure_does_not_settle_a_price_gap(self, history, _sleep):
+        """
+        A timeout on the secondary listing must leave both lookup types retryable.
+        """
+        from app.stocks.libraries import YFinance
+        from app.stocks.price_fetcher import PriceFetcher
+
+        start, end = date(2025, 5, 15), date(2025, 8, 14)
+        cache = PriceCache(path=self.path, delisted={}, today_fn=LATER)
+        with patch.object(PriceFetcher, "get_libraries", return_value=[YFinance]):
+            for daily in (True, False):
+                with self.subTest(daily=daily):
+                    history.side_effect = [pd.DataFrame(), TimeoutError(), pd.DataFrame()] * 2
+                    if daily:
+                        self.assertIsNone(cache.get("AAA", start))
+                    else:
+                        self.assertIsNone(cache.last_in_range("AAA", start, end))
+                    retry = PriceCache(
+                        path=self.path,
+                        fetch_fn=self._fetch,
+                        range_fetch_fn=self._fetch_range,
+                        delisted={},
+                    )
+                    if daily:
+                        self.assertEqual(retry.get("AAA", start), 100.0)
+                    else:
+                        self.assertEqual(retry.last_in_range("AAA", start, end), 42.0)
+
+    def test_delisted_quotes_win_over_a_recorded_miss(self):
+        """
+        An acquired stock is priced at its last trade even after providers' misses were settled.
+        """
+        self.path.write_text(
+            'ticker,date,price\n"GONE","2025-06-30",""\n"GONE","2025-06-30..2025-09-30",""\n',
+            encoding="utf-8",
+        )
+        quotes = {
+            ("GONE", "2025-06-30"): 138.0,
+            ("GONE", "2025-07-16"): 147.0,
+            ("GONE", "2025-07-17"): 149.0,
+        }
+        cache = PriceCache(path=self.path, fetch_fn=self._fetch, delisted=quotes)
+        start, end = date(2025, 6, 30), date(2025, 9, 30)
+        self.assertEqual(cache.get("GONE", start), 138.0)
+        self.assertEqual(cache.last_in_range("GONE", start, end), 149.0)
+        self.assertEqual(self.calls, [])
 
     def test_recent_missing_or_invalid_prices_are_retried_not_persisted(self):
         for bad in (None, 0.0, -1.0, float("nan"), float("inf")):

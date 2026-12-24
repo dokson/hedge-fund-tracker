@@ -40,6 +40,7 @@ class ApiKeyMetadata:
     last4: str
     created_at: datetime
     last_used_at: datetime | None
+    revoked_at: datetime | None
 
 
 class NoSuchApiKeyError(LookupError):
@@ -97,6 +98,7 @@ def _to_metadata(row: ApiKey) -> ApiKeyMetadata:
         last4=row.last4,
         created_at=row.created_at,
         last_used_at=row.last_used_at,
+        revoked_at=row.revoked_at,
     )
 
 
@@ -129,15 +131,15 @@ async def create(
         del dek
 
 
-async def list_for_user(session: AsyncSession, user: User) -> list[ApiKeyMetadata]:
+async def list_for_user(
+    session: AsyncSession, user: User, *, include_revoked: bool = False
+) -> list[ApiKeyMetadata]:
     """
-    All non-revoked keys for the user, newest first.
+    List active key metadata newest first, including revoked keys only for an export.
     """
-    stmt = (
-        select(ApiKey)
-        .where(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None))
-        .order_by(ApiKey.created_at.desc())
-    )
+    stmt = select(ApiKey).where(ApiKey.user_id == user.id).order_by(ApiKey.created_at.desc())
+    if not include_revoked:
+        stmt = stmt.where(ApiKey.revoked_at.is_(None))
     rows = (await session.execute(stmt)).scalars().all()
     return [_to_metadata(r) for r in rows]
 

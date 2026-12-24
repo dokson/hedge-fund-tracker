@@ -22,13 +22,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from app.ai.clients import (
-    GoogleAIClient,
-    GroqClient,
-    NvidiaClient,
-    OpenRouterClient,
-    ZaiClient,
-)
+from app.ai import SUPPORTED_PROVIDERS
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -51,6 +45,8 @@ PERFORMANCE_FILE = "performance.csv"
 FUND_PERFORMANCE_FILE = "fund_performance.csv"
 FILING_ANOMALIES_FILE = "filing_anomalies.csv"
 SPLITS_FILE = "splits.csv"
+DELISTED_PRICES_FILE = "delisted_prices.csv"
+DELISTED_STOCKS_FILE = "delisted_stocks.csv"
 
 
 def _get_db_root() -> Path:
@@ -100,13 +96,7 @@ def load_models(filepath: str | None = None) -> list:
     """
     if filepath is None:
         filepath = str(Path(DB_FOLDER) / MODELS_FILE)
-    client_map = {
-        "Google": GoogleAIClient,
-        "Groq": GroqClient,
-        "NVIDIA": NvidiaClient,
-        "OpenRouter": OpenRouterClient,
-        "ZAI": ZaiClient,
-    }
+    client_map = {spec.label: spec.client for spec in SUPPORTED_PROVIDERS.values()}
     try:
         df = pd.read_csv(filepath, keep_default_na=False)
         # Rows naming a retired/unknown provider are dropped rather than
@@ -129,8 +119,8 @@ def load_models(filepath: str | None = None) -> list:
 # Re-export every public function so `from app.database import X` keeps working.
 # Imported last: submodules do `import app.database as _db` and read the
 # constants/helpers above at call time, so the partially-initialised package is fine.
-from app.database.funds import *  # noqa: E402,F401,F403
-from app.database.locks import *  # noqa: E402,F401,F403
-from app.database.quarters import *  # noqa: E402,F401,F403
-from app.database.splits import *  # noqa: E402,F401,F403
-from app.database.stocks import *  # noqa: E402,F401,F403
+from app.database.funds import *  # noqa: E402, F403
+from app.database.locks import *  # noqa: E402, F403
+from app.database.quarters import *  # noqa: E402, F403
+from app.database.splits import *  # noqa: E402, F403
+from app.database.stocks import *  # noqa: E402, F403

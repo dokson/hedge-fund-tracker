@@ -15,6 +15,8 @@ from typing import Final
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.ai import SUPPORTED_PROVIDERS
+from app.api.common import _json_object
 from app.api.paths import ENV_FILE
 from app.auth.dependencies import require_local_or_superuser
 from app.patterns import ENV_KEY_RE
@@ -23,15 +25,7 @@ from app.utils.pd import atomic_write_text
 # Provider credentials the AI Settings page owns. Everything else in .env is
 # deployment configuration and stays server-side.
 MANAGED_ENV_KEYS: Final = frozenset(
-    {
-        "GOOGLE_API_KEY",
-        "GROQ_API_KEY",
-        "NVIDIA_API_KEY",
-        "OPENROUTER_API_KEY",
-        "OPENFIGI_API_KEY",
-        "ZAI_API_KEY",
-        "FMP_API_KEY",
-    }
+    {"OPENFIGI_API_KEY", "FMP_API_KEY", *(p.env_key for p in SUPPORTED_PROVIDERS.values())}
 )
 
 # .env holds every provider secret: operator-only in a production posture.
@@ -87,9 +81,7 @@ async def put_env(request: Request) -> dict[str, bool]:
             to string values, or if any value contains a newline (which would
             inject extra `.env` lines).
     """
-    data = await request.json()
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=422, detail="Body must be a JSON object")
+    data = await _json_object(request)
 
     updates: dict[str, str] = {}
     for key, value in data.items():

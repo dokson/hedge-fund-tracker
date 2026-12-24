@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from itertools import islice
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
@@ -18,6 +18,7 @@ from app.scraper.amendments import NEW_HOLDINGS, amendment_type, consolidate_per
 from app.utils.logger import get_logger, log_safe
 from app.utils.metrics import SEC_REQUESTS
 from app.utils.rate_limiter import RateLimiter
+from app.utils.strings import get_quarter
 
 logger = get_logger(__name__)
 
@@ -240,42 +241,16 @@ def _get_request(url: str, *, missing_ok: bool = False) -> requests.Response | N
         return None
 
 
-def _get_accepted(report_page_soup):
+def _get_index_date(report_page_soup, label: str, field: str) -> str | None:
     """
-    Extracts the accepted time from the report page's soup.
-    """
-    try:
-        filing_date_tag = report_page_soup.find("div", string=re.compile(r"Accepted"))
-        if filing_date_tag:
-            return filing_date_tag.find_next().text.strip()
-    except Exception:
-        logger.error("Error extracting filing accepted time", exc_info=True)
-    return None
-
-
-def _get_filing_date(report_page_soup):
-    """
-    Extracts the filing date from the report page's soup.
+    Read the date or timestamp immediately following a label on an EDGAR index page.
     """
     try:
-        filing_date_tag = report_page_soup.find("div", string=re.compile(r"Filing Date"))
-        if filing_date_tag:
-            return filing_date_tag.find_next().text.strip()
+        tag = report_page_soup.find("div", string=re.compile(label))
+        if tag:
+            return tag.find_next().text.strip()
     except Exception:
-        logger.error("Error extracting filing date", exc_info=True)
-    return None
-
-
-def _get_report_date(report_page_soup):
-    """
-    Extracts the report date from the report page's soup.
-    """
-    try:
-        report_date_tag = report_page_soup.find("div", string=re.compile(r"Period of Report"))
-        if report_date_tag:
-            return report_date_tag.find_next().text.strip()
-    except Exception:
-        logger.error("Error extracting report date", exc_info=True)
+        logger.error("Error extracting %s", field, exc_info=True)
     return None
 
 
@@ -377,7 +352,7 @@ def _get_report_page(index_url: str) -> tuple[str, str] | None:
     return None
 
 
-def _scrape_filing(entry, filing_type, *, raise_on_request_error=False):
+def _scrape_filing(entry, filing_type, *, raise_on_request_error=False, downloads=None):
     """
     Processes a single filing of a listing and extracts the XML content and metadata.
 
@@ -390,6 +365,9 @@ def _scrape_filing(entry, filing_type, *, raise_on_request_error=False):
     Returns:
         Dictionary with 'date' and 'xml_content' or None if processing fails
     """
+    if downloads is not None and entry["href"] in downloads:
+        return downloads[entry["href"]]
+
     report_page_url = SEC_URL + entry["href"]
     report_page = _get_report_page(report_page_url)
     if not report_page:
@@ -402,15 +380,17 @@ def _scrape_filing(entry, filing_type, *, raise_on_request_error=False):
     if page_url.endswith("-headers.html"):
         filing_date, report_date, accepted = _get_header_dates(page_text)
     else:
-        filing_date = _get_filing_date(report_page_soup)
-        report_date = _get_report_date(report_page_soup)
-        accepted = _get_accepted(report_page_soup)
+        filing_date = _get_index_date(report_page_soup, "Filing Date", "filing date")
+        report_date = _get_index_date(report_page_soup, "Period of Report", "report date")
+        accepted = _get_index_date(report_page_soup, "Accepted", "filing accepted time")
     xml_url = _get_primary_xml_url(report_page_soup, filing_type, page_url)
 
-    if not (filing_date and xml_url):
+    if not (filing_date and xml_url) or (filing_type == "13F-HR" and not report_date):
         logger.info(
             "Could not get metadata for report page %s", log_safe(report_page_url, max_len=200)
         )
+        if filing_type == "13F-HR" and raise_on_request_error:
+            raise _FilingRequestError(report_page_url)
         return None
 
     xml_response = _get_request(xml_url)
@@ -421,12 +401,14 @@ def _scrape_filing(entry, filing_type, *, raise_on_request_error=False):
         return None
 
     kind = ""
-    if filing_type == "13F-HR" and "13F-HR/A" in page_text:
+    if filing_type == "13F-HR" and (entry.get("form") == "13F-HR/A" or "13F-HR/A" in page_text):
         cover_url = _get_cover_page_url(report_page_soup, page_url)
         cover_response = _get_request(cover_url) if cover_url else None
-        if cover_url and not cover_response and raise_on_request_error:
-            raise _FilingRequestError(cover_url)
         kind = amendment_type(cover_response.content) if cover_response else ""
+        if kind not in (NEW_HOLDINGS, "RESTATEMENT"):
+            if raise_on_request_error:
+                raise _FilingRequestError(cover_url or report_page_url)
+            return None
 
     if filing_type == "13F-HR":
         logger.info(
@@ -437,7 +419,7 @@ def _scrape_filing(entry, filing_type, *, raise_on_request_error=False):
         )
     else:
         logger.info("Successfully scraped %s filing published on %s", filing_type, filing_date)
-    return {
+    filing = {
         "date": filing_date,
         "accepted_on": accepted,
         "type": filing_type,
@@ -445,28 +427,91 @@ def _scrape_filing(entry, filing_type, *, raise_on_request_error=False):
         "xml_content": xml_response.content,
         "amendment_type": kind,
     }
+    if downloads is not None:
+        downloads[entry["href"]] = filing
+    return filing
 
 
-def _get_submissions_page(name: str) -> dict[str, Any]:
+class _SubmissionsPage(NamedTuple):
     """
-    One page of EDGAR's submissions API (the CIK's index, or one of its older pages).
+    Only the listing columns needed by the scraper, in acceptance order.
+    """
+
+    rows: list[tuple[str, str, str, str, str]]
+    older: list[dict[str, str]]
+
+
+def _get_submissions_page(name: str, *, index: bool) -> _SubmissionsPage:
+    """
+    Download and parse one submissions page before publishing it to any other worker.
     """
     response = _get_request(f"{DATA_SEC_URL}/submissions/{name}")
     if not response:
         raise _ListingError(name)
     try:
-        return response.json()
-    except ValueError as exc:
+        data = response.json()
+        if index:
+            filings = data["filings"]
+            page = filings["recent"]
+            older = filings.get("files", [])
+        else:
+            page = data
+            older = []
+        rows = zip(
+            page["accessionNumber"],
+            page["form"],
+            page["filingDate"],
+            page["acceptanceDateTime"],
+            page["reportDate"],
+            strict=True,
+        )
+        return _SubmissionsPage(
+            sorted(rows, key=lambda row: row[3], reverse=True),
+            sorted(older, key=lambda f: f["filingTo"], reverse=True),
+        )
+    except (ValueError, KeyError, TypeError) as exc:
         raise _ListingError(name) from exc
 
 
+class SubmissionSnapshot:
+    """
+    A single fetch run's successful EDGAR pages, shared between its 13F and NQ workers.
+    A later run starts with a fresh index, including any intervening acceptances.
+    """
+
+    def __init__(self) -> None:
+        """
+        Allocate independent locks so different CIKs can download concurrently.
+        """
+        self._pages: dict[str, _SubmissionsPage] = {}
+        self._locks: dict[str, threading.Lock] = {}
+        self._guard = threading.Lock()
+
+    def page(self, name: str, *, index: bool) -> _SubmissionsPage:
+        """
+        Read a page on first use; a failed fetch leaves the next caller free to retry.
+        """
+        with self._guard:
+            if name not in self._locks:
+                self._locks[name] = threading.Lock()
+            lock = self._locks[name]
+        with lock:
+            if name not in self._pages:
+                self._pages[name] = _get_submissions_page(name, index=index)
+            return self._pages[name]
+
+
 def _list_filings(
-    cik: str, filing_types: tuple[str, ...], filed_after: str | None = None
+    cik: str,
+    filing_types: tuple[str, ...],
+    filed_after: str | None = None,
+    *,
+    snapshot: SubmissionSnapshot | None = None,
 ) -> Iterator[dict[str, str]]:
     """
     A CIK's filings of the given types, newest accepted first, as ``{"href", "type",
-    "filing_date"}`` entries whose ``href`` is the filing's index page; only those filed after
-    ``filed_after`` (YYYY-MM-DD) when given.
+    "form", "filing_date", "report_date"}`` entries whose ``href`` is the filing's index page; only
+    those filed after ``filed_after`` (YYYY-MM-DD) when given.
 
     Read from EDGAR's submissions API rather than the browse-edgar pages, which answer 503
     for minutes at a time under load. The API's index holds the last year (at least 1000
@@ -481,53 +526,49 @@ def _list_filings(
     }
     number = int(cik)
 
-    def entries(page: dict[str, list[str]]) -> Iterator[dict[str, str]]:
+    def entries(page: _SubmissionsPage) -> Iterator[dict[str, str]]:
         """
         The page's filings of the wanted forms, newest accepted first.
         """
-        rows = zip(
-            page["accessionNumber"],
-            page["form"],
-            page["filingDate"],
-            page["acceptanceDateTime"],
-            strict=True,
-        )
-        for accession, form, filed, _ in sorted(rows, key=lambda row: row[3], reverse=True):
+        for accession, form, filed, _, reported in page.rows:
             if form in form_types and (filed_after is None or filed > filed_after):
                 folder = accession.replace("-", "")
                 yield {
                     "href": f"/Archives/edgar/data/{number}/{folder}/{accession}-index.htm",
                     "type": form_types[form],
+                    "form": form,
                     "filing_date": filed,
+                    "report_date": reported,
                 }
 
-    index = _get_submissions_page(f"CIK{number:010d}.json")
-    yield from entries(index["filings"]["recent"])
-    older = sorted(index["filings"].get("files", []), key=lambda f: f["filingTo"], reverse=True)
-    for page in older:
+    load = snapshot.page if snapshot is not None else _get_submissions_page
+    index = load(f"CIK{number:010d}.json", index=True)
+    yield from entries(index)
+    for page in index.older:
         if filed_after is not None and page["filingTo"] <= filed_after:
             return
-        yield from entries(_get_submissions_page(page["name"]))
+        yield from entries(load(page["name"], index=False))
 
 
-def fetch_latest_two_13f_filings(cik, offset=0):
+def fetch_latest_two_13f_filings(cik, offset=0, *, snapshot=None, downloads=None):
     """
     Fetches the raw XML content and filing dates for the two most recent 13F-HR filings for a given CIK.
     Returns a list of dictionaries, or None if an error occurs.
     """
     try:
-        entries = list(islice(_list_filings(cik, ("13F-HR",)), offset + 2))
+        listing = _list_filings(cik, ("13F-HR",), snapshot=snapshot)
+        entries = list(islice(listing, offset + 2))
     except _ListingError:
         logger.warning("Could not list the 13F filings of CIK %s.", log_safe(cik))
         return None
 
     if not entries:
         logger.info("No 13F-HR filings found for CIK: %s", log_safe(cik))
-        return None
+        return []
 
     filings = []
     for entry in entries[offset:]:
-        filing_data = _scrape_filing(entry, "13F-HR")
+        filing_data = _scrape_filing(entry, "13F-HR", downloads=downloads)
         if filing_data is None:
             # A partial list would make the caller compare against an empty previous
             # quarter and rewrite every position as NEW; signal an error instead.
@@ -541,7 +582,9 @@ def fetch_latest_two_13f_filings(cik, offset=0):
     return filings
 
 
-def complete_new_holdings(cik: str, filing: dict[str, Any]) -> dict[str, Any]:
+def complete_new_holdings(
+    cik: str, filing: dict[str, Any], *, snapshot: SubmissionSnapshot | None = None, downloads=None
+) -> dict[str, Any]:
     """
     A partial NEW HOLDINGS amendment merged with the report it adds to, found
     by walking the fund's 13F listing back to the amendment's period; any other
@@ -551,26 +594,23 @@ def complete_new_holdings(cik: str, filing: dict[str, Any]) -> dict[str, Any]:
         return filing
 
     versions = [filing]
-    try:
-        for entry in _list_filings(cik, ("13F-HR",)):
-            scraped = _scrape_filing(entry, "13F-HR")
-            if not scraped or scraped.get("date", "") > filing["date"]:
-                continue
-            same = scraped["xml_content"] == filing["xml_content"]
-            if scraped.get("reference_date") == filing["reference_date"] and not same:
-                versions.append(scraped)
-            if scraped.get("date", "") < filing["reference_date"]:
-                break
-    except _ListingError:
-        logger.warning(
-            "Could not list 13F filings for CIK %s; NEW HOLDINGS amendment kept as filed.",
-            log_safe(cik),
-        )
-        return filing
+    for entry in _list_filings(cik, ("13F-HR",), snapshot=snapshot):
+        if entry["filing_date"] < filing["reference_date"]:
+            break
+        if entry["filing_date"] > filing["date"]:
+            continue
+        scraped = _scrape_filing(entry, "13F-HR", raise_on_request_error=True, downloads=downloads)
+        if scraped is None:
+            raise _FilingRequestError(entry["href"])
+        same = scraped["xml_content"] == filing["xml_content"]
+        if scraped["reference_date"] == filing["reference_date"] and not same:
+            versions.append(scraped)
     return consolidate_period(versions)[0]
 
 
-def fetch_non_quarterly_after_date(cik: str, start_date: str | None) -> list[dict] | None:
+def fetch_non_quarterly_after_date(
+    cik: str, start_date: str | None, *, snapshot: SubmissionSnapshot | None = None
+) -> list[dict] | None:
     """
     Fetches the raw content and filing dates for the latest schedule (13D/G) and Form 4 filings for a given CIK.
     Returns a list of dictionaries (empty when nothing was filed), or None when no start date is
@@ -585,7 +625,7 @@ def fetch_non_quarterly_after_date(cik: str, start_date: str | None) -> list[dic
         return None
 
     try:
-        entries = list(_list_filings(cik, ("SCHEDULE", "4"), filed_after=start_date))
+        entries = list(_list_filings(cik, ("SCHEDULE", "4"), start_date, snapshot=snapshot))
     except _ListingError:
         logger.warning("Could not list the non-quarterly filings of CIK %s.", log_safe(cik))
         return None
@@ -615,13 +655,27 @@ def fetch_non_quarterly_after_date(cik: str, start_date: str | None) -> list[dic
     return filings
 
 
-def get_latest_13f_filing_date(cik: str) -> str | None:
+def filed_13f_quarters(cik: str, filed_after: str) -> set[str] | None:
+    """
+    The quarters ('YYYYQN') the CIK reported in the 13F-HRs it filed after ``filed_after``
+    (YYYY-MM-DD), or None when its filing list cannot be downloaded.
+    """
+    try:
+        filings = _list_filings(cik, ("13F-HR",), filed_after)
+        return {get_quarter(filing["report_date"]) for filing in filings}
+    except _ListingError:
+        return None
+
+
+def get_latest_13f_filing_date(
+    cik: str, *, snapshot: SubmissionSnapshot | None = None
+) -> str | None:
     """
     The filing date (YYYY-MM-DD) of the CIK's most recent 13F-HR, or None when it has none
     or its filing list cannot be downloaded.
     """
     try:
-        latest = next(_list_filings(cik, ("13F-HR",)), None)
+        latest = next(_list_filings(cik, ("13F-HR",), snapshot=snapshot), None)
     except _ListingError:
         logger.info(
             "Failed to get latest filing date for CIK %s because request failed.", log_safe(cik)

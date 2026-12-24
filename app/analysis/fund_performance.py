@@ -11,7 +11,6 @@ The series is computed offline into ``database/fund_performance.csv`` and read
 as-is by the static site, like ``performance.csv``.
 """
 
-import csv
 import math
 from collections.abc import Callable, Iterable
 from datetime import date, datetime
@@ -21,6 +20,7 @@ from typing import Protocol
 import pandas as pd
 
 from app.utils.logger import get_logger, log_safe
+from app.utils.pd import write_performance_rows
 from app.utils.strings import get_previous_quarter, get_quarter_date
 
 logger = get_logger(__name__)
@@ -30,6 +30,10 @@ EVAL_TOP_N_POSITIONS = 100
 # A consensus price needs this many funds reporting the security: the median of
 # two filings is their mean, so one bad row would set it.
 MIN_REPORTERS = 3
+
+# Share of a fund's start book that may stay unpriced (counted flat) before the
+# quarter's return is worth a warning; ``unpriced_weight`` records any amount.
+MATERIAL_UNPRICED_WEIGHT = 0.01
 
 CSV_FIELDS = [
     "fund",
@@ -235,6 +239,16 @@ def build_fund_performance(
             fund_return = holding_based_return(frame)
             if fund_return is None:
                 continue
+            unpriced = unpriced_weight(frame)
+            if unpriced >= MATERIAL_UNPRICED_WEIGHT:
+                names = frame.loc[~frame["Priced"].astype(bool), "Ticker"].astype(str)
+                logger.warning(
+                    "%s %s: %.1f%% of the book has no price and counts as flat (%s)",
+                    log_safe(fund),
+                    log_safe(quarter),
+                    unpriced * 100,
+                    log_safe(", ".join(names)),
+                )
             if quarter not in benchmark:
                 bench = benchmark_return_fn(start, end)
                 if bench is None:
@@ -257,43 +271,12 @@ def build_fund_performance(
                     "benchmark_return": bench_return,
                     "fund_cum_return": fund_cum,
                     "benchmark_cum_return": bench_cum,
-                    "unpriced_weight": unpriced_weight(frame),
+                    "unpriced_weight": unpriced,
                     "nasdaq_return": nasdaq_return,
                     "nasdaq_cum_return": nasdaq_cum if nasdaq_return_fn is not None else None,
                 }
             )
     return rows
-
-
-def _cell(value: object) -> object:
-    """
-    Rounds floats to six decimals; None becomes an empty cell.
-    """
-    if value is None:
-        return ""
-    if isinstance(value, float):
-        return round(value, 6)
-    return value
-
-
-def write_fund_performance(rows: list[dict[str, object]], path: Path | str) -> None:
-    """
-    Writes the series atomically so a failed run never leaves a half file.
-    """
-    target = Path(path)
-    tmp_path = target.with_suffix(".csv.tmp")
-    try:
-        with tmp_path.open("w", newline="\n", encoding="utf-8") as handle:
-            writer = csv.DictWriter(
-                handle, fieldnames=CSV_FIELDS, quoting=csv.QUOTE_ALL, lineterminator="\n"
-            )
-            writer.writeheader()
-            for row in rows:
-                writer.writerow({field: _cell(row.get(field)) for field in CSV_FIELDS})
-        tmp_path.replace(target)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
 
 
 class PriceSource(Protocol):
@@ -334,7 +317,6 @@ def cached_market_return(cache: PriceSource | None = None) -> MarketReturnFn:
         first = source.get(ticker, start)
         last = source.get(ticker, end) or source.last_in_range(ticker, start, end)
         if first is None or last is None:
-            logger.warning("No market prices for %s, left unpriced", log_safe(ticker))
             return None
         return last / first - 1
 
@@ -379,8 +361,10 @@ def rebuild_fund_performance(path: Path | str | None = None) -> str:
     """
     import app.database as _db
     from app.database import FUND_PERFORMANCE_FILE, get_all_quarters, load_fund_holdings
+    from app.database.filing_anomalies import load_filing_register
     from app.database.quarters import load_hedge_funds
 
+    register = load_filing_register()
     loaded: dict[tuple[str, str], pd.DataFrame] = {}
 
     def holdings_for(fund: str, quarter: str) -> pd.DataFrame:
@@ -389,7 +373,7 @@ def rebuild_fund_performance(path: Path | str | None = None) -> str:
         """
         key = (fund, quarter)
         if key not in loaded:
-            loaded[key] = load_fund_holdings(fund, quarter)
+            loaded[key] = load_fund_holdings(fund, quarter, register=register)
         return loaded[key]
 
     market_return = cached_market_return()
@@ -404,6 +388,6 @@ def rebuild_fund_performance(path: Path | str | None = None) -> str:
         universe_prices_fn=tracked_universe_prices(holdings_for),
     )
     target = Path(path) if path is not None else _db._safe_db_join(FUND_PERFORMANCE_FILE)
-    write_fund_performance(rows, target)
+    write_performance_rows(target, CSV_FIELDS, rows)
     logger.success("Wrote %d fund performance row(s) to %s", len(rows), target)
     return str(target)

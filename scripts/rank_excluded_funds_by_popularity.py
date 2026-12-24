@@ -30,6 +30,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from itertools import chain
 from pathlib import Path
 from typing import cast
 from urllib.parse import quote
@@ -47,6 +48,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app.database import DB_FOLDER, EXCLUDED_HEDGE_FUNDS_FILE  # noqa: E402
+from app.utils.pd import atomic_write_rows  # noqa: E402
 from app.utils.readme import README_DISPLAY_LIMIT  # noqa: E402
 
 CACHE_DIR = ROOT / "__wikicache__"
@@ -465,8 +467,9 @@ def main() -> int:
         fieldnames = reader.fieldnames or []
         rows = list(reader)
 
-    end_dt = datetime.now(UTC).replace(day=1) - timedelta(days=1)
-    start_dt = (end_dt.replace(day=1) - timedelta(days=365)).replace(day=1)
+    current_month = datetime.now(UTC).replace(day=1)
+    end_dt = current_month - timedelta(days=1)
+    start_dt = current_month.replace(year=current_month.year - 1)
     start = start_dt.strftime("%Y%m%d")
     end = end_dt.strftime("%Y%m%d")
     print(f"Pageviews window: {start} -> {end}")
@@ -497,12 +500,7 @@ def main() -> int:
             (r for _, _, r in results[args.top :]),
             key=lambda r: r.get("Fund", "").lower(),
         )
-        with csv_path.open("w", encoding="utf-8", newline="") as f:
-            writer = csv.DictWriter(
-                f, fieldnames=fieldnames, quoting=csv.QUOTE_ALL, lineterminator="\n"
-            )
-            writer.writeheader()
-            writer.writerows(top_rows + tail_rows)
+        atomic_write_rows(csv_path, fieldnames, chain(top_rows, tail_rows))
         print(f"\nApplied: rewrote {csv_path} with new top {args.top}.")
 
         from app.utils.readme import update_readme

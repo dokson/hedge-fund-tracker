@@ -18,7 +18,7 @@ export interface AboutSection {
 }
 
 /** Last content review (ISO 8601); the sitemap lastmod. Bump when the text changes. */
-export const ABOUT_LAST_UPDATED = "2026-10-03";
+export const ABOUT_LAST_UPDATED = "2026-12-24";
 
 export const ABOUT_HEADING = "About Hedge Fund Tracker";
 
@@ -141,7 +141,7 @@ export const ABOUT_SECTIONS: AboutSection[] = [
     title: "Privacy",
     paragraphs: [
       [
-        "There are no accounts and no analytics or advertising scripts. Starred funds and stocks are saved only in your browser, and a cookie remembers whether the sidebar is collapsed. Company and fund logos are loaded through Cloudinary, so your browser contacts that service to display them.",
+        "There are no accounts and no analytics or advertising scripts. Starred funds and stocks are saved only in your browser, and a cookie remembers whether the sidebar is collapsed. Company and fund logos are loaded through Cloudinary, so your browser contacts that service to display them. The price chart on a stock page is a TradingView widget, loaded when you scroll to it: TradingView then receives your IP address, the page address and the stock shown, and measures the widget's use.",
       ],
     ],
   },

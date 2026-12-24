@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef } from "react";
+import { useMemo, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getModels } from "@/lib/dataService";
 import { AI_PROVIDERS, getConfiguredProviders } from "@/lib/aiClient";
@@ -35,23 +35,20 @@ export default function ModelSelector({
   disabled,
 }: ModelSelectorProps) {
   const { data: allModels = [] } = useQuery({ queryKey: ["models"], queryFn: getModels });
-  const [configuredProviderIds, setConfiguredProviderIds] = useState<string[] | null>(null);
-
-  useEffect(() => {
-    void getConfiguredProviders().then((providers) => {
-      setConfiguredProviderIds(
-        providers.filter(({ hasKey }) => hasKey).map(({ provider }) => provider.id),
-      );
-    });
-  }, []);
+  const { data: access, error } = useQuery({
+    queryKey: ["aiProviderAccess"],
+    queryFn: ({ signal }) => getConfiguredProviders(signal),
+    retry: false,
+    gcTime: 0,
+  });
 
   const availableModels = useMemo(() => {
-    if (configuredProviderIds === null) return allModels;
+    if (!access) return [];
     return allModels.filter((m) => {
       const pid = CLIENT_TO_PROVIDER_ID[m.client];
-      return pid && configuredProviderIds.includes(pid);
+      return access.env.includes(pid) || access.keys.some((key) => key.provider === pid);
     });
-  }, [allModels, configuredProviderIds]);
+  }, [allModels, access]);
 
   // Group by provider
   const groupedModels = useMemo(() => {
@@ -100,7 +97,8 @@ export default function ModelSelector({
   if (availableModels.length === 0) {
     return (
       <div className="text-xs text-muted-foreground italic">
-        No API keys configured. Add one in AI Settings.
+        {error?.message ??
+          (access ? "No API keys configured. Add one in AI Settings." : "Checking providers…")}
       </div>
     );
   }

@@ -1,7 +1,12 @@
 import pandas as pd
 
 from app.analysis.depositary import listed_units
-from app.database import get_last_quarter_for_fund, load_non_quarterly_data, nq_position_key
+from app.database import (
+    filings_by_quarter,
+    get_last_quarter_for_fund,
+    load_non_quarterly_data,
+    nq_position_key,
+)
 from app.scraper.xml_processor import xml_to_dataframe_4, xml_to_dataframe_schedule
 from app.stocks.libraries.yfinance import YFinance
 from app.stocks.price_fetcher import PriceFetcher
@@ -85,6 +90,8 @@ def get_non_quarterly_filings_dataframe(
             filtered_df = filing_df[filing_df["Owner_CIK"] == cik].copy()
 
         if not filtered_df.empty:
+            if filing["type"] == "4":
+                filtered_df = TickerResolver.assign_cusip(filtered_df)
             filtered_df["Filing_Date"] = pd.to_datetime(filing["date"])
             filtered_df["Accepted_On"] = pd.to_datetime(filing["accepted_on"])
             filing_list.append(filtered_df)
@@ -149,7 +156,9 @@ def get_non_quarterly_filings_dataframe(
     ]
 
 
-def drop_superseded_filings(filings: pd.DataFrame) -> pd.DataFrame:
+def drop_superseded_filings(
+    filings: pd.DataFrame, quarters: dict[str, set[str]] | None = None
+) -> pd.DataFrame:
     """
     Keeps the filings dated after the quarter end of their fund's latest 13F.
 
@@ -159,17 +168,24 @@ def drop_superseded_filings(filings: pd.DataFrame) -> pd.DataFrame:
     """
     if filings.empty:
         return filings
+    if quarters is None:
+        quarters = filings_by_quarter()
     cutoffs = {
         fund: pd.Timestamp(get_quarter_date(quarter))
         for fund in filings["Fund"].unique()
-        if (quarter := get_last_quarter_for_fund(fund))
+        if (quarter := get_last_quarter_for_fund(fund, quarters))
     }
     cutoff = pd.to_datetime(filings["Fund"].map(cutoffs))
     return filings[~(pd.to_datetime(filings["Date"]) <= cutoff)]
 
 
 def update_quarter_with_nq_filings(
-    quarter_df: pd.DataFrame, funds_to_update: list[str], idx_13f_funds: list[str] | None = None
+    quarter_df: pd.DataFrame,
+    funds_to_update: list[str],
+    idx_13f_funds: list[str] | None = None,
+    *,
+    filings: dict[str, set[str]] | None = None,
+    schedule: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """
     Updates the 13F holdings dataframe with more recent data from non quarterly filings.
@@ -182,7 +198,9 @@ def update_quarter_with_nq_filings(
         funds_to_update (list[str]): The list of fund whose data should be updated with non quarterly filings.
         idx_13f_funds (list[str], optional): The list of funds that have officially filed a 13F for this quarter.
     """
-    schedule_df = drop_superseded_filings(load_non_quarterly_data())
+    if schedule is None:
+        schedule = load_non_quarterly_data()
+    schedule_df = drop_superseded_filings(schedule, filings)
     schedule_df = schedule_df[schedule_df["Fund"].isin(funds_to_update)].set_index(
         ["Fund", "CUSIP"]
     )
@@ -215,7 +233,7 @@ def update_quarter_with_nq_filings(
     updated_df["Delta_Shares"] = coalesce(
         updated_df["Shares_schedule"] - coalesce(updated_df["Shares_13f"], 0),
         updated_df["Delta_Shares"],
-    )
+    ).astype("int64")
     # Value delta on a single price basis: subtracting the quarter-end 13F
     # value from the filing-date NQ value would count pure price drift as
     # traded value and could flip the buyer/seller signal.
@@ -233,18 +251,21 @@ def update_quarter_with_nq_filings(
         updated_df["Delta_Value_Num"],
     )
 
-    updated_df["Delta"] = updated_df.apply(
-        lambda row: (
-            "NEW"
-            if pd.isna(row["Shares_13f"]) or row["Shares_13f"] == 0
-            else "CLOSE"
-            if row["Shares_schedule"] == 0
-            else (row["Shares_schedule"] - row["Shares_13f"]) / row["Shares_13f"] * 100
-            if not pd.isna(row["Shares_schedule"])
-            else format_percentage(row["Delta"])
-        ),
-        axis=1,
-    )
+    updated_df["Delta"] = [
+        "NEW"
+        if pd.isna(held) or held == 0
+        else "CLOSE"
+        if reported == 0
+        else (reported - held) / held * 100
+        if not pd.isna(reported)
+        else format_percentage(delta)
+        for held, reported, delta in zip(
+            updated_df["Shares_13f"],
+            updated_df["Shares_schedule"],
+            updated_df["Delta"],
+            strict=True,
+        )
+    ]
 
     updated_df["Value_Num"] = coalesce(
         updated_df["Value_Num_schedule"], updated_df["Value_Num_13f"]

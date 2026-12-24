@@ -3,7 +3,7 @@ import os
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import TextIO
@@ -15,7 +15,7 @@ from app.utils.strings import VALUE_FORMAT_MAP, escape_csv_formula
 
 # Free-text columns that carry untrusted external strings (issuer/company names)
 # and so need CSV-formula-injection escaping before being written to disk.
-_CSV_TEXT_COLUMNS = ("Company", "Industry")
+_CSV_TEXT_COLUMNS = ("Company", "Industry", "Security", "Details")
 
 
 def escape_csv_text_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -33,7 +33,7 @@ def escape_csv_text_columns(df: pd.DataFrame) -> pd.DataFrame:
 def escape_csv_text_rows(rows: list[dict]) -> list[dict]:
     """
     Row-dict counterpart of ``escape_csv_text_columns``: formula-escapes the
-    free-text fields (Company / Industry) and leaves every other field as is.
+    free-text fields (``_CSV_TEXT_COLUMNS``) and leaves every other field as is.
     """
     return [
         {
@@ -115,7 +115,7 @@ def atomic_to_csv(df: pd.DataFrame, filepath: str | Path, **to_csv_kwargs) -> No
 def atomic_write_rows(
     filepath: str | Path,
     fieldnames: Sequence[str],
-    rows: list[dict],
+    rows: Iterable[dict],
     *,
     quote_all: bool = True,
 ) -> None:
@@ -146,6 +146,20 @@ def atomic_write_rows(
         writer.writerows(rows)
 
     _atomic_write(filepath, write, "utf-8")
+
+
+def write_performance_rows(path: str | Path, fields: Sequence[str], rows: Iterable[dict]) -> None:
+    """
+    Project performance rows onto the report schema and round floats to six decimals.
+    """
+
+    def cell(value: object) -> object:
+        """
+        Leave text and integers intact; the CSV writer emits None as a blank cell.
+        """
+        return round(value, 6) if isinstance(value, float) else value
+
+    atomic_write_rows(path, fields, ({key: cell(row.get(key)) for key in fields} for row in rows))
 
 
 def atomic_write_text(filepath: str | Path, text: str, encoding: str = "utf-8") -> None:
@@ -199,7 +213,6 @@ def format_value_series(series: pd.Series) -> pd.Series:
 
 def get_numeric_series(series: pd.Series) -> pd.Series:
     """
-    Vectorized version of get_numeric.
     Parses a formatted value series (e.g., '1.23B', '45.67M') back into a numeric series.
     """
     # Ensure we are working with strings, and replace 'N/A' with NaN
@@ -225,7 +238,6 @@ def get_numeric_series(series: pd.Series) -> pd.Series:
 
 def get_percentage_number_series(series: pd.Series) -> pd.Series:
     """
-    Vectorized version of get_percentage_number.
     Parses a formatted percentage string series (e.g., '12.3%', '<.01%') back into a numeric float series.
     """
     # Ensure we are working with strings and handle potential whitespace

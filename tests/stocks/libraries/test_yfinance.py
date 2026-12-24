@@ -155,7 +155,7 @@ class TestYFinance(unittest.TestCase):
         self.assertEqual(price, 150.0)
         mock_yf_ticker.assert_called_once_with("AAPL")
 
-    @patch("app.stocks.libraries.yfinance.yf.download")
+    @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
     @patch("app.stocks.libraries.yfinance.YFinance.get_current_price")
     def test_get_avg_price(self, mock_get_current, mock_download):
         """
@@ -178,7 +178,7 @@ class TestYFinance(unittest.TestCase):
         self.assertIsNone(price)
         mock_get_current.assert_not_called()
 
-    @patch("app.stocks.libraries.yfinance.yf.download")
+    @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
     @patch("app.stocks.libraries.yfinance.YFinance.get_current_price")
     def test_get_avg_price_uses_last_trading_day_for_non_trading_date(
         self, mock_get_current, mock_download
@@ -205,7 +205,7 @@ class TestYFinance(unittest.TestCase):
         self.assertLess(kwargs["start"], sunday)
         self.assertEqual(kwargs["end"], sunday + timedelta(days=1))
 
-    @patch("app.stocks.libraries.yfinance.yf.download")
+    @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
     def test_get_last_price_in_range_takes_the_last_bar(self, mock_download):
         """
         One download over (start, end] returns the average of the last bar inside it.
@@ -225,7 +225,7 @@ class TestYFinance(unittest.TestCase):
         self.assertEqual(kwargs["start"], start + timedelta(days=1))
         self.assertEqual(kwargs["end"], end + timedelta(days=1))
 
-    @patch("app.stocks.libraries.yfinance.yf.download")
+    @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
     def test_get_last_price_in_range_without_bars_is_none(self, mock_download):
         """
         An empty window returns None (after the international-suffix fallbacks).
@@ -271,6 +271,17 @@ class TestYFinance(unittest.TestCase):
         # The industry is reported separately: the AI prompt refines a sector into one.
         self.assertIsNone(stocks_info["AAPL"]["industry"])
         self.assertEqual(stocks_info["MSFT"]["industry"], "Software")
+
+    @patch("app.stocks.libraries.yfinance.yf.Ticker")
+    @patch("app.stocks.libraries.yfinance.yf.download")
+    def test_known_industry_still_needs_a_price_when_intraday_is_missing(self, download, ticker):
+        """
+        Avoiding a redundant profile must not prevent the fallback current price.
+        """
+        download.return_value = pd.DataFrame()
+        ticker.return_value.info = {"currentPrice": 55.0}
+        info = YFinance.get_stocks_info(["BRK.B"], known_industries={"BRK.B"})
+        self.assertEqual(info["BRK.B"]["price"], 55.0)
 
     def test_get_stocks_info_empty_list(self):
         """
@@ -363,11 +374,10 @@ class TestYFinance(unittest.TestCase):
 
         # Test avg price: BRK.B -> BRK-B
         df = pd.DataFrame({"High": [510.0], "Low": [490.0]}, index=[pd.Timestamp("2024-01-15")])
-        mock_download.return_value = df
+        mock_yf_ticker.reset_mock()
+        mock_instance.history.return_value = df
         YFinance.get_avg_price("BRK.B", date(2024, 1, 15))
-        # download is called with tickers='BRK-B'
-        args, kwargs = mock_download.call_args
-        self.assertEqual(kwargs["tickers"], "BRK-B")
+        mock_yf_ticker.assert_called_once_with("BRK-B")
 
         # Test get_stocks_info mapping
         columns = pd.MultiIndex.from_tuples([("BRK-B", "Close"), ("AAPL", "Close")])

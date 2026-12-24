@@ -4,25 +4,22 @@ import { defineConfig } from "vitest/config";
 import type { Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
-import Papa from "papaparse";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { randomUUID } from "node:crypto";
+import { readCsv, writePagesData } from "./scripts/pages-data.ts";
 
 import {
   buildFundSummaries,
   buildStockSummaries,
   fundEntityPage,
-  parseReportedValue,
   renderFundBody,
   renderStockBody,
   stockEntityPage,
-  type FundMeta,
-  type QuarterRow,
   type TrackPoint,
 } from "./src/lib/entityPages.ts";
 import { ABOUT_LAST_UPDATED, renderAboutBody } from "./src/lib/aboutContent.ts";
 import { ROUTES } from "./src/lib/routes.ts";
 import { FAQ_LAST_UPDATED, FAQ_META, FAQ_SECTIONS } from "./src/lib/faqContent.ts";
-import { latestUsableQuarter } from "./src/lib/quarters.ts";
 import {
   ABOUT_PAGE,
   FUNDS_PAGE,
@@ -67,61 +64,12 @@ if (
 const APP_VERSION: string = pkg.version;
 
 const DATABASE_DIR = path.resolve(import.meta.dirname, "../../database");
+const PAGES_BUILD = randomUUID();
 
 /** Latest date in a repo database/ CSV column; null when the file is absent. */
 function databaseDate(file: string, column: string): string | null {
   const csvPath = path.resolve(DATABASE_DIR, file);
   return existsSync(csvPath) ? latestCsvDate(readFileSync(csvPath, "utf-8"), column) : null;
-}
-
-function readCsv(file: string): Record<string, string>[] {
-  return Papa.parse<Record<string, string>>(readFileSync(file, "utf-8"), {
-    header: true,
-    skipEmptyLines: true,
-  }).data;
-}
-
-/** The newest quarter's per-fund rows plus the fund and company masters. */
-function loadLatestQuarter(): {
-  quarter: string;
-  rows: QuarterRow[];
-  funds: FundMeta[];
-  companies: Record<string, string>;
-} | null {
-  if (!existsSync(DATABASE_DIR)) return null;
-  const filings: Record<string, number> = {};
-  for (const name of readdirSync(DATABASE_DIR)) {
-    if (!/^\d{4}Q[1-4]$/.test(name)) continue;
-    filings[name] = readdirSync(path.resolve(DATABASE_DIR, name)).filter((f) =>
-      f.endsWith(".csv"),
-    ).length;
-  }
-  const quarter = latestUsableQuarter(filings);
-  if (!quarter) return null;
-  const quarterDir = path.resolve(DATABASE_DIR, quarter);
-  const rows = readdirSync(quarterDir)
-    .filter((name) => name.endsWith(".csv"))
-    .flatMap((name) =>
-      readCsv(path.resolve(quarterDir, name)).map((r) => ({
-        // Same mapping as fileNameToFundName (lib/data/funds.ts imports browser fetch code).
-        fund: name.slice(0, -".csv".length).replace(/_/g, " "),
-        ticker: r.Ticker ?? "",
-        company: r.Company ?? "",
-        value: parseReportedValue(r.Value ?? ""),
-        portfolioPct: Number.parseFloat(r["Portfolio%"] ?? "") || 0,
-        delta: r.Delta ?? "",
-      })),
-    );
-  const funds = readCsv(path.resolve(DATABASE_DIR, "hedge_funds.csv")).map((r) => ({
-    fund: r.Fund ?? "",
-    manager: r.Manager ?? "",
-    denomination: r.Denomination ?? "",
-  }));
-  const companies: Record<string, string> = {};
-  for (const r of readCsv(path.resolve(DATABASE_DIR, "stocks.csv"))) {
-    if (r.Ticker && r.Company && !companies[r.Ticker]) companies[r.Ticker] = r.Company;
-  }
-  return { quarter, rows, funds, companies };
 }
 
 /** Each fund's quarterly track record from fund_performance.csv, oldest first. */
@@ -159,6 +107,19 @@ function directory(heading: string, pages: readonly PublicPage[]): string {
 }
 
 /**
+ * Names the deployment in the page rather than in the bundle, so a deploy that only brings new
+ * data keeps every script's file name and an open tab can still load the pages it has not visited.
+ */
+function pagesBuildTag(enabled: boolean): Plugin {
+  return {
+    name: "pages-build-tag",
+    apply: "build",
+    transformIndexHtml: () =>
+      enabled ? [{ tag: "meta", attrs: { name: "pages-build", content: PAGES_BUILD } }] : [],
+  };
+}
+
+/**
  * Pre-renders every public route for crawlers that don't run JavaScript: one
  * flat HTML file per route with its own head (title, description, canonical,
  * Open Graph, JSON-LD) and a static body the SPA replaces on mount — the full
@@ -181,7 +142,9 @@ function staticSeo(enabled: boolean): Plugin {
         writeFileSync(file, html);
       };
 
-      const data = loadLatestQuarter();
+      const data = existsSync(DATABASE_DIR)
+        ? writePagesData(DATABASE_DIR, distDir, PAGES_BUILD)
+        : null;
       const stockPages: PublicPage[] = [];
       const fundPages: PublicPage[] = [];
       if (data) {
@@ -392,7 +355,12 @@ export default defineConfig(({ mode }) => ({
     },
   },
   publicDir: "public",
-  plugins: [react(), preloadLatinFont(), staticSeo(mode === "gh-pages")],
+  plugins: [
+    react(),
+    preloadLatinFont(),
+    pagesBuildTag(mode === "gh-pages"),
+    staticSeo(mode === "gh-pages"),
+  ],
   build: {
     rollupOptions: {
       output: {

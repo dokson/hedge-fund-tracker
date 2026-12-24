@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.run_typechecks import (  # noqa: E402
+from scripts.run_typechecks import (
     _pipenv_candidates,
     _project_python_version,
 )

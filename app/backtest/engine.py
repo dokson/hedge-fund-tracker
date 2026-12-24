@@ -2,22 +2,17 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import lru_cache, partial
 
 import pandas as pd
 
+from app.analysis import stocks
 from app.analysis.smart_scores import score_core
-from app.analysis.stocks import (
-    _aggregate_stock_data,
-    _calculate_derived_metrics,
-    _calculate_fund_level_flags,
-    aggregate_quarter_by_fund,
-)
 from app.backtest.filing_prices import filing_implied_prices, latest_filing_price
 from app.backtest.price_cache import PriceCache
 from app.backtest.strategies import DEFAULT_TOP_N, STRATEGIES, StrategySpec, select_screen
 from app.database import count_funds_in_quarter, get_all_quarters, load_quarterly_data
 from app.utils.logger import get_logger, log_safe
-from app.utils.pd import get_numeric_series, get_percentage_number_series
 from app.utils.strings import get_quarter_date
 
 logger = get_logger(__name__)
@@ -41,18 +36,11 @@ BENCHMARKS: list[Benchmark] = [Benchmark("SPY", "S&P 500"), Benchmark("QQQ", "Na
 
 def _prepare_quarter_pit(quarter: str) -> pd.DataFrame:
     """
-    Build the point-in-time stock-level analysis frame for a quarter.
-
-    Mirrors the production aggregation but deliberately omits the non-quarterly
-    (13D/G, Form 4) merge that ``get_quarter_data`` applies to the latest quarter
-    — a backtest must only see data known at filing time.
+    Analyze only the filed 13Fs: merging later disclosures would introduce look-ahead bias.
     """
     df = load_quarterly_data(quarter)
-    df["Delta_Value_Num"] = get_numeric_series(df["Delta_Value"])
-    df["Value_Num"] = get_numeric_series(df["Value"])
-    df["Portfolio_Pct"] = get_percentage_number_series(df["Portfolio%"])
-    df_fund = _calculate_fund_level_flags(aggregate_quarter_by_fund(df))
-    return _calculate_derived_metrics(_aggregate_stock_data(df_fund))
+    stocks.prepare_numeric_holdings(df)
+    return stocks.aggregate_stock_level(stocks.aggregate_quarter_by_fund(df))
 
 
 def min_holders_for_quarter(
@@ -191,11 +179,12 @@ def run_backtest(
     cumulative return; strategy rows also carry stock count, excess vs the anchor
     benchmark, and turnover. Dependencies are injectable for testing.
     """
-    if price_fn is None or last_price_fn is None:
-        cache = PriceCache()
-        price_fn = price_fn or cache.get
-        last_price_fn = last_price_fn or cache.last_in_range
-    price = price_fn
+    cache = PriceCache() if price_fn is None or last_price_fn is None else None
+    if last_price_fn is None:
+        assert cache is not None
+        last_price_fn = cache.last_in_range
+    analysis_for = lru_cache(maxsize=1)(analysis_fn or _prepare_quarter_pit)
+    count_for = lru_cache(maxsize=1)(fund_count_fn or count_funds_in_quarter)
     filing_prices = filing_price_fn or filing_implied_prices
     resolved_as_of = as_of or date.today()
     resolved_quarters = quarters if quarters is not None else sorted(get_all_quarters())
@@ -212,6 +201,12 @@ def run_backtest(
         exit_date = quarter_entry_date(quarter_out)
         if exit_date > resolved_as_of:
             continue  # window not yet consolidated
+
+        if price_fn is None:
+            assert cache is not None
+            price = partial(cache.get, window_end=exit_date)
+        else:
+            price = price_fn
 
         common = {
             "quarter_in": quarter_in,
@@ -247,10 +242,10 @@ def run_backtest(
         anchor_ret = bench_ret.get(anchor) if anchor else None
         for spec in strategies:
             threshold = min_holders_for_quarter(
-                quarter_in, divisor=spec.min_holders_divisor, fund_count_fn=fund_count_fn
+                quarter_in, divisor=spec.min_holders_divisor, fund_count_fn=count_for
             )
             screen = build_screen(
-                quarter_in, spec, threshold=threshold, analysis_fn=analysis_fn, top_n=top_n
+                quarter_in, spec, threshold=threshold, analysis_fn=analysis_for, top_n=top_n
             )
             window = _window_return(
                 screen,
