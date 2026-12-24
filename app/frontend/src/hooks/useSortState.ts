@@ -1,6 +1,5 @@
-import { useCallback } from "react";
+import { startTransition, useCallback, useEffect, useRef } from "react";
 
-import type { ColumnSort } from "@/components/ui/ColumnHeader";
 import { useResearchState } from "@/hooks/useResearchState";
 
 export type SortDir = "asc" | "desc";
@@ -19,24 +18,26 @@ export function useSortState<K extends string>(
     { key: defaultKey, dir: defaultDir },
   );
 
+  // The last order asked for: during the transition below the rendered one is still the old one.
+  const asked = useRef(sort);
+  useEffect(() => {
+    asked.current = sort;
+  }, [sort]);
+
+  /** Sorts by a column and returns the direction it will have, for the announcement. */
   const toggleSort = useCallback(
-    (key: K) => {
-      setSortState((prev) =>
-        prev.key === key
-          ? { key, dir: prev.dir === "desc" ? "asc" : "desc" }
-          : { key, dir: "desc" },
-      );
+    (key: K): SortDir => {
+      const { key: current, dir } = asked.current;
+      const next: SortDir = current === key && dir === "desc" ? "asc" : "desc";
+      asked.current = { key, dir: next };
+      // A transition: redrawing a table of hundreds of rows yields to the next click or key.
+      startTransition(() => setSortState({ key, dir: next }));
+      return next;
     },
     [setSortState],
   );
 
   const setSort = useCallback((key: K, dir: SortDir) => setSortState({ key, dir }), [setSortState]);
 
-  const columnSort = (key: K): ColumnSort => ({
-    active: sort.key === key,
-    direction: sort.dir,
-    onToggle: () => toggleSort(key),
-  });
-
-  return { sortKey: sort.key, sortDir: sort.dir, toggleSort, setSort, columnSort };
+  return { sortKey: sort.key, sortDir: sort.dir, toggleSort, setSort };
 }

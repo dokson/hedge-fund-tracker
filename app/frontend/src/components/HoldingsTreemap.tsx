@@ -120,14 +120,14 @@ function TreemapTooltip({
           <div className="flex items-center gap-3">
             <span className="text-sm font-semibold">{item.name}</span>
             <span
-              className={`ml-auto inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums ${deltaTone}`}
+              className={`ml-auto inline-flex items-center gap-1 text-[0.6875rem] font-semibold tabular-nums ${deltaTone}`}
             >
               <DeltaIcon className="h-3 w-3" aria-hidden="true" />
               {deltaLabel}
             </span>
           </div>
           {item.company && item.company !== item.name && (
-            <div className="mt-0.5 text-[11px] text-muted-foreground break-words">
+            <div className="mt-0.5 text-[0.6875rem] text-muted-foreground break-words">
               {item.company}
             </div>
           )}
@@ -293,6 +293,8 @@ export function HoldingsTreemap({
             (highlightNames != null && !highlightNames.has(item.name));
           const bgColor = getDeltaColor(item.deltaPct, item.delta);
           const showValue = h >= 40;
+          const value =
+            displayMode === "pct" ? formatTreemapPct(item.value) : formatTreemapValue(item.value);
           const label = containerPx
             ? treemapLabel(item.name, (w / 100) * containerPx, h, showValue)
             : null;
@@ -301,7 +303,8 @@ export function HoldingsTreemap({
             <button
               type="button"
               key={item.name}
-              aria-label={item.name}
+              // The value too: a tile prints it when it fits, and small tiles print nothing.
+              aria-label={`${item.name} ${value}`}
               aria-describedby={tip?.item.name === item.name ? tooltipId : undefined}
               aria-pressed={selectable ? isSelected : undefined}
               // Focus in the text colour: the blue ring fell to 1.2:1 on the strongest washes.
@@ -341,7 +344,8 @@ export function HoldingsTreemap({
             >
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 transition-[opacity,filter] duration-[120ms]"
+                // The wash is the change itself, so forced colors keep it (text has its plate).
+                className="pointer-events-none absolute inset-0 transition-[opacity,filter] duration-[120ms] forced-color-adjust-none"
                 style={{
                   backgroundColor: bgColor,
                   opacity: isHovered ? 1 : isDimmed ? 0.25 : hoveredTicker ? 0.7 : 1,
@@ -362,10 +366,8 @@ export function HoldingsTreemap({
                 // delta tints the muted tone is 1.9:1 and even foreground at
                 // 80% is 3.6:1. At 100% the worst tile is 4.65:1. Size and
                 // weight carry the hierarchy instead.
-                <span className="relative mt-0.5 text-[11px] leading-tight text-foreground">
-                  {displayMode === "pct"
-                    ? formatTreemapPct(item.value)
-                    : formatTreemapValue(item.value)}
+                <span className="relative mt-0.5 text-[0.6875rem] leading-tight text-foreground">
+                  {value}
                 </span>
               )}
             </button>

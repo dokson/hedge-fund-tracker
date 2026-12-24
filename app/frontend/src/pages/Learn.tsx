@@ -155,7 +155,7 @@ function FaqSectionBlock({
                       Q{n.toString().padStart(2, "0")}
                     </span>
                     <span className="sr-only">Question {n}</span>
-                    <span className="text-[13px] text-foreground">{item.question}</span>
+                    <span className="text-[0.8125rem] text-foreground">{item.question}</span>
                   </span>
                 </AccordionTrigger>
                 <AccordionContent>

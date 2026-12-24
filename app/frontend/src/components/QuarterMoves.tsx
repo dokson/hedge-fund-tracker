@@ -89,7 +89,7 @@ function MovesPanel({
                   aria-pressed={isActive}
                   onClick={() => onToggle(k.key)}
                   className={cn(
-                    "flex min-h-7 w-full items-center gap-1.5 rounded-sm text-left text-[13px] font-semibold underline-offset-2 hover:underline",
+                    "flex min-h-7 w-full items-center gap-1.5 rounded-sm text-left text-[0.8125rem] font-semibold underline-offset-2 hover:underline",
                     TONE[k.tone].text,
                   )}
                   title={`Show only ${k.label.toLowerCase()} in the table`}

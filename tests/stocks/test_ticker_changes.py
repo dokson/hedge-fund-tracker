@@ -560,6 +560,47 @@ class TestApplyTickerChanges(unittest.TestCase):
             "BTAI", "BTAIQ", new_company="Bioxcel Therapeutics Inc", new_industry="Biotechnology"
         )
 
+    @patch(f"{_MODULE}.resolve_industry", return_value="Shell Companies")
+    @patch(f"{_MODULE}.update_ticker", return_value=1)
+    @patch(f"{_MODULE}.YFinance")
+    @patch(f"{_MODULE}.load_stocks")
+    @patch(f"{_MODULE}.Nasdaq")
+    def test_a_renamed_company_is_renamed_on_every_line(
+        self, mock_nasdaq, mock_stocks, mock_yf, mock_update, _industry, mock_figi
+    ):
+        """
+        Two SPAC names share most of their words, and a warrant's feed name ends in "Warrant".
+        """
+        mock_figi.get_ticker.return_value = None
+        mock_yf.get_company.return_value = None
+        mock_nasdaq.get_symbol_changes.return_value = [
+            {"oldSymbol": "MBAV", "newSymbol": "VLOS", "companyName": "Velos Acquisition I Corp"},
+            {
+                "oldSymbol": "MBAVW",
+                "newSymbol": "VLOSW",
+                "companyName": "Velos Acquisition I Corp. Warrant",
+            },
+        ]
+        mock_stocks.return_value = _stocks_df(
+            [
+                ("C1", "MBAV", "M3Brigade Acquisition V Corp"),
+                ("C2", "MBAVW", "M3Brigade Acquisition V Corp"),
+            ]
+        )
+
+        apply_ticker_changes()
+
+        names = {call.args[1]: call.kwargs["new_company"] for call in mock_update.call_args_list}
+        self.assertEqual(
+            names, {"VLOS": "Velos Acquisition I Corp", "VLOSW": "Velos Acquisition I Corp"}
+        )
+
+        with self.subTest("one that cannot be written does not stop the other"):
+            mock_update.side_effect = [OSError("locked"), 1]
+            result = apply_ticker_changes()
+            self.assertEqual([c["new"] for c in result["applied"]], ["VLOSW"])
+            self.assertEqual([c["newSymbol"] for c in result["skipped"]], ["VLOS"])
+
     @patch(f"{_MODULE}.update_ticker")
     @patch(f"{_MODULE}.YFinance")
     @patch(f"{_MODULE}.load_stocks")

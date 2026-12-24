@@ -13,7 +13,11 @@ const { useQuarterAnalysisMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/dataService", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/dataService")>()),
-  getStocks: vi.fn<() => Promise<Stock[]>>(async () => []),
+  getStocks: vi.fn<() => Promise<Stock[]>>(async () => [
+    { cusip: "000000001", ticker: "AAA", company: "Alpha Co" },
+  ]),
+  getDelistedStocks: async () => new Map(),
+  getEnrichedNQFilings: async () => [],
   runStockAnalysis: vi.fn<() => Promise<FundTickerHolding[]>>(async () => []),
 }));
 

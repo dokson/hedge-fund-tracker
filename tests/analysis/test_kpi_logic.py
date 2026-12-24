@@ -72,6 +72,12 @@ class TestKPILogic(unittest.TestCase):
                 },
             ]
         )
+        for stock, position in (
+            ("Stock_Shares", "Shares"),
+            ("Stock_Delta_Value", "Delta_Value"),
+            ("Stock_Pct", "Portfolio_Pct"),
+        ):
+            self.df_fund[stock] = self.df_fund[position]
 
     def test_kpi_calculations(self):
         """

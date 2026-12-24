@@ -178,7 +178,7 @@ class TestPriceFetcherMetrics(unittest.TestCase):
     @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
     def test_historical_rate_limits_reach_the_fetcher(self, history, _sleep):
         """
-        A rate limit on the original symbol or a suffix counts once after retries.
+        A rate limit on the original symbol or its other spelling counts once after retries.
         """
         import pandas as pd
 
@@ -197,7 +197,7 @@ class TestPriceFetcherMetrics(unittest.TestCase):
                     )
                     history.side_effect = outcomes * 3
                     limited = _sample("hft_price_rate_limited_total", "YFinance")
-                    self.assertIsNone(lookup("AAA", *args))
+                    self.assertIsNone(lookup("QXOPB", *args))
                     self.assertEqual(
                         _sample("hft_price_rate_limited_total", "YFinance"), limited + 1
                     )

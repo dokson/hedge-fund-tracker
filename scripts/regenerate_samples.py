@@ -31,7 +31,6 @@ import contextlib  # noqa: E402
 from app.ai.agent import AnalystAgent  # noqa: E402
 from app.ai.clients.google_client import GoogleAIClient  # noqa: E402
 from app.database import get_last_quarter, get_most_recent_quarter  # noqa: E402
-from app.stocks.price_fetcher import PriceFetcher  # noqa: E402
 
 RANKING_TOP_N = 10
 MODEL_ID = GoogleAIClient.DEFAULT_MODEL
@@ -111,17 +110,10 @@ def regenerate_due_diligence(ticker: str) -> None:
     if not analysis:
         raise RuntimeError(f"No analysis produced for {ticker}.")
 
-    # The chart on the sample page has no backend to call, so the 5y weekly
-    # OHLC series is baked in from the same fetcher the /history endpoint uses.
-    price_history = PriceFetcher.get_history(ticker, "5y")
-    if not price_history:
-        raise RuntimeError(f"No price history for {ticker}.")
-
     payload = {
         "quarter": quarter,
         "generated_at": date.today().isoformat(),
         **analysis,
-        "price_history": price_history,
     }
     SAMPLE_DD_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8", newline="\n")
     print(f"✅ Wrote {SAMPLE_DD_PATH.relative_to(ROOT)} ({analysis.get('ticker')})")

@@ -45,6 +45,9 @@ _CANDIDATE_TRUE_MOVE_BAND = (0.6, 1.7)
 # loose; what it has to catch is the factor no holder's share count followed.
 _CONFIRMATION_BAND = (0.8, 1.25)
 
+# A price this many times higher or lower than last quarter is worth a split lookup.
+_EXTREME_FACTOR = 3.0
+
 # Seconds between provider lookups. Yahoo throttles bulk sweeps and answers a
 # throttled sweep with empty data rather than an error.
 PROVIDER_PACING_SECONDS = 1.2
@@ -82,8 +85,7 @@ def _split_factor(holdings: pd.DataFrame) -> float | None:
     factor = snap_to_simple_ratio(
         float(np.exp(np.log(cluster).mean())), tolerance=_AGREEMENT_TOLERANCE
     )
-    price_ratio = float(np.median(holdings["price"] / holdings["price_previous"]))
-    true_move = price_ratio * factor
+    true_move = _price_ratio(holdings) * factor
     if not _TRUE_MOVE_BAND[0] < true_move < _TRUE_MOVE_BAND[1]:
         return None
 
@@ -120,16 +122,27 @@ def _prepare(positions: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def _price_ratio(holdings: pd.DataFrame) -> float:
+    """
+    The security's filed price over the previous quarter's.
+    """
+    return float(np.median(holdings["price"] / holdings["price_previous"]))
+
+
 def _is_candidate(holdings: pd.DataFrame) -> bool:
     """
     True when some holder's share count moved far enough, against a price that
-    moved the opposite way, for a split to be worth ruling out.
+    moved the opposite way, for a split to be worth ruling out. A price several times
+    higher or lower is always worth the question: a holder that also traded, or a stock
+    that fell while it reverse split, hides the opposite moves.
     """
     moved = holdings[(holdings["ratio"] <= _DEADBAND[0]) | (holdings["ratio"] >= _DEADBAND[1])]
     if moved.empty:
         return False
 
-    price_ratio = float(np.median(holdings["price"] / holdings["price_previous"]))
+    price_ratio = _price_ratio(holdings)
+    if not 1 / _EXTREME_FACTOR < price_ratio < _EXTREME_FACTOR:
+        return True
     true_moves = price_ratio * moved["ratio"]
     low, high = _CANDIDATE_TRUE_MOVE_BAND
     return bool(((true_moves > low) & (true_moves < high)).any())
@@ -138,10 +151,16 @@ def _is_candidate(holdings: pd.DataFrame) -> bool:
 def _is_confirmed(holdings: pd.DataFrame, factor: float) -> bool:
     """
     True when the filed share counts really moved by the factor the provider
-    reports, which rejects spinoff basis adjustments and stock dividends.
+    reports, which rejects spinoff basis adjustments and stock dividends. Those only
+    ever lower the price, so for a deep reverse split it is enough that the filed price rose
+    with it: a lone holder's trades can hide it in the share count.
     """
     if _DEADBAND[0] < factor < _DEADBAND[1]:
         return False
+    if factor < 1 / _EXTREME_FACTOR:
+        price = _price_ratio(holdings)
+        if abs(np.log(price * factor)) < abs(np.log(price)):
+            return True
     agreement = float(np.median(holdings["ratio"])) / factor
     return _CONFIRMATION_BAND[0] <= agreement <= _CONFIRMATION_BAND[1]
 

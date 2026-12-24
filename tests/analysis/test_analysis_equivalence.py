@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from app.analysis.smart_scores import _components
 from app.analysis.stocks import aggregate_stock_level
 
 _FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "analysis_golden.json"
@@ -37,6 +38,13 @@ _COLUMN_MAP = {
     "Ownership_Delta_Avg": "ownershipDeltaAvg",
     "Avg_Fund_Concentration": "fundConcentrationAvg",
     "Delta": "delta",
+    "Stock_Holder_Count": "stockHolderCount",
+    "Stock_Buyer_Count": "stockBuyerCount",
+    "Stock_Seller_Count": "stockSellerCount",
+    "Stock_Weight": "stockWeight",
+    "Breadth_Score": "scoreBreadth",
+    "Momentum_Score": "scoreMomentum",
+    "Conviction_Score": "scoreConviction",
 }
 
 
@@ -48,6 +56,7 @@ class TestAnalysisEquivalence(unittest.TestCase):
         data = json.loads(_FIXTURE.read_text(encoding="utf-8"))
         self.expected = data["expected"]
         result = aggregate_stock_level(pd.DataFrame(data["input"]))
+        result = result.assign(**_components(result))
         self.by_ticker = {row["Ticker"]: row for _, row in result.iterrows()}
 
     def test_tickers_match(self):
@@ -61,7 +70,9 @@ class TestAnalysisEquivalence(unittest.TestCase):
             for py_col, key in _COLUMN_MAP.items():
                 with self.subTest(ticker=ticker, metric=key):
                     actual = row[py_col]
-                    if expected[key] == "Infinity":
+                    if expected[key] is None:
+                        self.assertTrue(math.isnan(actual))
+                    elif expected[key] == "Infinity":
                         self.assertTrue(math.isinf(actual))
                     else:
                         self.assertAlmostEqual(float(actual), expected[key], places=4)

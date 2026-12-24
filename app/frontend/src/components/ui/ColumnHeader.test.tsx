@@ -2,36 +2,42 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ColumnHeader } from "./ColumnHeader";
+import { useSortState } from "@/hooks/useSortState";
 import { APP_STATUS_ID } from "@/lib/announce";
 
-function renderHeader(active: boolean, direction: "asc" | "desc") {
-  render(
+function SortedTable() {
+  const { sortKey, sortDir, toggleSort } = useSortState<"value" | "name">("name");
+  return (
     <>
       <div id={APP_STATUS_ID} role="status" />
       <table>
         <thead>
           <tr>
-            <ColumnHeader label="Value" sort={{ active, direction, onToggle: () => {} }} />
+            <ColumnHeader
+              label="Value"
+              sort={{
+                active: sortKey === "value",
+                direction: sortDir,
+                onToggle: () => toggleSort("value"),
+              }}
+            />
           </tr>
         </thead>
       </table>
-    </>,
+    </>
   );
 }
 
 describe("ColumnHeader sort announcement", () => {
   afterEach(() => vi.useRealTimers());
 
-  it.each([
-    { active: true, direction: "desc", next: /ascending/ },
-    { active: false, direction: "asc", next: /descending/ },
-  ] as const)("announces $next after a click (active: $active)", ({ active, direction, next }) => {
+  it("announces the order each click leads to: descending first, then ascending", () => {
     vi.useFakeTimers();
-    renderHeader(active, direction);
-    fireEvent.click(screen.getByRole("button", { name: "Value" }));
-    vi.runAllTimers();
-    const spoken = screen.getByRole("status").textContent ?? "";
-    expect(spoken).toMatch(/Value/);
-    expect(spoken).toMatch(next);
+    render(<SortedTable />);
+    for (const next of [/Value.*descending/, /Value.*ascending/]) {
+      fireEvent.click(screen.getByRole("button", { name: "Value" }));
+      vi.runAllTimers();
+      expect(screen.getByRole("status").textContent).toMatch(next);
+    }
   });
 });

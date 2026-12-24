@@ -75,6 +75,7 @@ function stock(
     ownershipDeltaAvg: 10,
     fundConcentrationAvg: 1,
     delta: 10,
+    scoreInputs: null,
     smartScore,
     ...overrides,
   };

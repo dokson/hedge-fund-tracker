@@ -23,6 +23,9 @@ from app.utils.strings import escape_csv_formula
 logger = get_logger(__name__)
 
 
+STOCK_COLUMNS = ["CUSIP", "Ticker", "Company", "Industry", "Listing"]
+
+
 def _write_rows(
     path: Path,
     fieldnames: Sequence[str],
@@ -55,6 +58,7 @@ __all__ = [
     "update_non_quarterly_filings",
     "update_quarterly_filings",
     "update_ticker",
+    "save_listings",
     "update_ticker_for_cusip",
 ]
 
@@ -87,14 +91,15 @@ def _load_stocks_cached(filepath: str, _mtime_ns: int, _size: int) -> pd.DataFra
     tick. Callers receive copies (see load_stocks).
     """
     df = pd.read_csv(filepath, dtype=str, keep_default_na=False)
-    if "Industry" not in df.columns:
-        df["Industry"] = ""
+    for column in STOCK_COLUMNS[3:]:
+        if column not in df.columns:
+            df[column] = ""
     return df.set_index("CUSIP")
 
 
 def load_stocks(filepath: str | None = None) -> pd.DataFrame:
     """
-    Loads the stock master data (CUSIP, Ticker, Company, Industry) from the CSV file.
+    Loads the stock master data (see ``STOCK_COLUMNS``) from the CSV file.
 
     The parse is cached and invalidated by the file's modification time, so the
     repeated reads inside aggregation loops don't re-parse the CSV each call. A
@@ -102,7 +107,7 @@ def load_stocks(filepath: str | None = None) -> pd.DataFrame:
 
     The Sector is intentionally not stored here — it is derivable by joining the
     `Industry` column against `database/sector_hierarchy.csv`. Legacy CSVs missing
-    the Industry column are backfilled with empty strings so callers always see
+    the Industry or Listing column are backfilled with empty strings so callers always see
     the full schema.
     """
     if filepath is None:
@@ -177,17 +182,29 @@ def save_stock(
             # A headerless first row would be parsed as the header by every
             # subsequent read, poisoning the whole file.
             write_header = not stocks_path.exists() or stocks_path.stat().st_size == 0
+            columns = STOCK_COLUMNS
+            if not write_header:
+                # An older database can lack a column: a longer row would make it unreadable.
+                with stocks_path.open(newline="", encoding="utf-8") as stocks_file:
+                    columns = next(csv.reader(stocks_file))
             with stocks_path.open("a", newline="", encoding="utf-8") as stocks_file:
-                writer = csv.writer(stocks_file, quoting=csv.QUOTE_ALL, lineterminator="\n")
+                writer = csv.DictWriter(
+                    stocks_file,
+                    columns,
+                    extrasaction="ignore",
+                    quoting=csv.QUOTE_ALL,
+                    lineterminator="\n",
+                )
                 if write_header:
-                    writer.writerow(["CUSIP", "Ticker", "Company", "Industry"])
+                    writer.writeheader()
+                # Listing stays blank: the next delisting check fills in where it trades.
                 writer.writerow(
-                    [
-                        cusip.strip(),
-                        ticker.strip(),
-                        escape_csv_formula(company.strip()),
-                        escape_csv_formula(industry.strip()),
-                    ]
+                    {
+                        "CUSIP": cusip.strip(),
+                        "Ticker": ticker.strip(),
+                        "Company": escape_csv_formula(company.strip()),
+                        "Industry": escape_csv_formula(industry.strip()),
+                    }
                 )
     except Exception:
         logger.error("An error occurred while writing to '%s'", _db.STOCKS_FILE, exc_info=True)
@@ -279,6 +296,21 @@ def clean_stocks(filepath: str | None = None) -> None:
 
     except Exception:
         logger.error("An error occurred while removing orphan CUSIPs", exc_info=True)
+
+
+def save_listings(listings: dict[str, str]) -> None:
+    """
+    Sets the ``Listing`` of every row: where its ticker trades today, as TradingView spells it
+    ("NYSE:DOW"), because its chart can show another company when given the ticker alone. Blank
+    for a ticker without a known market.
+    """
+    from app.utils.pd import atomic_to_csv
+
+    path = Path(_db.DB_FOLDER) / _db.STOCKS_FILE
+    with stocks_lock():
+        df = pd.read_csv(path, dtype=str, keep_default_na=False)
+        df["Listing"] = df["Ticker"].map(listings).fillna("")
+        atomic_to_csv(df[STOCK_COLUMNS], path, index=False, quoting=csv.QUOTE_ALL)
 
 
 def sort_stocks(filepath: str | None = None) -> None:
@@ -410,51 +442,46 @@ def _retick(
     new_industry: str | None = None,
 ) -> int:
     """
-    Rewrite matching master rows in one lock scope, then cascade just those CUSIPs.
+    Rename the matching rows' ticker everywhere, the master file last: a file that cannot be
+    written raises with the old ticker still there, so the same call can finish it.
     """
+    from app.backtest.price_cache import forget_prices
     from app.stocks.utils.identifiers import normalize_company_name
 
     stocks_path = Path(_db.DB_FOLDER) / _db.STOCKS_FILE
     company = normalize_company_name(new_company) if new_company else None
-    cusips = []
+    with stocks_path.open(encoding="utf-8", newline="") as f:
+        matching = [row for row in csv.DictReader(f) if row[column] == old]
+    if not matching:
+        logger.error("No stock with %s '%s'", column, log_safe(old))
+        return 0
+    for row in matching:
+        logger.info(
+            "  - CUSIP: %s, Company: %s, Old Ticker: %s -> New Ticker: %s",
+            log_safe(row["CUSIP"]),
+            log_safe(row["Company"]),
+            log_safe(row["Ticker"]),
+            log_safe(new_ticker),
+        )
+
+    cusips = [row["CUSIP"] for row in matching]
+    update_quarterly_filings(cusips, new_ticker)
+    update_non_quarterly_filings(cusips, new_ticker)
+
     with stocks_lock():
         with stocks_path.open(encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
             fieldnames = reader.fieldnames or []
             rows = list(reader)
-
         for row in rows:
-            if row[column] != old:
-                continue
-            cusips.append(row["CUSIP"])
-            if column == "Ticker":
-                logger.info(
-                    "  - CUSIP: %s, Company: %s", log_safe(row["CUSIP"]), log_safe(row["Company"])
-                )
-            else:
-                logger.info(
-                    "  - CUSIP: %s, Company: %s, Old Ticker: %s -> New Ticker: %s",
-                    log_safe(old),
-                    log_safe(row["Company"]),
-                    log_safe(row["Ticker"]),
-                    log_safe(new_ticker),
-                )
-            row["Ticker"] = new_ticker
-            if company:
-                row["Company"] = company
-            if new_industry:
-                row["Industry"] = new_industry
-
-        if not cusips:
-            if column == "Ticker":
-                logger.error("No stocks found with ticker '%s'", log_safe(old))
-            else:
-                logger.error("CUSIP '%s' not found in %s", log_safe(old), _db.STOCKS_FILE)
-            return 0
+            if row["CUSIP"] in cusips:
+                row["Ticker"] = new_ticker
+                row["Company"] = company or row["Company"]
+                row["Industry"] = new_industry or row["Industry"]
+                if "Listing" in row:
+                    row["Listing"] = ""
+        forget_prices({row["Ticker"] for row in matching} | {new_ticker})
         _write_rows(stocks_path, fieldnames, rows)
-
-    update_quarterly_filings(cusips, new_ticker)
-    update_non_quarterly_filings(cusips, new_ticker)
     return len(cusips)
 
 
@@ -474,4 +501,6 @@ def update_ticker(
     """
     Rename every CUSIP using a ticker and return the number of master rows updated.
     """
-    return _retick("Ticker", old_ticker, new_ticker, new_company, new_industry)
+    return _retick(
+        "Ticker", old_ticker, new_ticker, new_company, new_industry
+    )

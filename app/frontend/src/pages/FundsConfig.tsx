@@ -382,7 +382,7 @@ export default function FundsConfig() {
       )}
 
       <Tabs defaultValue="active">
-        <TabsList>
+        <TabsList aria-label="Fund lists">
           <TabsTrigger value="active">
             Active Funds{" "}
             <span className="ml-1 text-muted-foreground tabular-nums">{funds.length}</span>
@@ -592,7 +592,7 @@ export default function FundsConfig() {
                                   {f.manager}
                                 </td>
                                 <td
-                                  className="p-3 text-muted-foreground text-xs max-w-[250px] truncate cursor-pointer"
+                                  className="p-3 text-muted-foreground text-xs max-w-[15.625rem] truncate cursor-pointer"
                                   onClick={() => navigate(fundPath(f.fund))}
                                 >
                                   {f.denomination}
@@ -600,14 +600,14 @@ export default function FundsConfig() {
                                 <td className="p-3">
                                   <CikLink cik={f.cik} />
                                 </td>
-                                <td className="p-3 font-mono text-xs text-muted-foreground max-w-[150px] truncate">
+                                <td className="p-3 font-mono text-xs text-muted-foreground max-w-[9.375rem] truncate">
                                   {f.ciks || "—"}
                                 </td>
                                 <td className="p-3">
                                   {f.url ? (
                                     <TextLink
                                       href={f.url}
-                                      className="text-xs max-w-[180px] truncate"
+                                      className="text-xs max-w-[11.25rem] truncate"
                                     >
                                       {f.url.replace(/^https?:\/\/(www\.)?/, "")}{" "}
                                       <ExternalLink
@@ -842,20 +842,20 @@ export default function FundsConfig() {
                               <>
                                 <td className="p-3 font-medium">{f.fund}</td>
                                 <td className="p-3 text-muted-foreground">{f.manager}</td>
-                                <td className="p-3 text-muted-foreground text-xs max-w-[200px] truncate">
+                                <td className="p-3 text-muted-foreground text-xs max-w-[12.5rem] truncate">
                                   {f.denomination}
                                 </td>
                                 <td className="p-3">
                                   <CikLink cik={f.cik} />
                                 </td>
-                                <td className="p-3 font-mono text-xs text-muted-foreground max-w-[150px] truncate">
+                                <td className="p-3 font-mono text-xs text-muted-foreground max-w-[9.375rem] truncate">
                                   {f.ciks || "—"}
                                 </td>
                                 <td className="p-3">
                                   {f.url ? (
                                     <TextLink
                                       href={f.url}
-                                      className="text-xs max-w-[180px] truncate"
+                                      className="text-xs max-w-[11.25rem] truncate"
                                     >
                                       {f.url.replace(/^https?:\/\/(www\.)?/, "")}{" "}
                                       <ExternalLink

@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router";
 
+import { APP_STATUS_ID } from "@/lib/announce";
+
 // The treemap measures itself; jsdom ships no ResizeObserver.
 beforeAll(() => {
   vi.stubGlobal(
@@ -61,14 +63,15 @@ function renderPanel() {
       <MemoryRouter>
         <CompositionPanel strategyId="big_bets" />
         <LocationProbe />
+        <div id={APP_STATUS_ID} role="status" />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
-/** Treemap tiles carry the item name as their accessible name. */
+/** Treemap tiles are named by the item, then its weight. */
 function tile(name: string): HTMLElement {
-  return screen.getByRole("button", { name });
+  return screen.getByRole("button", { name: new RegExp(`^${name} [\\d.]+%$`) });
 }
 
 /** The dimming sits on the tile's background layer, so labels keep full contrast. */
@@ -79,7 +82,7 @@ describe("CompositionPanel sector filter", () => {
   it("dims the stocks outside the selected sector and marks the sector tile", async () => {
     renderPanel();
     await waitFor(() =>
-      expect(screen.queryAllByRole("button", { name: "Technology" }).length).toBe(1),
+      expect(screen.queryAllByRole("button", { name: /^Technology/ }).length).toBe(1),
     );
 
     expect(tile("Technology").getAttribute("aria-pressed")).toBe("false");
@@ -91,13 +94,15 @@ describe("CompositionPanel sector filter", () => {
     expect(opacityOf("AAA")).toBe("1");
     expect(opacityOf("BBB")).toBe("1");
     expect(opacityOf("CCC")).toBe("0.25");
-    expect(screen.getByRole("status").textContent).toBe("Showing 2 stocks in Technology");
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe("Showing 2 stocks in Technology"),
+    );
   });
 
   it("toggles off when the same sector is clicked again", async () => {
     renderPanel();
     await waitFor(() =>
-      expect(screen.queryAllByRole("button", { name: "Technology" }).length).toBe(1),
+      expect(screen.queryAllByRole("button", { name: /^Technology/ }).length).toBe(1),
     );
 
     fireEvent.click(tile("Technology"));
@@ -105,13 +110,15 @@ describe("CompositionPanel sector filter", () => {
 
     expect(tile("Technology").getAttribute("aria-pressed")).toBe("false");
     expect(opacityOf("CCC")).toBe("1");
-    expect(screen.getByRole("status").textContent).toBe("");
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe("Showing all 3 stocks"),
+    );
   });
 
   it("clears on Escape and from the header button", async () => {
     renderPanel();
     await waitFor(() =>
-      expect(screen.queryAllByRole("button", { name: "Technology" }).length).toBe(1),
+      expect(screen.queryAllByRole("button", { name: /^Technology/ }).length).toBe(1),
     );
 
     fireEvent.click(tile("Technology"));
@@ -127,7 +134,7 @@ describe("CompositionPanel sector filter", () => {
   it("keeps a dimmed stock tile navigating to its stock page", async () => {
     renderPanel();
     await waitFor(() =>
-      expect(screen.queryAllByRole("button", { name: "Technology" }).length).toBe(1),
+      expect(screen.queryAllByRole("button", { name: /^Technology/ }).length).toBe(1),
     );
 
     fireEvent.click(tile("Technology"));

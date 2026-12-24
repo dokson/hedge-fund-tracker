@@ -25,6 +25,20 @@ class TestAccountRoutes(unittest.TestCase):
                     self.assertIn("application/json", response.headers["content-type"])
 
 
+class TestDottedRoutes(unittest.TestCase):
+    def test_only_stock_and_fund_pages_may_hold_a_dot(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("app.server._FRONTEND_ROOT", Path(tmp)):
+            (Path(tmp) / "index.html").write_text("<html></html>", encoding="utf-8")
+            for path, status in (
+                ("/stock/BRK.B", 200),
+                ("/funds/J.P. Example", 200),
+                ("/assets/x.js", 404),
+                ("/favicon.ico", 404),
+            ):
+                with self.subTest(path=path):
+                    self.assertEqual(client.get(path).status_code, status)
+
+
 @unittest.skipUnless(
     (_FRONTEND_ROOT / "index.html").exists(), "frontend not built (app/frontend/dist missing)"
 )

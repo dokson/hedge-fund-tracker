@@ -27,7 +27,8 @@ export function SeriesSwatch({
   return (
     <span
       aria-hidden="true"
-      className={cn("inline-block h-2 w-2 shrink-0", className)}
+      // The colour is the information (it names a line of the chart), so forced colors keep it.
+      className={cn("inline-block h-2 w-2 shrink-0 forced-color-adjust-none", className)}
       style={{ backgroundColor: color }}
     />
   );

@@ -8,7 +8,7 @@ import { FundLogo } from "@/components/FundLogo";
 import { MAX_PER_GROUP, type SearchHit, score } from "@/components/globalSearchUtils";
 import { getHedgeFunds, getStocks } from "@/lib/dataService";
 import { stockPath, fundPath } from "@/lib/routes";
-import { SEARCH_INPUT } from "@/lib/forms";
+import { isImeKey, SEARCH_INPUT } from "@/lib/forms";
 import { announce } from "@/lib/announce";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -191,6 +191,7 @@ export default function GlobalSearch({
       event.preventDefault();
       setActiveIndex((i) => Math.max(i - 1, 0));
     } else if (event.key === "Enter") {
+      if (isImeKey(event)) return;
       event.preventDefault();
       const hit = flatHits[activeIndex];
       if (hit && !isLoading) navigateToHit(hit);
@@ -281,9 +282,9 @@ export default function GlobalSearch({
           placeholder="Search stocks or funds"
           // The box draws the focus ring (full --ring, 3:1 on both themes), so the field's own
           // outline would be a second, inner ring.
-          className="w-full h-full bg-transparent pr-3 sm:pr-16 text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
+          className="w-full h-full bg-transparent pr-3 sm:pr-16 text-[0.8125rem] text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
         />
-        <kbd className="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 rounded-md border border-border bg-background px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground">
+        <kbd className="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 rounded-md border border-border bg-background px-1.5 py-0.5 font-sans text-[0.6875rem] text-muted-foreground">
           {IS_MAC ? "⌘K" : "Ctrl K"}
         </kbd>
       </div>
@@ -291,7 +292,7 @@ export default function GlobalSearch({
       {/* An empty focused box says what it can find, with examples that fill it. */}
       {open && query.trim().length === 0 && (
         <div
-          className={`${inline ? "relative min-h-0 overflow-y-auto" : "absolute left-0 right-0"} z-50 mt-2 rounded-xl border border-border bg-popover p-3 text-[13px] shadow-lg`}
+          className={`${inline ? "relative min-h-0 overflow-y-auto" : "absolute left-0 right-0"} z-50 mt-2 rounded-xl border border-border bg-popover p-3 text-[0.8125rem] shadow-lg`}
         >
           <p className="text-muted-foreground">
             Find a stock by ticker, name or CUSIP, or a fund by name, manager or CIK.
@@ -328,7 +329,7 @@ export default function GlobalSearch({
         aria-label="Search results"
         tabIndex={-1}
         hidden={!expanded}
-        className={`${inline ? "relative min-h-0" : "absolute left-0 right-0"} mt-2 max-h-96 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 shadow-lg z-50 text-[13px]`}
+        className={`${inline ? "relative min-h-0" : "absolute left-0 right-0"} mt-2 max-h-96 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 shadow-lg z-50 text-[0.8125rem]`}
       >
         {expanded && isLoading && (
           <li className="flex items-center gap-2 px-3 py-3 text-muted-foreground">
@@ -405,7 +406,7 @@ export default function GlobalSearch({
 function Group({ label, hits }: { label: string; hits: SearchHit[] }) {
   if (hits.length === 0) return null;
   return (
-    <li role="presentation" className="px-3 pt-2 pb-1 text-[11px] text-muted-foreground">
+    <li role="presentation" className="px-3 pt-2 pb-1 text-[0.6875rem] text-muted-foreground">
       {label}
     </li>
   );
@@ -453,7 +454,8 @@ function Row({
         onClick();
       }}
       className={`flex items-center gap-3 rounded-lg px-3 py-1.5 cursor-pointer ${
-        active ? "bg-muted text-foreground" : ""
+        // The ring says which result Enter opens: the fill alone is 1.1:1 on the list.
+        active ? "bg-muted text-foreground outline-1 -outline-offset-1 outline-ring" : ""
       }`}
     >
       {(hit.kind === "ticker" || hit.kind === "company") && (

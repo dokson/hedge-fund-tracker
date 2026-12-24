@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { lazyForDeploy } from "@/lib/newDeploy";
 import { useQuery } from "@tanstack/react-query";
 
 import { Panel } from "@/components/ui/Panel";
@@ -23,7 +24,7 @@ function BenchmarkLabel({ id, label }: { id: "SPY" | "QQQ"; label: string }) {
 }
 
 // Lazy so the fund list and the static pages never pull the charting library.
-const EquityCurveChart = lazy(() => import("@/components/EquityCurveChart"));
+const EquityCurveChart = lazyForDeploy(() => import("@/components/EquityCurveChart"));
 
 const quarterLabel = (quarter: string) => quarter.replace("Q", " Q");
 
@@ -246,7 +247,7 @@ export default function FundPerformancePanel({ fund }: { fund: string }) {
           valueClassName={toneClass(fundSeries.cumReturn)}
           className="col-span-2"
           hint={
-            <span className="block text-[11px] leading-4">
+            <span className="block text-[0.6875rem] leading-4">
               Price-only return of the fund&apos;s top 100 US longs at each quarter start, since{" "}
               {firstQuarter.replace("Q", " Q")}. Not its actual return (no trades, fees, shorts,
               derivatives, cash). Not investment advice.

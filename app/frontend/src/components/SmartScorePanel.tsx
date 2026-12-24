@@ -2,6 +2,7 @@ import { SmartScoreBadge } from "@/components/SmartScoreBadge";
 import { Panel } from "@/components/ui/Panel";
 import { FaqLink } from "@/components/ui/TextLink";
 import { InfoTooltip } from "@/components/ui/InfoTooltip";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { SmartScoreView } from "@/lib/smartScore";
 
 const COMPONENTS: {
@@ -9,9 +10,9 @@ const COMPONENTS: {
   label: string;
   meaning: string;
 }[] = [
-  { key: "breadth", label: "Breadth", meaning: "Tracked fund holders" },
-  { key: "momentum", label: "Momentum", meaning: "Net fund buyers, not price momentum" },
-  { key: "conviction", label: "Conviction", meaning: "Portfolio weights + new-entry bonus" },
+  { key: "breadth", label: "Breadth", meaning: "Tracked funds that hold the stock" },
+  { key: "momentum", label: "Momentum", meaning: "How one-sided fund trading was, not price" },
+  { key: "conviction", label: "Conviction", meaning: "Weight in the average tracked fund" },
 ];
 
 /**
@@ -28,34 +29,10 @@ export function SmartScorePanel({
 }: {
   score: SmartScoreView | undefined;
   quarterLabel?: string;
-  /** Holds the panel's footprint so the page below does not jump when the score arrives. */
+  /** Draws the panel without its figures, at the same height, until the score arrives. */
   loading?: boolean;
 }) {
-  if (loading) {
-    return (
-      <div aria-busy="true">
-        <Panel
-          title="Smart Score"
-          aside={
-            <span className="h-4 w-12 animate-pulse motion-reduce:animate-none rounded-sm bg-muted" />
-          }
-        >
-          <div className="grid grid-cols-1 gap-x-6 divide-y divide-border px-3 pb-3 sm:grid-cols-3 sm:divide-y-0">
-            {COMPONENTS.map(({ key, label }) => (
-              <div key={key} className="py-2">
-                <span className="text-sm font-medium leading-5">{label}</span>
-                <span className="mt-1 block h-4 w-2/3 animate-pulse motion-reduce:animate-none rounded-sm bg-muted" />
-              </div>
-            ))}
-          </div>
-          <span role="status" className="sr-only">
-            Loading Smart Score…
-          </span>
-        </Panel>
-      </div>
-    );
-  }
-  if (!score) return null;
+  if (!score && !loading) return null;
 
   return (
     <Panel
@@ -65,16 +42,31 @@ export function SmartScorePanel({
           <InfoTooltip text="Relative to the selected quarter's analysis universe. Breadth, momentum and conviction combine into a 1–10 score; ties at one decimal follow the unrounded score. Latest-quarter data can include saved non-quarterly disclosures." />
         </span>
       }
-      aside={<SmartScoreBadge score={score.smartScore} />}
+      aside={
+        score ? (
+          <SmartScoreBadge score={score.smartScore} />
+        ) : (
+          <>
+            <Skeleton className="h-4 w-12" />
+            <span className="sr-only">Loading Smart Score…</span>
+          </>
+        )
+      }
     >
-      <div className="px-3 pb-3">
+      <div className="px-3 pb-3" aria-busy={!score}>
         <dl className="grid grid-cols-1 gap-x-6 divide-y divide-border sm:grid-cols-3 sm:divide-y-0">
           {COMPONENTS.map(({ key, label, meaning }) => (
             <div key={key} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 py-2">
               <dt className="text-sm font-medium leading-5">{label}</dt>
               <dd className="text-sm leading-5 tabular-nums">
-                {score[key] === null ? "—" : Math.round(score[key])}
-                <span className="ml-1 text-xs text-muted-foreground">/100</span>
+                {score ? (
+                  <>
+                    {score[key] === null ? "—" : Math.round(score[key])}
+                    <span className="ml-1 text-xs text-muted-foreground">/100</span>
+                  </>
+                ) : (
+                  <Skeleton className="inline-block h-3 w-10" />
+                )}
               </dd>
               <dd className="col-span-2 text-xs leading-4 text-muted-foreground">{meaning}</dd>
             </div>

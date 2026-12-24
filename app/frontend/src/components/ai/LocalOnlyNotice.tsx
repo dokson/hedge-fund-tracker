@@ -28,7 +28,7 @@ export default function LocalOnlyNotice({ description, sample }: LocalOnlyNotice
   return (
     <section
       aria-labelledby="local-door-title"
-      className="frame flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[13px]"
+      className="frame flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[0.8125rem]"
     >
       <h2 id="local-door-title" className="sr-only">
         Runs locally

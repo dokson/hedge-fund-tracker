@@ -36,7 +36,7 @@ describe("HoldingsTreemap", () => {
     render(
       <HoldingsTreemap data={data} height={100} displayMode="pct" onClickTicker={onClickTicker} />,
     );
-    const tile = screen.getByRole("button", { name: "TINY" });
+    const tile = screen.getByRole("button", { name: "TINY 1.0%" });
     expect(tile.textContent).toBe("");
     fireEvent.focus(tile);
     const tooltip = screen.getByRole("tooltip");
@@ -58,7 +58,7 @@ describe("HoldingsTreemap", () => {
         activeName="TINY"
       />,
     );
-    const tile = screen.getByRole("button", { name: "AAA" });
+    const tile = screen.getByRole("button", { name: "AAA $99" });
     fireEvent.focus(tile);
     expect(screen.getByRole("tooltip").textContent).toContain(data[0].company);
     expect(screen.getByRole("tooltip").textContent).toContain("$99");

@@ -59,6 +59,10 @@ export async function fetchQuarterAnalysis(
     Ownership_Delta_Avg?: number | null;
     Avg_Fund_Concentration?: number | null;
     Delta?: number | null;
+    Stock_Holder_Count?: number | null;
+    Stock_Buyer_Count?: number | null;
+    Stock_Seller_Count?: number | null;
+    Stock_Weight?: number | null;
   }
   const body: unknown = await response.json();
   if (!Array.isArray(body))
@@ -102,6 +106,15 @@ export async function fetchQuarterAnalysis(
       ownershipDeltaAvg: r.Ownership_Delta_Avg ?? 0,
       fundConcentrationAvg: r.Avg_Fund_Concentration ?? 0,
       delta: rebuildDelta(r),
+      scoreInputs:
+        r.Stock_Weight == null
+          ? null
+          : {
+              holders: r.Stock_Holder_Count ?? 0,
+              buyers: r.Stock_Buyer_Count ?? 0,
+              sellers: r.Stock_Seller_Count ?? 0,
+              weight: r.Stock_Weight,
+            },
     })),
   );
 }
@@ -130,7 +143,6 @@ export async function runQuarterAnalysis(
       fundFilter && fundFilter.size > 0
         ? allFundNames.filter((fn) => fundFilter.has(fileNameToFundName(fn)))
         : allFundNames;
-    const tickerNameMap = new Map(stocks.map((s) => [s.ticker, s.company]));
     onProgress?.(`Loading ${fundNames.length} funds…`, 10);
 
     // Batched to avoid rate limits.
@@ -160,7 +172,7 @@ export async function runQuarterAnalysis(
 
     onProgress?.("Aggregating data…", 85);
 
-    const results = await scored(quarterFrame(books, tickerNameMap));
+    const results = await scored(quarterFrame(books, stocks));
 
     onProgress?.("Done", 100);
     return results;
@@ -258,6 +270,7 @@ export function mergeNonQuarterlyHoldings(
       isNew,
       isClosed,
       isHighConviction: false,
+      stock: null,
     });
   }
 
@@ -387,6 +400,7 @@ export async function runFundAnalysis(
           isNew: false,
           isClosed: false,
           isHighConviction: false,
+          stock: null,
         });
       }
     }

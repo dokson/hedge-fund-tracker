@@ -90,13 +90,13 @@ function PartialFlag({ fund, window }: { fund: RankedFund; window: number }) {
       <TooltipTrigger asChild>
         <button
           type="button"
-          aria-label={label}
-          className="-my-1 inline-flex min-h-7 shrink-0 cursor-help items-center rounded-sm border border-border px-1.5 text-[11px] leading-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={`${fund.total}/${window}Q: ${label}`}
+          className="-my-1 inline-flex min-h-7 shrink-0 cursor-help items-center rounded-sm border border-border px-1.5 text-[0.6875rem] leading-none text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {fund.total}/{window}Q
         </button>
       </TooltipTrigger>
-      <TooltipContent className="max-w-[260px] text-xs font-normal leading-relaxed">
+      <TooltipContent className="max-w-[16.25rem] text-xs font-normal leading-relaxed">
         {label}: a missing quarter or a starting 13F with no measurable long equity has no return.
         These are fewer observed quarters, not necessarily consecutive. The S&amp;P 500 excess
         comparison uses only those same quarters.
@@ -114,12 +114,12 @@ function CoverageFlag({ fund }: { fund: RankedFund }) {
         <button
           type="button"
           aria-label={`Low price coverage: up to ${pct} of the book unpriced in a quarter`}
-          className="-my-1 inline-flex min-h-7 min-w-7 shrink-0 cursor-help items-center justify-center rounded-sm text-warning hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="-my-1 inline-flex min-h-7 min-w-7 shrink-0 cursor-help items-center justify-center rounded-sm text-warning hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </TooltipTrigger>
-      <TooltipContent className="max-w-[260px] text-xs font-normal leading-relaxed">
+      <TooltipContent className="max-w-[16.25rem] text-xs font-normal leading-relaxed">
         Up to {pct} of the starting book could not be priced in one quarter and counts as flat, so
         this estimate is less reliable.
       </TooltipContent>
@@ -316,7 +316,7 @@ export default function FundRanking() {
 
   const { data, isLoading, isError, error } = useFundRanking();
   const [tab, setTab] = useResearchState<RankingTab>("tab", "returns");
-  const { sortKey, sortDir, setSort, toggleSort, columnSort } = useSortState<RankingKey>(
+  const { sortKey, sortDir, setSort, toggleSort } = useSortState<RankingKey>(
     TAB_SORT.returns,
     "desc",
     "ranking",
@@ -353,7 +353,6 @@ export default function FundRanking() {
       portfolioQuarter: p?.quarter,
     };
   });
-  const funds = sortRanking(withPortfolio, sortKey, sortDir);
   const ahead = ranking?.funds.filter((f) => f.excess > 0).length ?? 0;
   const first = ranking?.startQuarter ?? "";
   const last = ranking?.quarters.at(-1) ?? "";
@@ -364,6 +363,12 @@ export default function FundRanking() {
 
   const board = (current: RankingTab) => {
     const columns = tabColumns(current, lastLabel);
+    // A hidden tab already holds the order it opens with, so opening it moves nothing.
+    const sort =
+      current === tab
+        ? { key: sortKey, dir: sortDir }
+        : { key: TAB_SORT[current], dir: "desc" as const };
+    const funds = sortRanking(withPortfolio, sort.key, sort.dir);
     const caption = `${current[0].toUpperCase()}${current.slice(1)} fund ranking`;
     return (
       <ResponsiveTable
@@ -384,13 +389,19 @@ export default function FundRanking() {
                   #
                 </th>
                 <ColumnHeader label="Fund" />
-                {columns.map((c) => (
+                {columns.map(({ label, tooltip, sortKey: column }) => (
                   <ColumnHeader
-                    key={c.label}
-                    label={c.label}
+                    key={label}
+                    label={label}
                     align="right"
-                    tooltip={c.tooltip}
-                    sort={c.sortKey ? columnSort(c.sortKey) : undefined}
+                    tooltip={tooltip}
+                    sort={
+                      column && {
+                        active: column === sort.key,
+                        direction: sort.dir,
+                        onToggle: () => toggleSort(column),
+                      }
+                    }
                   />
                 ))}
               </tr>
@@ -429,8 +440,8 @@ export default function FundRanking() {
               options={columns.flatMap((c) =>
                 c.sortKey ? [{ key: c.sortKey, label: c.short }] : [],
               )}
-              sortKey={sortKey}
-              sortDir={sortDir}
+              sortKey={sort.key}
+              sortDir={sort.dir}
               onToggle={toggleSort}
             />
             {/* Explicit role: Safari drops list semantics under `list-style: none`. */}
@@ -518,11 +529,13 @@ export default function FundRanking() {
             </span>
           </MetaLine>
           <Tabs value={tab} onValueChange={(v) => openTab(v as RankingTab)}>
-            <TabsList aria-label="Ranking views">
-              <TabsTrigger value="returns">Returns</TabsTrigger>
-              <TabsTrigger value="risk">Risk</TabsTrigger>
-              <TabsTrigger value="portfolio">Portfolio</TabsTrigger>
-            </TabsList>
+            <div className="overflow-x-auto">
+              <TabsList aria-label="Ranking views">
+                <TabsTrigger value="returns">Returns</TabsTrigger>
+                <TabsTrigger value="risk">Risk</TabsTrigger>
+                <TabsTrigger value="portfolio">Portfolio</TabsTrigger>
+              </TabsList>
+            </div>
             {(["returns", "risk", "portfolio"] as const).map((t) => (
               // Findable: find in page reaches a fund in any tab and opens that tab.
               <TabsContent key={t} value={t} className="mt-4" findable>

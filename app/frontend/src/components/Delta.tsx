@@ -35,7 +35,7 @@ export function Delta({ value, mode, format, size = "md", className = "" }: Delt
       : "delta-negative";
   const Icon = isZero ? Minus : isPositive || isInfinity ? TrendingUp : TrendingDown;
   const iconSize = size === "sm" ? "h-3 w-3" : "h-3.5 w-3.5";
-  const textSize = size === "sm" ? "text-xs" : "text-[13px]";
+  const textSize = size === "sm" ? "text-xs" : "text-[0.8125rem]";
 
   let display: string;
   if (format) {

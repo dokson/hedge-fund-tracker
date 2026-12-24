@@ -147,7 +147,6 @@ export function FundCell({ fundName, className = "" }: { fundName: string; class
     <Link
       to={fundPath(fundName)}
       title={fund?.denomination || display}
-      aria-label={display}
       className={`group flex min-h-8 max-w-full items-center gap-2.5 min-w-0 rounded-sm ${className}`}
       onClick={(e) => e.stopPropagation()}
     >

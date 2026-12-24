@@ -621,7 +621,9 @@ def _run_figi_reconciliation():
         print("Nothing selected.")
         return
 
-    updated = sum(update_ticker_for_cusip(c["cusip"], c["newTicker"]) > 0 for c in to_apply)
+    updated = sum(
+        update_ticker_for_cusip(c["cusip"], c["newTicker"]) > 0 for c in to_apply
+    )
     print_centered(f"{updated} of {len(to_apply)} stale ticker(s) updated", "-")
 
 

@@ -1,7 +1,7 @@
 // vitest/config wraps Vite's defineConfig with the `test` key typed
 // deliberately (not via incidental module augmentation).
 import { defineConfig } from "vitest/config";
-import type { Plugin } from "vite";
+import type { Plugin, Rolldown } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
@@ -119,6 +119,47 @@ function pagesBuildTag(enabled: boolean): Plugin {
   };
 }
 
+/** The module that draws each lazily loaded route; `/` and `/latest` ship in the entry chunk. */
+const ROUTE_MODULES: readonly (readonly [route: string, module: string])[] = [
+  [ROUTES.quarterly, "QuarterlyTrends"],
+  [ROUTES.strategyPerformance, "StrategyPerformance"],
+  [ROUTES.fundRanking, "FundRanking"],
+  [ROUTES.funds, "FundPortfolio"],
+  [ROUTES.stocks, "StockBrowser"],
+  [ROUTES.stock, "StockAnalysis"],
+  [ROUTES.learn, "Learn"],
+  [ROUTES.about, "About"],
+];
+
+/**
+ * `modulepreload` tags for each route's own chunks, so a page opened directly asks for them with
+ * the HTML instead of after the entry script has run. Chunks the template already names are left out.
+ */
+function routePreloads(
+  bundle: Rolldown.OutputBundle,
+  template: string,
+  base: string,
+): (path: string) => string {
+  const chunks = Object.values(bundle).filter((output) => output.type === "chunk");
+  const imports = new Map(chunks.map((c) => [c.fileName, c.imports]));
+  const tags = new Map<string, string>();
+  for (const [route, module] of ROUTE_MODULES) {
+    const page = chunks.find((c) => c.facadeModuleId?.endsWith(`/src/pages/${module}.tsx`));
+    if (!page) throw new Error(`no chunk for the page of ${route}: ${module}`);
+    // A Set grows while it is walked: every import of an import is visited once.
+    const files = new Set([page.fileName]);
+    for (const file of files) for (const next of imports.get(file) ?? []) files.add(next);
+    tags.set(
+      route,
+      [...files]
+        .filter((file) => !template.includes(file))
+        .map((file) => `<link rel="modulepreload" crossorigin href="${base}${file}">`)
+        .join(""),
+    );
+  }
+  return (path) => tags.get(path) ?? tags.get(path.slice(0, path.lastIndexOf("/"))) ?? "";
+}
+
 /**
  * Pre-renders every public route for crawlers that don't run JavaScript: one
  * flat HTML file per route with its own head (title, description, canonical,
@@ -127,19 +168,24 @@ function pagesBuildTag(enabled: boolean): Plugin {
  * the data) and robots.txt. Enabled only for the public gh-pages build.
  */
 function staticSeo(enabled: boolean): Plugin {
+  let base = "/";
   return {
     name: "static-seo",
     apply: "build",
+    configResolved(config) {
+      base = config.base;
+    },
     // writeBundle (not closeBundle): with rolldown-vite the bundle is not yet
     // flushed to disk when closeBundle fires, so dist/index.html would ENOENT.
-    writeBundle(options) {
+    writeBundle(options, bundle) {
       if (!enabled) return;
       const distDir = options.dir ?? path.resolve(import.meta.dirname, "dist");
       const template = readFileSync(path.resolve(distDir, "index.html"), "utf-8");
+      const preloads = routePreloads(bundle, template, base);
       const write = (page: PublicPage, html: string): void => {
         const file = path.resolve(distDir, staticFileFor(page.path));
         mkdirSync(path.dirname(file), { recursive: true });
-        writeFileSync(file, html);
+        writeFileSync(file, html.replace("</head>", `${preloads(page.path)}</head>`));
       };
 
       const data = existsSync(DATABASE_DIR)

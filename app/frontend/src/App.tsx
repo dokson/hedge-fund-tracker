@@ -1,4 +1,5 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { lazyForDeploy } from "@/lib/newDeploy";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -14,20 +15,20 @@ import { ROUTES } from "@/lib/routes";
 import { shouldRetryQuery } from "@/lib/queryRetry";
 
 // Route-level code splitting: each page ships as its own chunk and loads on navigation.
-const QuarterlyTrends = lazy(() => import("@/pages/QuarterlyTrends"));
-const StrategyPerformance = lazy(() => import("@/pages/StrategyPerformance"));
-const FundRanking = lazy(() => import("@/pages/FundRanking"));
-const FundPortfolio = lazy(() => import("@/pages/FundPortfolio"));
-const StockAnalysis = lazy(() => import("@/pages/StockAnalysis"));
-const StockBrowser = lazy(() => import("@/pages/StockBrowser"));
-const AIRanking = lazy(() => import("@/pages/AIRanking"));
-const AIDueDiligence = lazy(() => import("@/pages/AIDueDiligence"));
-const AISettings = lazy(() => import("@/pages/AISettings"));
-const Learn = lazy(() => import("@/pages/Learn"));
-const About = lazy(() => import("@/pages/About"));
-const FundsConfig = lazy(() => import("@/pages/FundsConfig"));
-const DatabasePage = lazy(() => import("@/pages/DatabasePage"));
-const NotFound = lazy(() => import("@/pages/NotFound"));
+const QuarterlyTrends = lazyForDeploy(() => import("@/pages/QuarterlyTrends"));
+const StrategyPerformance = lazyForDeploy(() => import("@/pages/StrategyPerformance"));
+const FundRanking = lazyForDeploy(() => import("@/pages/FundRanking"));
+const FundPortfolio = lazyForDeploy(() => import("@/pages/FundPortfolio"));
+const StockAnalysis = lazyForDeploy(() => import("@/pages/StockAnalysis"));
+const StockBrowser = lazyForDeploy(() => import("@/pages/StockBrowser"));
+const AIRanking = lazyForDeploy(() => import("@/pages/AIRanking"));
+const AIDueDiligence = lazyForDeploy(() => import("@/pages/AIDueDiligence"));
+const AISettings = lazyForDeploy(() => import("@/pages/AISettings"));
+const Learn = lazyForDeploy(() => import("@/pages/Learn"));
+const About = lazyForDeploy(() => import("@/pages/About"));
+const FundsConfig = lazyForDeploy(() => import("@/pages/FundsConfig"));
+const DatabasePage = lazyForDeploy(() => import("@/pages/DatabasePage"));
+const NotFound = lazyForDeploy(() => import("@/pages/NotFound"));
 
 // Retry only transient CSV/API failures (see shouldRetryQuery) and treat data
 // as fresh for a minute so rapid navigation doesn't refetch the CSV database.

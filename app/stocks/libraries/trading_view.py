@@ -6,7 +6,6 @@ from curl_cffi.requests.exceptions import RequestException
 
 from app.stocks.libraries.base_library import IdentityProvider, PriceProvider
 from app.stocks.libraries.tradingview_ws import fetch_bars
-from app.stocks.lookup_status import note_provider_failure
 from app.stocks.utils.browser_http import browser_get
 from app.stocks.utils.identifiers import cusip_to_isin, normalize_ticker
 from app.utils.logger import get_logger, log_safe
@@ -28,7 +27,8 @@ class TradingView(IdentityProvider, PriceProvider):
     so that PriceFetcher does not take it for a symbol without prices.
     """
 
-    EXCHANGES = ["NASDAQ", "NYSE", "AMEX", "ARCA", "BATS", "OTC", "TSX", "TSXV"]
+    # No Toronto exchange: a US ticker names another company there, in Canadian dollars.
+    EXCHANGES = ["NASDAQ", "NYSE", "AMEX", "ARCA", "BATS", "OTC"]
     US_EXCHANGES = {"NASDAQ", "NYSE", "AMEX", "ARCA", "BATS", "OTC", "NYSE Arca", "CBOE"}
     SYMBOL_SEARCH_URL = "https://symbol-search.tradingview.com/symbol_search/"
     SYMBOL_SEARCH_HEADERS = {
@@ -208,7 +208,6 @@ class TradingView(IdentityProvider, PriceProvider):
             if bar.day <= date_obj:
                 return round((bar.high + bar.low) / 2, 2)
         if bars:
-            note_provider_failure()
             logger.warning(
                 "TradingView: No data for %s at or before %s.", log_safe(ticker), date_obj
             )

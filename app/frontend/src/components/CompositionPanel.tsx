@@ -19,6 +19,7 @@ import { STRATEGY_BY_ID } from "@/lib/strategies";
 import { selectSmartScoreScreen, selectStrategyScreen } from "@/lib/strategyScreen";
 import { seriesColor } from "@/lib/seriesColors";
 import { stockPath } from "@/lib/routes";
+import { announce } from "@/lib/announce";
 
 interface TreemapItem {
   name: string;
@@ -125,6 +126,16 @@ export default function CompositionPanel({ strategyId }: { strategyId: string })
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [selectedSector]);
 
+  const toggleSector = (sector: string) => {
+    const next = selectedSector === sector ? null : sector;
+    setPickedSector(next);
+    announce(
+      next
+        ? `Showing ${tickersBySector.get(next)?.size ?? 0} stocks in ${next}`
+        : `Showing all ${stockItems.length} stocks`,
+    );
+  };
+
   const Icon = def?.icon;
   const label = def?.label ?? strategyId;
 
@@ -195,16 +206,9 @@ export default function CompositionPanel({ strategyId }: { strategyId: string })
                 displayMode="pct"
                 height={300}
                 activeName={selectedSector}
-                onClickTicker={(sector) =>
-                  setPickedSector((cur) => (cur === sector ? null : sector))
-                }
+                onClickTicker={toggleSector}
               />
             </div>
-            <p className="sr-only" role="status">
-              {selectedSector
-                ? `Showing ${highlightNames?.size ?? 0} stocks in ${selectedSector}`
-                : ""}
-            </p>
           </div>
         )}
       </div>

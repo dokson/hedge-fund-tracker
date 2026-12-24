@@ -16,6 +16,7 @@ import {
   type TooltipContentProps,
 } from "recharts";
 import { Loader2, TrendingUp, TrendingDown, Activity, BarChart3 } from "lucide-react";
+import { announce } from "@/lib/announce";
 import { API_BASE } from "@/lib/config";
 import { GRID, NEGATIVE, NEUTRAL, POSITIVE, chartAnimationActive } from "@/lib/seriesColors";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -117,7 +118,7 @@ function Candlestick({ x = 0, y = 0, width = 0, height = 0, payload }: CandleSha
 
 type Selection = { start: Candle; end: Candle };
 
-export function StockPriceChart({ ticker, staticData }: { ticker: string; staticData?: Candle[] }) {
+export function StockPriceChart({ ticker }: { ticker: string }) {
   const [range, setRange] = useState<RangeKey>("5Y");
   const [mode, setMode] = useState<ChartMode>("candles");
   const period = RANGE_INFO[range].period;
@@ -161,23 +162,8 @@ export function StockPriceChart({ ticker, staticData }: { ticker: string; static
     return () => window.removeEventListener("mouseup", onUp);
   }, [isDragging]);
 
-  const filteredStatic = useMemo<Candle[] | null>(() => {
-    if (!staticData || staticData.length === 0) return null;
-    if (range === "MAX") return staticData;
-    const last = new Date(staticData[staticData.length - 1].date);
-    let cutoff: Date;
-    if (range === "YTD") {
-      cutoff = new Date(last.getFullYear(), 0, 1);
-    } else {
-      const years = range === "1Y" ? 1 : range === "3Y" ? 3 : 5;
-      cutoff = new Date(last);
-      cutoff.setFullYear(cutoff.getFullYear() - years);
-    }
-    return staticData.filter((p) => new Date(p.date) >= cutoff);
-  }, [staticData, range]);
-
   const {
-    data: fetched = [],
+    data: series = [],
     isLoading,
     isError,
   } = useQuery({
@@ -185,10 +171,12 @@ export function StockPriceChart({ ticker, staticData }: { ticker: string; static
     queryFn: () => fetchPriceHistory(ticker, period),
     staleTime: 60 * 60 * 1000,
     retry: 1,
-    enabled: !!API_BASE && !filteredStatic,
   });
 
-  const series: Candle[] = filteredStatic ?? fetched;
+  const unavailable = !isLoading && (isError || series.length === 0);
+  useEffect(() => {
+    if (unavailable) announce(`Price history unavailable for ${ticker}.`);
+  }, [unavailable, ticker, period]);
 
   const candleSeries = useMemo<CandleWithRange[]>(
     () => series.map((p) => ({ ...p, range: [p.low, p.high] })),
@@ -217,17 +205,6 @@ export function StockPriceChart({ ticker, staticData }: { ticker: string; static
     const pct = (change / s.close) * 100;
     return { start: s, end: e, change, pct, positive: change >= 0 };
   }, [selection]);
-
-  if (!API_BASE && !staticData) {
-    return (
-      <Panel title="Price history">
-        <p className="px-3 py-3 text-xs text-muted-foreground">
-          Live price history requires the local Python backend (yfinance). It is not available on
-          the static GitHub Pages build — clone the repo and run the app locally to view this chart.
-        </p>
-      </Panel>
-    );
-  }
 
   const positive = stats ? stats.change >= 0 : true;
   const lineColor = positive ? UP_COLOR : DOWN_COLOR;
@@ -347,12 +324,13 @@ export function StockPriceChart({ ticker, staticData }: { ticker: string; static
         </div>
       }
     >
-      <div className="px-3 pt-2">
+      {/* The price line's height is held while it loads. */}
+      <div className="min-h-10 px-3 pt-2">
         {stats && (
           <div className="flex items-baseline gap-3 mt-1 flex-wrap">
             <span className="text-xl font-semibold tabular-nums">${stats.last.toFixed(2)}</span>
             <span
-              className={`inline-flex items-center gap-1 text-[13px] tabular-nums ${
+              className={`inline-flex items-center gap-1 text-[0.8125rem] tabular-nums ${
                 headerPositive ? "delta-positive" : "delta-negative"
               }`}
             >
@@ -378,17 +356,11 @@ export function StockPriceChart({ ticker, staticData }: { ticker: string; static
           style={{ touchAction: "pan-y" }}
         >
           {isLoading ? (
-            <div
-              role="status"
-              className="h-full flex items-center justify-center text-muted-foreground gap-2 text-sm"
-            >
+            <div className="h-full flex items-center justify-center text-muted-foreground gap-2 text-sm">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading price history…
             </div>
-          ) : isError || series.length === 0 ? (
-            <div
-              role="status"
-              className="h-full flex items-center justify-center text-muted-foreground text-sm"
-            >
+          ) : unavailable ? (
+            <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
               Price history unavailable for {ticker}.
             </div>
           ) : !size ? null : mode === "candles" ? (

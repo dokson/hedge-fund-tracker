@@ -11,7 +11,7 @@ function whatHappened(ticker: string, { reason, exchange }: DelistedStock): stri
     case "withdrawn":
       return `The company itself withdrew ${ticker} from ${exchange || "its exchange"}.`;
     case "redeemed":
-      return `${ticker} was redeemed or paid out in full.`;
+      return `${ticker} was redeemed, matured or expired.`;
     default:
       return `${ticker} was removed from ${exchange || "its exchange"}.`;
   }

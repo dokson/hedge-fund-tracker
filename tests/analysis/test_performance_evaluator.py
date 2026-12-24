@@ -109,7 +109,7 @@ class TestPerformanceEvaluator(unittest.TestCase):
         df_prev = pd.DataFrame(
             [
                 {
-                    "CUSIP": "C1",
+                    "CUSIP": "000000101",
                     "Ticker": "T1",
                     "Company": "Co1",
                     "Shares": 100,

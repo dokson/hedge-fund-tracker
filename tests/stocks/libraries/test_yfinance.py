@@ -228,7 +228,7 @@ class TestYFinance(unittest.TestCase):
     @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
     def test_get_last_price_in_range_without_bars_is_none(self, mock_download):
         """
-        An empty window returns None (after the international-suffix fallbacks).
+        An empty window returns None.
         """
         mock_download.return_value = pd.DataFrame()
         price = YFinance.get_last_price_in_range("GONE", date(2025, 5, 15), date(2025, 8, 14))

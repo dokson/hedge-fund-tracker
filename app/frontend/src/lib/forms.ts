@@ -10,5 +10,14 @@ export const IDENTIFIER_INPUT = {
   spellCheck: false,
 } as const;
 
+/**
+ * Whether this keydown only confirms an IME candidate (Japanese, Chinese, Korean input), so
+ * Enter must neither pick nor submit. Safari has already cleared `isComposing` by then and
+ * tells it by key code 229 alone.
+ */
+export function isImeKey(event: React.KeyboardEvent): boolean {
+  return event.nativeEvent.isComposing || event.keyCode === 229;
+}
+
 /** A search box: the identifier props plus a "search" Enter key on phone keyboards. */
 export const SEARCH_INPUT = { ...IDENTIFIER_INPUT, enterKeyHint: "search" } as const;

@@ -124,8 +124,10 @@ function inlineJson(value: object): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
+// `content-visibility:hidden` spares the browser the layout of text nobody sees: the 2,300
+// links of /stocks held its first paint back for seconds on a phone.
 const VISUALLY_HIDDEN =
-  "position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0";
+  "position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;content-visibility:hidden";
 
 /**
  * Turns the built index.html into a crawler-facing document for one route:

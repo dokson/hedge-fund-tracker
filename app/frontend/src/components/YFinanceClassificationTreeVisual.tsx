@@ -58,8 +58,9 @@ export default function YFinanceClassificationTreeVisual({ onSelectIndustry }: P
   return (
     <Panel
       title="Yahoo Finance Classification"
+      headerClassName="flex-wrap"
       aside={
-        <div className="relative w-56">
+        <div className="relative w-[min(14rem,70vw)]">
           <Search
             className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground"
             aria-hidden="true"
@@ -101,7 +102,9 @@ export default function YFinanceClassificationTreeVisual({ onSelectIndustry }: P
                   />
                 )}
                 <Icon className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
-                <span className="text-[13px] font-medium text-foreground truncate">{sector}</span>
+                <span className="text-[0.8125rem] font-medium text-foreground truncate">
+                  {sector}
+                </span>
                 <span className="ml-auto text-xs text-muted-foreground tabular-nums">
                   {industries.length}
                 </span>

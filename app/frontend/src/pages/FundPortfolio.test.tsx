@@ -121,13 +121,13 @@ describe("FundPortfolio fund detail", () => {
     const sectors = await screen.findByRole("tab", { name: "Sectors" });
     fireEvent.mouseDown(sectors, { button: 0, ctrlKey: false });
     fireEvent.click(sectors);
-    const sector = await screen.findByRole("button", { name: "Unclassified" });
+    const sector = await screen.findByRole("button", { name: /^Unclassified/ });
     fireEvent.click(sector);
     expect(sector.getAttribute("aria-pressed")).toBe("true");
     const holdings = screen.getByRole("tab", { name: "Holdings" });
     fireEvent.mouseDown(holdings, { button: 0, ctrlKey: false });
     fireEvent.click(holdings);
-    expect(await screen.findByRole("button", { name: "AAA" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^AAA/ })).toBeTruthy();
     expect(screen.getByText("Sector · Unclassified")).toBeTruthy();
   });
 });

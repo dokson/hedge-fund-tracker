@@ -137,7 +137,7 @@ function RankRow({ s, onNavigate }: { s: RankedStock; onNavigate: (path: string)
         </div>
         <div>
           <dt className="metric-label">Holders</dt>
-          <dd className="mt-1 text-[13px] tabular-nums">{s.holderCount}</dd>
+          <dd className="mt-1 text-[0.8125rem] tabular-nums">{s.holderCount}</dd>
         </div>
         <div>
           <dt className="metric-label">Net Buyers</dt>
@@ -149,7 +149,7 @@ function RankRow({ s, onNavigate }: { s: RankedStock; onNavigate: (path: string)
       <div className="mt-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <span className="metric-label">Total Value</span>
-          <div className="text-[13px] tabular-nums">{formatValue(s.totalValue)}</div>
+          <div className="text-[0.8125rem] tabular-nums">{formatValue(s.totalValue)}</div>
         </div>
         <div className="flex gap-2 shrink-0">
           <Button
@@ -435,7 +435,7 @@ export default function AIRanking() {
                             <CompanyLink
                               ticker={s.ticker}
                               company={s.company}
-                              className="max-w-[180px] xl:max-w-[260px]"
+                              className="max-w-[11.25rem] xl:max-w-[16.25rem]"
                               showStar
                             />
                           </td>
@@ -466,7 +466,7 @@ export default function AIRanking() {
                               type="button"
                               aria-expanded={expanded}
                               aria-label={`${expanded ? "Hide" : "Show"} details for ${s.ticker}`}
-                              className="h-10 w-10 inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors duration-[120ms] hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="h-10 w-10 inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors duration-[120ms] hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setExpandedRow(expanded ? null : s.ticker);
@@ -484,7 +484,7 @@ export default function AIRanking() {
                           <tr>
                             <td
                               colSpan={12}
-                              className="px-6 py-4 bg-muted/40 text-[13px] text-muted-foreground border-b border-border/60"
+                              className="px-6 py-4 bg-muted/40 text-[0.8125rem] text-muted-foreground border-b border-border/60"
                             >
                               <StatGrid className="grid-cols-2 lg:grid-cols-4">
                                 <Stat label="High Conviction" value={s.highConvictionCount} />

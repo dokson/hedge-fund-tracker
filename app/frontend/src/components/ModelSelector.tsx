@@ -114,7 +114,7 @@ export default function ModelSelector({
             <div className="px-2 py-1.5 text-xs text-muted-foreground">{providerName}</div>
             {models.map((m) => (
               <SelectItem key={m.id} value={m.id} className="min-h-10">
-                <span className="break-words text-[13px]">{m.description}</span>
+                <span className="break-words text-[0.8125rem]">{m.description}</span>
               </SelectItem>
             ))}
           </div>

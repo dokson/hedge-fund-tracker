@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from app.backtest.price_cache import PriceCache
+from app.backtest.price_cache import PriceCache, forget_prices
 
 
 def RECENT() -> date:
@@ -69,7 +69,7 @@ class TestPriceCache(unittest.TestCase):
         ]
         cache = PriceCache(path=self.path, delisted={})
         self.assertEqual(cache.get("AAA", start, window_end=end), 10.0)
-        self.assertEqual(cache.get("AAA", end), 80.0)
+        self.assertEqual(cache.get("AAA", end, window_end=end), 80.0)
 
     @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
     def test_paired_fallback_entry_does_not_replace_primary_exit(self, download):
@@ -86,8 +86,52 @@ class TestPriceCache(unittest.TestCase):
             primary,
         ]
         cache = PriceCache(path=self.path, delisted={})
-        self.assertEqual(cache.get("AAA", start, window_end=end), 60.0)
-        self.assertEqual(cache.get("AAA", end), 100.0)
+        self.assertEqual(cache.get("QXOPB", start, window_end=end), 60.0)
+        self.assertEqual(cache.get("QXOPB", end, window_end=end), 100.0)
+
+    @patch("app.stocks.libraries.yfinance.yf.Ticker.history")
+    def test_a_series_on_two_share_bases_is_not_a_return(self, history):
+        """
+        Yahoo restated only the end of NFE's series for a later 1:50 split: 1.16 became 63.
+        """
+        from app.stocks.libraries import YFinance
+        from app.stocks.price_fetcher import PriceFetcher
+
+        history.return_value = pd.DataFrame(
+            {"High": [1.2, 64.0], "Low": [1.1, 62.0]},
+            index=pd.to_datetime(["2025-05-15", "2025-08-14"]),
+        )
+        cache = PriceCache(path=self.path, delisted={})
+        with patch.object(PriceFetcher, "get_libraries", return_value=[YFinance]):
+            self.assertIsNone(cache.get("NFE", date(2025, 5, 15), window_end=date(2025, 8, 14)))
+
+    def test_a_split_between_two_runs_does_not_fake_a_crash(self):
+        """
+        After a 10:1 split the providers restate the past: a price stored before it (100)
+        must not open the next window, whose close they quote on the new basis (11).
+        """
+        first, middle, last = date(2025, 5, 15), date(2025, 8, 14), date(2025, 11, 14)
+        before = PriceCache(path=self.path, fetch_fn=lambda *_: 100.0, delisted={})
+        before.get("AAA", first, window_end=middle)
+        before.get("AAA", middle, window_end=middle)
+        restated = {middle: 10.0, last: 11.0}
+        after = PriceCache(path=self.path, fetch_fn=lambda _, day: restated[day], delisted={})
+        self.assertEqual(after.get("AAA", middle, window_end=last), 10.0)
+        self.assertEqual(after.get("AAA", last, window_end=last), 11.0)
+        self.assertEqual(after.get("AAA", middle, window_end=middle), 100.0)
+
+    def test_a_reassigned_ticker_loses_its_old_prices(self):
+        """
+        SUPN kept its former company's 50.80 after the symbol passed to another one.
+        """
+        day = date(2025, 5, 15)
+        cache = PriceCache(path=self.path, fetch_fn=lambda *_: 50.8, delisted={})
+        for ticker in ("SUPN", "AAA"):
+            cache.get(ticker, day)
+        forget_prices({"SUPN"}, self.path)
+        after = PriceCache(path=self.path, fetch_fn=self._fetch, delisted={})
+        self.assertEqual(after.get("SUPN", day), 100.0)
+        self.assertEqual(after.get("AAA", day), 50.8)
 
     def test_a_quarter_end_quote_is_not_the_last_trade(self):
         """
@@ -113,11 +157,11 @@ class TestPriceCache(unittest.TestCase):
         with patch.object(PriceFetcher, "get_libraries", return_value=[YFinance]):
             for daily in (True, False):
                 with self.subTest(daily=daily):
-                    history.side_effect = [pd.DataFrame(), TimeoutError(), pd.DataFrame()] * 2
+                    history.side_effect = [pd.DataFrame(), TimeoutError()] * 2
                     if daily:
-                        self.assertIsNone(cache.get("AAA", start))
+                        self.assertIsNone(cache.get("QXOPB", start))
                     else:
-                        self.assertIsNone(cache.last_in_range("AAA", start, end))
+                        self.assertIsNone(cache.last_in_range("QXOPB", start, end))
                     retry = PriceCache(
                         path=self.path,
                         fetch_fn=self._fetch,
@@ -125,9 +169,9 @@ class TestPriceCache(unittest.TestCase):
                         delisted={},
                     )
                     if daily:
-                        self.assertEqual(retry.get("AAA", start), 100.0)
+                        self.assertEqual(retry.get("QXOPB", start), 100.0)
                     else:
-                        self.assertEqual(retry.last_in_range("AAA", start, end), 42.0)
+                        self.assertEqual(retry.last_in_range("QXOPB", start, end), 42.0)
 
     def test_delisted_quotes_win_over_a_recorded_miss(self):
         """

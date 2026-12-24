@@ -1,6 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-
 import { useStarred } from "./useStarred";
 
 describe("useStarred localStorage hydration", () => {
@@ -18,6 +17,25 @@ describe("useStarred localStorage hydration", () => {
     localStorage.setItem("starred_stock", JSON.stringify({ nope: true }));
     const { result } = renderHook(() => useStarred("stock"));
     expect(result.current.starred.size).toBe(0);
+  });
+});
+
+describe("useStarred with full storage", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("keeps a toggled star for the open page", () => {
+    localStorage.setItem("starred_stock", JSON.stringify(["AAPL"]));
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    const { result } = renderHook(() => useStarred("stock"));
+    act(() => result.current.toggle("NVDA"));
+    expect([...result.current.starred]).toEqual(["AAPL", "NVDA"]);
   });
 });
 

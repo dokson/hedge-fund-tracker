@@ -4,6 +4,7 @@
  * the static build runs it over every quarter and ships the result as one JSON file.
  */
 
+import { isEquityCusip } from "./data/analysisCore.ts";
 import { parseValueString } from "./data/format.ts";
 import { quarterEndDate } from "./quarters.ts";
 import { isRestatement, type RegisterRow } from "./data/registerRow.ts";
@@ -31,9 +32,6 @@ export type FiledPrices = Record<string, [quarter: string, price: number][]>;
 const MAX_MOVE = 3;
 /** Holders a quarter needs for a lone later filer to read as a leftover row, not a price. */
 const MIN_REPORTERS = 3;
-
-/** Debt carries letters in the CUSIP's issue code, and is not priced per share. */
-const isEquityCusip = (cusip: string) => /^\d\d$/.test(cusip.slice(6, 8));
 
 function median(values: readonly number[]): number {
   const sorted = values.toSorted((a, b) => a - b);

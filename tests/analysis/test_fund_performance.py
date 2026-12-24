@@ -91,11 +91,11 @@ class TestPriceSanity(unittest.TestCase):
         """
         A market return spanning a split basis change is put back on one basis.
         """
-        prev = holdings(("B1", "BKNG", 1, 4200.0))
+        prev = holdings(("000000101", "BKNG", 1, 4200.0))
         frame = position_returns(
             prev,
             holdings(("Z9", "ZZZ", 1, 1)),
-            {"B1": 25.0},
+            {"000000101": 25.0},
             lambda _t, _s, _e: 170.0 / 4200.0 - 1,
             start=START,
             end=END,
@@ -108,7 +108,7 @@ class _StubCache:
     A price cache that knows a delisted name's start price and its last trade.
     """
 
-    def get(self, ticker: str, day: date) -> float | None:
+    def get(self, ticker: str, day: date, *, window_end: date | None = None) -> float | None:
         """
         Only the start-of-quarter price is known.
         """
@@ -187,9 +187,9 @@ class TestPositionReturns(unittest.TestCase):
         self.assertAlmostEqual(frame["Return"].iloc[0], 0.10)
 
     def test_closed_position_prefers_other_funds_price_then_market_return(self):
-        prev = holdings(("A1", "AAA", 10, 100))
+        prev = holdings(("000000101", "AAA", 10, 100))
         curr = holdings(("Z9", "ZZZ", 1, 1))
-        for peers, market, expected in ((None, 0.25, 0.25), ({"A1": 12.0}, 0.99, 0.20)):
+        for peers, market, expected in ((None, 0.25, 0.25), ({"000000101": 12.0}, 0.99, 0.20)):
             with self.subTest(universe_prices=peers):
                 frame = position_returns(
                     prev,
@@ -201,6 +201,20 @@ class TestPositionReturns(unittest.TestCase):
                     universe_prices=peers,
                 )
                 self.assertAlmostEqual(float(frame["Return"].iloc[0]), expected)
+
+    def test_a_sold_bond_is_not_priced_as_the_stock(self):
+        """
+        Wolfspeed's stock came back at 70 times its price; its bonds did not.
+        """
+        frame = position_returns(
+            holdings(("977852AB8", "WOLF", 10, 100)),
+            holdings(("Z9", "ZZZ", 1, 1)),
+            {},
+            lambda _t, _s, _e: 68.75,
+            start=START,
+            end=END,
+        )
+        self.assertEqual((frame["Return"].iloc[0], frame["Priced"].iloc[0]), (0.0, False))
 
 
 class TestReportedPrices(unittest.TestCase):

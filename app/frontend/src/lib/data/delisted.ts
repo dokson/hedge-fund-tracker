@@ -1,5 +1,6 @@
 /** The stocks that no longer trade (database/delisted_stocks.csv, from app/scraper/delistings.py). */
 
+import { IS_GH_PAGES_MODE } from "../config";
 import { cachedFetch, fetchCSV, HttpError } from "./fetch";
 import type { DelistedStock, RawDelistedStock, StockQuarterAnalysis } from "./types";
 
@@ -14,14 +15,14 @@ const COLUMNS = [
   "Filing",
 ] as const satisfies readonly (keyof RawDelistedStock)[];
 
-/** By ticker; a database without the file has no known delisting. */
 export async function getDelistedStocks(): Promise<ReadonlyMap<string, DelistedStock>> {
   return cachedFetch("delisted_stocks", async () => {
     let rows: RawDelistedStock[];
     try {
       rows = await fetchCSV<RawDelistedStock>("/database/delisted_stocks.csv", COLUMNS);
     } catch (err) {
-      if (err instanceof HttpError && err.status === 404) return new Map();
+      // Older local databases can lack the file; the Pages build always publishes it.
+      if (!IS_GH_PAGES_MODE && err instanceof HttpError && err.status === 404) return new Map();
       throw err;
     }
     return new Map(

@@ -1,10 +1,13 @@
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from curl_cffi.requests.exceptions import RequestException
+
+from app.database import load_stocks
 from app.database.delisted import load_delisted_stocks, load_delisted_tickers
 from app.scraper.delistings import (
     DelistingSourceError,
@@ -22,10 +25,12 @@ NASDAQ = (
     "File Creation Time: 1224202606:00|||\n"
 )
 OTHER = (
-    "ACT Symbol|Security Name|CQS Symbol|Test Issue|NASDAQ Symbol\n"
-    "BRK.B|Berkshire Hathaway Inc. Class B|BRK.B|N|BRK.B\n"
-    "GONB|Gone Holdings 7% Senior Notes due 2040|GONB|N|GONB\n"
-    "ORCL$D|Oracle Corporation Preferred|ORCLpD|N|ORCL-D\n"
+    "ACT Symbol|Security Name|Exchange|CQS Symbol|Test Issue|NASDAQ Symbol\n"
+    "BRK.B|Berkshire Hathaway Inc. Class B|N|BRK.B|N|BRK.B\n"
+    "AA$A|Alpha Notes|N|AApA|N|AA-A\n"
+    "BRK.W|Berkshire Hathaway Inc. Warrants|N|BRK.WS|N|BRK+\n"
+    "GONB|Gone Holdings 7% Senior Notes due 2040|N|GONB|N|GONB\n"
+    "ORCL$D|Oracle Corporation Preferred|N|ORCLpD|N|ORCL-D\n"
     "File Creation Time: 1224202606:00||||\n"
 )
 OTC = "Date|Symbol|ShortVolume|ShortExemptVolume|TotalVolume|Market\n20261223|BUSTQ|1|0|2|O\n"
@@ -77,6 +82,8 @@ STOCKS = (
     "333333101,OTCNY,OTC Name AG,Biotechnology\n"
     "444444101,BRK.B,Berkshire Hathaway Inc,Insurance\n"
     "555555101,ORCLPR,Oracle Corp,Software\n"
+    "555555200,ORCLPRD,Oracle Corp,Software\n"
+    "444444119,BRKWS,Berkshire Hathaway Inc,Insurance\n"
     "666666101,BUST,Bust Corp,Biotechnology\n"
     "777777101,MOVD,Moved Corp,Biotechnology\n"
     "888888101,NOTE,Notes Only plc,Biotechnology\n"
@@ -97,10 +104,13 @@ class TestDelistedStocks(unittest.TestCase):
         self.files = {"nasdaqlisted": NASDAQ, "otherlisted": OTHER}
         self.otc = OTC
         self.index = INDEX
+        self.isins = {"NYSE:ELSE": "US0000001010"}
         _read_notice.cache_clear()
         for patcher in (
             patch("app.database.DB_FOLDER", folder.name),
             patch("app.scraper.delistings.browser_get", self._market_file),
+            patch("app.scraper.delistings.browser_post", self._tradingview),
+            patch("app.scraper.delistings._MIN_SYMBOLS", 1),
             patch("app.scraper.delistings._get_request", self._sec_document),
         ):
             patcher.start()
@@ -108,10 +118,19 @@ class TestDelistedStocks(unittest.TestCase):
 
     def _market_file(self, url, **_kwargs):
         """
-        The exchange directory or the FINRA daily file a URL names.
+        The exchange directory or the FINRA daily file a URL names; one download always drops.
         """
+        if "finra" in url and url.endswith(f"{date.today() - timedelta(days=1):%Y%m%d}.txt"):
+            raise RequestException("Connection was reset")
         text = self.otc if "finra" in url else self.files[Path(url).stem]
         return SimpleNamespace(ok=text is not None, text=text)
+
+    def _tradingview(self, _url, **_kwargs):
+        """
+        TradingView's symbols with their ISIN.
+        """
+        data = [{"s": symbol, "d": [isin]} for symbol, isin in self.isins.items()]
+        return SimpleNamespace(ok=True, json=lambda: {"data": data})
 
     def _sec_document(self, url):
         """
@@ -189,6 +208,68 @@ class TestDelistedStocks(unittest.TestCase):
         with patch.dict(SEC_TICKERS, {"data": data}):
             update_delisted_stocks()
         self.assertEqual(load_delisted_tickers(), {"GONE"})
+
+    def test_a_symbol_an_etf_took_over_leaves_the_old_stock_delisted(self):
+        """
+        Many ETFs are missing from the SEC's list, so only the listed name tells them apart.
+        """
+        self.files["nasdaqlisted"] = NASDAQ.replace(
+            "ZTEST|Test Issue|Q|Y", "GONE|Daily 2X Short Widget ETF|Q|N"
+        )
+        self.assertEqual(update_delisted_stocks(), ["GONE"])
+        self.assertEqual(update_delisted_stocks(), [])
+        self.assertEqual(load_delisted_tickers(), {"GONE"})
+
+    def test_each_ticker_gets_its_own_market(self):
+        """
+        Alone, TradingView takes "DOW" for an index. It reads "NYSE:BRK/WS" as a division, and
+        "ORCLPR" does not say which preferred it is: those get no chart rather than a wrong one.
+        """
+        self.otc = OTC.replace("BUSTQ", "OTCNY")
+        update_delisted_stocks()
+        stocks = load_stocks().set_index("Ticker")["Listing"]
+        self.assertEqual(
+            stocks[stocks != ""].to_dict(),
+            {
+                "AAA": "NASDAQ:AAA",
+                "BRK.B": "NYSE:BRK.B",
+                "ORCLPRD": "NYSE:ORCL/PD",
+                "OTCNY": "OTC:OTCNY",
+            },
+        )
+
+    def test_a_symbol_that_passed_to_another_security_gives_no_market(self):
+        """
+        The CUSIP we track is still the old one. BTA stayed a BlackRock trust on the SEC's list
+        after the exchange had given it to an ETF; ARKD was on no SEC list at all.
+        """
+        fund = NASDAQ.replace("Test Issue\n", "Test Issue|ETF\n", 1).replace(
+            "AAA|Alpha Inc. - Common Stock|Q|N", "AAA|Beacon Tactical Risk ETF|Q|N|Y"
+        )
+        self.files["nasdaqlisted"] = fund
+        still_ours = [*SEC_TICKERS["data"], [1001, "Alpha Inc", "AAA", "Nasdaq"]]
+        for data in (SEC_TICKERS["data"], still_ours):
+            with self.subTest(lagging=data is still_ours), patch.dict(SEC_TICKERS, data=data):
+                update_delisted_stocks()
+                self.assertEqual(load_stocks().set_index("Ticker").loc["AAA", "Listing"], "")
+
+    def test_the_cusip_decides_the_market(self):
+        """
+        The CUSIP kept under ACXIF was ANA's receipt, not Acciona; FTEC's directory name was just
+        "ETF". A delisted stock gets no market, and without TradingView the stored ones stay.
+        """
+        self.isins = {
+            "OTC:ALNPY": "US1111111010",
+            "NYSE:ORCL/PA": "US5555551010",
+            "OTC:GONEF": "US2222221010",
+        }
+        expected = {"AAA": "OTC:ALNPY", "ORCLPR": "NYSE:ORCL/PA", "GONE": ""}
+        for available in (True, False):
+            with self.subTest(available=available):
+                self.isins = self.isins if available else {}
+                update_delisted_stocks()
+                stocks = load_stocks().set_index("Ticker")["Listing"]
+                self.assertEqual(stocks[list(expected)].to_dict(), expected)
 
     def test_an_error_page_is_not_a_notice(self):
         """

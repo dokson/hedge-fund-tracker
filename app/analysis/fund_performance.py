@@ -19,6 +19,7 @@ from typing import Protocol
 
 import pandas as pd
 
+from app.stocks.utils.identifiers import is_equity_cusip
 from app.utils.logger import get_logger, log_safe
 from app.utils.pd import write_performance_rows
 from app.utils.strings import get_previous_quarter, get_quarter_date
@@ -131,7 +132,10 @@ def position_returns(
             returns.append(_nearest_basis(end_price / start_price, factor) - 1)
             priced.append(True)
             continue
-        market = closed_return_fn(str(ticker), start, end) if ticker else None
+        # The market quotes the stock: a bond of the same issuer (Wolfspeed) is worth something else.
+        market = (
+            closed_return_fn(str(ticker), start, end) if ticker and is_equity_cusip(key) else None
+        )
         if market is None:
             returns.append(0.0)
             priced.append(False)
@@ -284,9 +288,9 @@ class PriceSource(Protocol):
     The slice of the backtest's PriceCache the market fallback needs.
     """
 
-    def get(self, ticker: str, day: date) -> float | None:
+    def get(self, ticker: str, day: date, *, window_end: date | None = None) -> float | None:
         """
-        Price on a day, or None.
+        Price on a day of the window ending on ``window_end``, or None.
         """
         ...
 
@@ -314,8 +318,8 @@ def cached_market_return(cache: PriceSource | None = None) -> MarketReturnFn:
         """
         Exit (or last-trade) price over start price, minus one.
         """
-        first = source.get(ticker, start)
-        last = source.get(ticker, end) or source.last_in_range(ticker, start, end)
+        first = source.get(ticker, start, window_end=end)
+        last = source.get(ticker, end, window_end=end) or source.last_in_range(ticker, start, end)
         if first is None or last is None:
             return None
         return last / first - 1

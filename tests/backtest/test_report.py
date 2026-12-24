@@ -21,6 +21,10 @@ def _full_analysis(rows: list[dict]) -> pd.DataFrame:
         "New_Holder_Count": 0,
         "Delta": 0.0,
         "Total_Delta_Value": 0.0,
+        "Stock_Holder_Count": 1,
+        "Stock_Buyer_Count": 1,
+        "Stock_Seller_Count": 0,
+        "Stock_Weight": 1.0,
     }
     return pd.DataFrame([{**cols, **r} for r in rows])
 

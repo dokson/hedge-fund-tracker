@@ -22,6 +22,7 @@ const stock = (over: Partial<StockQuarterAnalysis>): StockQuarterAnalysis => ({
   ownershipDeltaAvg: 0,
   fundConcentrationAvg: 0,
   delta: 0,
+  scoreInputs: null,
   ...over,
 });
 

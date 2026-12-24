@@ -1,4 +1,4 @@
-import { Star, Users, Building2, type LucideIcon } from "lucide-react";
+import { Check, Star, Users, Building2, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -71,9 +71,14 @@ function ToggleChip({
       aria-pressed={active}
       className={active ? "border-primary text-foreground" : "text-muted-foreground"}
     >
-      <Icon className="h-3.5 w-3.5" />
+      {/* The check takes the icon's place: a pressed chip is not told by its colour alone. */}
+      {active ? (
+        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+      ) : (
+        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
       {label}
-      <Badge variant="secondary" className="h-4 px-1 py-0 text-[11px] leading-none">
+      <Badge variant="secondary" className="h-4 px-1 py-0 text-[0.6875rem] leading-none">
         {count}
       </Badge>
     </Button>

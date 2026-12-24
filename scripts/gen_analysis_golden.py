@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 import pandas as pd  # noqa: E402
 
+from app.analysis.smart_scores import _components  # noqa: E402
 from app.analysis.stocks import aggregate_stock_level  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "analysis_golden.json"
@@ -114,6 +115,35 @@ INPUT = [
     },
 ]
 
+# DDD: one fund holds the stock, the other only the company's convertible bond.
+INPUT += [
+    {
+        **INPUT[1],
+        "Ticker": "DDD",
+        "Company": "Delta",
+        "Fund": fund,
+        "Stock_Shares": shares,
+        "Stock_Delta_Value": change,
+        "Stock_Pct": weight,
+    }
+    for fund, shares, change, weight in (("FundX", 200, 500, 1.5), ("FundY", None, None, None))
+]
+# EEE: an ETF, or a company of which the funds hold only bonds, has no score.
+INPUT.append(
+    {
+        **INPUT[1],
+        "Ticker": "EEE",
+        "Company": "Echo",
+        "Stock_Shares": None,
+        "Stock_Delta_Value": None,
+        "Stock_Pct": None,
+    }
+)
+for row in INPUT:
+    row.setdefault("Stock_Shares", row["Shares"])
+    row.setdefault("Stock_Delta_Value", row["Delta_Value"])
+    row.setdefault("Stock_Pct", row["Portfolio_Pct"])
+
 # Stock-level output columns compared across implementations, mapped to the
 # camelCase keys the TypeScript side produces.
 COLUMN_MAP = {
@@ -132,15 +162,24 @@ COLUMN_MAP = {
     "Ownership_Delta_Avg": "ownershipDeltaAvg",
     "Avg_Fund_Concentration": "fundConcentrationAvg",
     "Delta": "delta",
+    "Stock_Holder_Count": "stockHolderCount",
+    "Stock_Buyer_Count": "stockBuyerCount",
+    "Stock_Seller_Count": "stockSellerCount",
+    "Stock_Weight": "stockWeight",
+    "Breadth_Score": "scoreBreadth",
+    "Momentum_Score": "scoreMomentum",
+    "Conviction_Score": "scoreConviction",
 }
 
 
 def _jsonable(value: float) -> object:
     """
-    Round floats to 4 dp and render non-finite values as the string the test
+    Round floats to 4 dp, write a blank as null and render non-finite values as the string the test
     harness maps back to Infinity (JSON has no Infinity literal).
     """
-    if isinstance(value, (int, float)) and not math.isfinite(value):
+    if math.isnan(value):
+        return None
+    if not math.isfinite(value):
         return "Infinity"
     return round(float(value), 4)
 
@@ -150,6 +189,7 @@ def main() -> None:
     Build the golden fixture from the Python analysis chain.
     """
     result = aggregate_stock_level(pd.DataFrame(INPUT))
+    result = result.assign(**_components(result))
 
     expected = {}
     for _, row in result.iterrows():

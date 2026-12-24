@@ -17,6 +17,9 @@ export function parseHolding(r: RawQuarterlyHolding): QuarterlyHolding {
   };
 }
 
+/** A weight at the precision the filings are saved with. Mirrors format_portfolio_weight. */
+const savedWeight = (pct: number) => (pct < 0.01 ? 0 : Number(pct.toFixed(pct < 1 ? 2 : 1)));
+
 /**
  * One filing's holdings with the register's restated figures, its Portfolio%
  * re-weighted when anything changed. The input is never mutated.
@@ -47,10 +50,13 @@ export function applyRestatements(
     };
   });
   const positions = restated.filter((h) => h.cusip !== "Total");
-  const total = positions.reduce((sum, h) => sum + parseValueString(h.value), 0);
+  // The register keeps full figures; the weights use the rounded ones the filings are saved with.
+  const saved = (h: QuarterlyHolding) =>
+    parseValueString(formatValueShort(parseValueString(h.value)));
+  const total = positions.reduce((sum, h) => sum + saved(h), 0);
   if (total <= 0) return restated;
   return restated.map((h) =>
-    h.cusip === "Total" ? h : { ...h, portfolioPct: (parseValueString(h.value) / total) * 100 },
+    h.cusip === "Total" ? h : { ...h, portfolioPct: savedWeight((saved(h) / total) * 100) },
   );
 }
 
