@@ -22,7 +22,7 @@ class AssetFeed:
     Client for AssetFeed's daily crowd attention of one stock: how many public
     posts mention it, and their sentiment (0 very bearish, 100 very bullish).
 
-    Reference: https://assetfeed.com/market-data/api
+    Reference: https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=hedge-fund-tracker
 
     Optional: requires ASSETFEED_API_KEY in the environment. The data arrives
     with a delay, so the latest day returned may be the day before yesterday.
