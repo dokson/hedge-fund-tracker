@@ -6,6 +6,8 @@ type ToastItem = {
   id: number;
   message: string;
   description?: string;
+  /** Stays until dismissed: a failure must not vanish before it has been read. */
+  persistent: boolean;
   previousFocus: HTMLElement | null;
 };
 
@@ -41,12 +43,19 @@ function deliverPending() {
   ).join(". "));
 }
 
-function addToast(message: string, options?: ToastOptions) {
+function addToast(message: string, persistent: boolean, options?: ToastOptions) {
   const id = ++nextId;
+  if (persistent) {
+    // A failure that happens again replaces its own notice instead of piling up.
+    const isOther = (item: ToastItem) => !item.persistent || item.message !== message;
+    pending = pending.filter(isOther);
+    items = items.filter(isOther);
+  }
   pending.push({
     id,
     message,
     description: options?.description,
+    persistent,
     previousFocus: document.activeElement instanceof HTMLElement ? document.activeElement : null,
   });
   deliverPending();
@@ -59,11 +68,11 @@ function dismissToast(id: number) {
 }
 
 const toast = {
-  success: addToast,
-  error: addToast,
+  success: (message: string, options?: ToastOptions) => addToast(message, false, options),
+  error: (message: string, options?: ToastOptions) => addToast(message, true, options),
 };
 
-/** Displays a notification and pauses its expiry while it is being used. */
+/** Displays a notification; one that expires pauses while it is being used. */
 function Toast({ item }: { item: ToastItem }) {
   const ref = useRef<HTMLDivElement>(null);
   const remaining = useRef(4000);
@@ -71,14 +80,14 @@ function Toast({ item }: { item: ToastItem }) {
   const [focused, setFocused] = useState(false);
 
   useEffect(() => {
-    if (hovered || focused) return;
+    if (item.persistent || hovered || focused) return;
     const started = Date.now();
     const timer = window.setTimeout(() => dismissToast(item.id), remaining.current);
     return () => {
       window.clearTimeout(timer);
       remaining.current = Math.max(0, remaining.current - (Date.now() - started));
     };
-  }, [focused, hovered, item.id]);
+  }, [focused, hovered, item.id, item.persistent]);
 
   function dismiss() {
     const element = ref.current;
@@ -109,7 +118,7 @@ function Toast({ item }: { item: ToastItem }) {
       <button
         type="button"
         aria-label="Dismiss notification"
-        className="shrink-0 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="touch-target -m-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         onClick={dismiss}
       >
         <X className="h-4 w-4" aria-hidden="true" />

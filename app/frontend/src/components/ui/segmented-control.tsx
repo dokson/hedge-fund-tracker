@@ -74,11 +74,12 @@ export function SegmentedControl<T extends string>({
             onClick={() => onValueChange(opt.value)}
             className={cn(
               "whitespace-nowrap rounded-md font-medium transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-              size === "sm" ? "px-3 text-[13px] md:px-2 md:text-xs" : "px-3 text-sm md:text-[13px]",
+              size === "sm" ? "px-3 text-[0.8125rem] md:px-2 md:text-xs" : "px-3 text-sm md:text-[0.8125rem]",
               // The selected segment also carries a gold underline: its lighter fill alone sat
-              // at 1.2:1 on the track (forced colours use Highlight instead).
+              // at 1.2:1 on the track. Forced colours use Highlight instead, and opt out of the
+              // forced palette: it paints a page-coloured plate behind text, which hid the label.
               isActive
-                ? "bg-card text-foreground shadow-[inset_0_-2px_0_hsl(var(--gold))] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
+                ? "bg-card text-foreground shadow-[inset_0_-2px_0_hsl(var(--gold))] forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:outline-[HighlightText]"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >

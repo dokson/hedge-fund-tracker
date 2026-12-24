@@ -9,6 +9,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 import { clearCache, getStocks } from "./dataService";
+import { stockRow, unpackStocks } from "./data/pagesData";
 
 interface MockResponse {
   ok: boolean;
@@ -41,6 +42,16 @@ describe("getStocks", () => {
       if (url.includes("sector_hierarchy.csv")) return csvResponse(HIERARCHY_CSV) as Response;
       throw new Error(`Unexpected fetch: ${url}`);
     }) as unknown as typeof fetch);
+  });
+
+  it.each([
+    ["AAPL", "NASDAQ:AAPL"],
+    ["BRK.B", "NYSE:BRK.B"],
+    ["BACPRL", "NYSE:BAC/PL"],
+    ["ZZZZZ", undefined],
+  ])("unpacks the listing of %s as it was packed", (ticker, listing) => {
+    const stock = { cusip: "000000001", ticker, company: "Co", listing };
+    expect(unpackStocks([stockRow(stock)])).toEqual([stock]);
   });
 
   it("derives the Sector from the Industry via sector_hierarchy.csv", async () => {

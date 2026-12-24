@@ -208,7 +208,8 @@
     accent-color: hsl(var(--primary));
   }
 
-  @media (max-width: 767.98px) {
+  /* Tailwind's `md`, in rem like it: a px query disagrees once the reader enlarges the text. */
+  @media (width < 48rem) {
     body {
       font-size: 0.875rem;
       line-height: 1.5;
@@ -223,7 +224,7 @@
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
     select,
     textarea {
-      font-size: 16px !important;
+      font-size: max(16px, 1rem) !important;
     }
   }
 
@@ -266,6 +267,18 @@
   /* Reduced motion (WCAG 2.3.3) is handled per component with `motion-reduce:`, never by a
      global zero duration, which makes some animations jump harder: what moves (accordion
      height, switch thumbs, progress) stops moving, while colour and opacity fades stay. */
+
+  /* Forced colors drop every fill, wash and shadow: a pressed toggle keeps a ring, doubled
+     while it also holds focus, so the two states stay apart. */
+  @media (forced-colors: active) {
+    [aria-pressed="true"] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    [aria-pressed="true"]:focus-visible {
+      outline: 4px double Highlight;
+    }
+  }
 }
 
 @layer components {
@@ -287,9 +300,9 @@
     gap: 0.75rem;
     height: 2.75rem;
     padding-inline: 0.75rem;
-    font-size: 14px;
+    font-size: 0.875rem;
     font-weight: 600;
-    line-height: 20px;
+    line-height: 1.25rem;
     color: hsl(var(--foreground));
     border-bottom: 1px solid hsl(var(--border));
     margin-bottom: 0;
@@ -331,29 +344,32 @@
 
   .metric-label,
   .control-label {
-    font-size: 12px;
-    line-height: 16px;
+    font-size: 0.75rem;
+    line-height: 1rem;
     color: hsl(var(--muted-foreground));
   }
   .metric-value {
     @apply text-foreground;
-    font-size: 22px;
+    font-size: 1.375rem;
     font-weight: 600;
-    line-height: 28px;
+    line-height: 1.75rem;
     letter-spacing: -0.02em;
   }
 
   .page-title {
     @apply flex items-center gap-2 text-foreground;
-    font-size: 24px;
+    /* `anywhere`, not the body's `break-word`: it also lowers the flex item's minimum width, so
+       with enlarged text a long word breaks instead of widening the page. */
+    overflow-wrap: anywhere;
+    font-size: 1.5rem;
     font-weight: 600;
-    line-height: 32px;
+    line-height: 2rem;
     letter-spacing: -0.025em;
   }
   .section-title {
-    font-size: 14px;
+    font-size: 0.875rem;
     font-weight: 600;
-    line-height: 20px;
+    line-height: 1.25rem;
     color: hsl(var(--foreground));
   }
 
@@ -403,8 +419,8 @@
      gold wash, its icon in gold. */
   .menu-line {
     @apply relative flex items-center gap-2.5 h-9 px-3 rounded-lg;
-    font-size: 13px;
-    line-height: 20px;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
     color: hsl(var(--muted-foreground));
     transition:
       color 120ms,
@@ -431,20 +447,23 @@
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
+    .menu-line[data-active="true"]:focus-visible {
+      outline: 4px double Highlight;
+    }
   }
 
   /* `Key value | Key value`: keys muted, values in the text colour. */
   .status-line {
-    font-size: 12px;
-    line-height: 20px;
+    font-size: 0.75rem;
+    line-height: 1.25rem;
     color: hsl(var(--foreground));
   }
   .status-line .k {
     color: hsl(var(--muted-foreground));
   }
   .status-note {
-    font-size: 12px;
-    line-height: 18px;
+    font-size: 0.75rem;
+    line-height: 1.125rem;
     color: hsl(var(--muted-foreground));
   }
 
@@ -456,7 +475,7 @@
     background: hsl(var(--muted) / 0.6);
   }
   thead th {
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: hsl(var(--muted-foreground));
     border-bottom: 1px solid hsl(var(--border));
@@ -485,9 +504,9 @@
     padding: 0 0.5rem;
     border: 1px solid hsl(var(--border));
     border-radius: 9999px;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
-    line-height: 18px;
+    line-height: 1.125rem;
     white-space: nowrap;
     background: hsl(var(--muted));
   }
@@ -556,7 +575,7 @@
   .tap-target {
     position: relative;
   }
-  @media (max-width: 767.98px) {
+  @media (width < 48rem) {
     .tap-target::after {
       content: "";
       position: absolute;

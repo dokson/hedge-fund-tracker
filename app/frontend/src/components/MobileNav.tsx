@@ -44,7 +44,7 @@ export function MobileNav() {
         id={MOBILE_NAV_ID}
         showCloseButton={false}
         className={cn(
-          "fixed inset-0 z-50 m-0 h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 text-foreground shadow-none open:flex",
+          "fixed inset-0 z-50 m-0 h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 text-foreground shadow-none open:flex",
           // Full screen, edge to edge: keep the rows and the close button clear of notch and home bar.
           "pt-[env(safe-area-inset-top,0px)] pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)]",
           "duration-[120ms] motion-reduce:duration-0",
@@ -56,7 +56,7 @@ export function MobileNav() {
           <Link
             to={ROUTES.home}
             onClick={close}
-            className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <BrandLogo size={32} className="h-8 w-8 shrink-0" />
             <span className="truncate text-base font-semibold text-foreground">
@@ -66,7 +66,7 @@ export function MobileNav() {
           <DialogClose
             {...DIALOG_AUTOFOCUS}
             aria-label="Close navigation"
-            className="ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors duration-[120ms] hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors duration-[120ms] hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </DialogClose>
@@ -99,11 +99,11 @@ export function MobileNav() {
                       >
                         <item.icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
                         <span className="min-w-0">
-                          <span className="block text-[16px] leading-6 text-foreground">
+                          <span className="block text-base leading-6 text-foreground">
                             {item.title}
                           </span>
                           {item.blurb && (
-                            <span className="mt-0.5 block text-[12px] leading-4 text-muted-foreground">
+                            <span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
                               {item.blurb}
                             </span>
                           )}

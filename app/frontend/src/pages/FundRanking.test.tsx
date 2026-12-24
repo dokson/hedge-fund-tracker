@@ -91,7 +91,10 @@ function tableFunds(): string[] {
   return within(table)
     .getAllByRole("row")
     .slice(1)
-    .map((r) => within(r).getAllByRole("link")[0]?.getAttribute("aria-label") ?? "");
+    .map(
+      (r) =>
+        within(r).getAllByRole("link")[0]?.getAttribute("href")?.slice(fundPath("").length) ?? "",
+    );
 }
 
 /** A sortable header of the desktop table (the phone cards carry their own sort bar). */
@@ -104,7 +107,10 @@ function cardFunds(): string[] {
   const cards = screen.getByRole("list", { name: /fund ranking cards/i });
   return within(cards)
     .getAllByRole("listitem")
-    .map((li) => within(li).getAllByRole("link")[0]?.getAttribute("aria-label") ?? "");
+    .map(
+      (li) =>
+        within(li).getAllByRole("link")[0]?.getAttribute("href")?.slice(fundPath("").length) ?? "",
+    );
 }
 
 describe("FundRanking page", () => {
@@ -114,9 +120,11 @@ describe("FundRanking page", () => {
     fireEvent.click(header("Cumulative"));
     expect(tableFunds()).toEqual(["Rocket", "Partial", "Steady"]);
     const table = screen.getByRole("table", { name: /fund ranking/i });
-    expect(within(table).getByRole("link", { name: "Steady" }).getAttribute("href")).toBe(
-      fundPath("Steady"),
-    );
+    expect(
+      within(table)
+        .getByRole("link", { name: /^Steady/ })
+        .getAttribute("href"),
+    ).toBe(fundPath("Steady"));
   });
 
   it("ranks the Risk tab by consistency, then re-sorts on a header in it", async () => {
@@ -183,7 +191,9 @@ describe("FundRanking page", () => {
     const cards = await screen.findByRole("list", {
       name: /fund ranking cards/i,
     });
-    const steady = within(cards).getByRole("link", { name: "Steady" }).closest("li")!;
+    const steady = within(cards)
+      .getByRole("link", { name: /^Steady/ })
+      .closest("li")!;
     const rocket = within(cards).getByRole("link", { name: "Rocket" }).closest("li")!;
     expect(await within(steady).findByText("$2.00M")).toBeTruthy();
     expect(within(steady).getByText("AUM")).toBeTruthy();
@@ -193,7 +203,7 @@ describe("FundRanking page", () => {
   it("shows the fund identity, logo and manager in the active layout", async () => {
     renderPage();
     const table = await screen.findByRole("table", { name: /fund ranking/i });
-    const link = within(table).getByRole("link", { name: "Steady" });
+    const link = within(table).getByRole("link", { name: /^Steady/ });
     expect(link.getAttribute("href")).toBe(fundPath("Steady"));
     const row = link.closest("tr")!;
     expect(await within(row).findByText("Jane Doe")).toBeTruthy();
@@ -206,7 +216,7 @@ describe("FundRanking page", () => {
     const cards = await screen.findByRole("list", {
       name: /fund ranking cards/i,
     });
-    const link = within(cards).getByRole("link", { name: "Steady" });
+    const link = within(cards).getByRole("link", { name: /^Steady/ });
     expect(link.getAttribute("href")).toBe(fundPath("Steady"));
     const row = link.closest("li")!;
     expect(await within(row).findByText("Jane Doe")).toBeTruthy();
@@ -218,7 +228,9 @@ describe("FundRanking page", () => {
     const riskCards = within(await screen.findByRole("tabpanel")).getByRole("list", {
       name: /fund ranking cards/i,
     });
-    const riskRow = within(riskCards).getByRole("link", { name: "Steady" }).closest("li")!;
+    const riskRow = within(riskCards)
+      .getByRole("link", { name: /^Steady/ })
+      .closest("li")!;
     expect(within(riskRow).getAllByText("Consistency")).toHaveLength(1);
     expect(within(riskRow).getAllByText("%/yr")).toHaveLength(1);
   });

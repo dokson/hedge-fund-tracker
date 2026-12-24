@@ -47,7 +47,6 @@ describe("SmartScorePanel", () => {
     expect(screen.getByText("51")).toBeTruthy();
     expect(screen.getByText("—")).toBeTruthy();
     expect(screen.getByText("89")).toBeTruthy();
-    expect(screen.getByText("Net fund buyers, not price momentum")).toBeTruthy();
     expect(screen.getByRole("button", { name: "More information" })).toBeTruthy();
   });
 });

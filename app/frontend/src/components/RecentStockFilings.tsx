@@ -15,13 +15,22 @@ const MAX_CARDS = 4;
 /**
  * The stock's disclosures since the last 13F, newest first, as a row of cards: each 13D/G or
  * Form 4 with its date, the change it implies against that fund's latest 13F, the fund and
- * the position's value. Past the first row, the rest open in place.
+ * the position's value. Past the first row, the rest open in place. `loading` keeps the loading
+ * line even once the filings are in, for a page that shows them together with its other figures.
  */
-export function RecentStockFilings({ ticker, className }: { ticker: string; className?: string }) {
+export function RecentStockFilings({
+  ticker,
+  loading = false,
+  className,
+}: {
+  ticker: string;
+  loading?: boolean;
+  className?: string;
+}) {
   const { data = [], isLoading, isError, error } = useEnrichedNQFilings();
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
-  const all = data
+  const all = (loading ? [] : data)
     .filter((f) => f.ticker === ticker)
     .toSorted((a, b) => b.filingDate.localeCompare(a.filingDate));
   const cards = expanded ? all : all.slice(0, MAX_CARDS);
@@ -36,7 +45,7 @@ export function RecentStockFilings({ ticker, className }: { ticker: string; clas
             aria-expanded={expanded}
             aria-controls={listId}
             onClick={() => setExpanded((open) => !open)}
-            className="tap-target h-auto px-0 text-[13px]"
+            className="tap-target h-auto px-0 text-[0.8125rem]"
           >
             {expanded ? "Show fewer" : `Show all ${all.length}`}
           </Button>
@@ -48,10 +57,10 @@ export function RecentStockFilings({ ticker, className }: { ticker: string; clas
     >
       {isError ? (
         <QueryState isError error={error} title="Could not load the latest filings" />
-      ) : isLoading ? (
+      ) : isLoading || loading ? (
         <LoadingState message="Loading filings…" size="sm" />
       ) : cards.length === 0 ? (
-        <p className="px-3 py-2.5 text-[13px] text-muted-foreground">
+        <p className="px-3 py-2.5 text-[0.8125rem] text-muted-foreground">
           No 13D/G or Form 4 filing on {ticker} by a tracked fund since its last 13F.{" "}
           <FaqLink item="why-merge-non-quarterly">Why these filings count</FaqLink>
         </p>
@@ -62,7 +71,7 @@ export function RecentStockFilings({ ticker, className }: { ticker: string; clas
           {cards.map((f) => (
             <li
               key={`${f.fund}-${f.filingDate}-${f.shares}`}
-              className="flex flex-col gap-1.5 bg-card px-3 py-2.5 text-[13px]"
+              className="flex flex-col gap-1.5 bg-card px-3 py-2.5 text-[0.8125rem]"
             >
               <div className="flex items-center justify-between gap-2">
                 <ChangeChip

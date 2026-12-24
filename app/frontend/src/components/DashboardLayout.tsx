@@ -113,7 +113,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [showHeaderStars, setShowHeaderStars] = useState(false);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
-    const media = window.matchMedia("(min-width: 640px)");
+    const media = window.matchMedia("(width >= 40rem)");
     const update = () => setShowHeaderStars(media.matches);
     update();
     media.addEventListener("change", update);
@@ -127,7 +127,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <SidebarProvider defaultOpen={readSidebarOpen()}>
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[60] focus:h-9 focus:inline-flex focus:items-center focus:px-3 focus:rounded-md bg-primary text-primary-foreground text-[13px] font-medium"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[60] focus:h-9 focus:inline-flex focus:items-center focus:px-3 focus:rounded-md bg-primary text-primary-foreground text-[0.8125rem] font-medium"
       >
         Skip to content
       </a>
@@ -161,13 +161,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 className="touch-target mx-1 hidden sm:inline-flex"
                 enabled={showHeaderStars}
               />
-              <IconAction
-                label="COalesCE website"
-                title="COalesCE"
-                href="https://www.coalesce.coach/en"
-              >
-                <CoalesceCIcon className="h-4 w-4" />
-              </IconAction>
+              {/* With very large text the bar has no room for it; the menu's foot links it too. */}
+              <span className="max-[20rem]:hidden">
+                <IconAction
+                  label="COalesCE website"
+                  title="COalesCE"
+                  href="https://www.coalesce.coach/en"
+                >
+                  <CoalesceCIcon className="h-4 w-4" />
+                </IconAction>
+              </span>
             </div>
           </header>
 

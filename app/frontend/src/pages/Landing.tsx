@@ -58,7 +58,7 @@ function Wire({ funds }: { funds: readonly HedgeFund[] }) {
       title="Latest filings"
       className="flex flex-col"
       aside={
-        <TextLink to={ROUTES.latest} className="tap-target text-[13px]">
+        <TextLink to={ROUTES.latest} className="tap-target text-[0.8125rem]">
           View all <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </TextLink>
       }
@@ -84,14 +84,14 @@ function Wire({ funds }: { funds: readonly HedgeFund[] }) {
           </li>
         )}
         {!isLoading && !isError && rows.length === 0 && (
-          <li className="px-3 py-3 text-[13px] text-muted-foreground">No filings yet.</li>
+          <li className="px-3 py-3 text-[0.8125rem] text-muted-foreground">No filings yet.</li>
         )}
         {rows.map((f) => (
           <li
             key={`${f.fund}-${f.ticker}-${f.filingDate}`}
             // On a phone the ticker and the fund stack in one column (four columns left the fund
             // 0px wide at 320px); from `sm` they are columns of their own.
-            className="grid grid-cols-[2.75rem_minmax(0,1fr)_auto] sm:grid-cols-[2.75rem_6.5rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3 min-h-11 py-1 sm:py-0 text-[13px] transition-colors duration-[120ms] hover:bg-muted/60"
+            className="grid grid-cols-[2.75rem_minmax(0,1fr)_auto] sm:grid-cols-[2.75rem_6.5rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3 min-h-11 py-1 sm:py-0 text-[0.8125rem] transition-colors duration-[120ms] hover:bg-muted/60"
           >
             <time
               dateTime={f.filingDate}
@@ -104,7 +104,8 @@ function Wire({ funds }: { funds: readonly HedgeFund[] }) {
               <TickerLink ticker={f.ticker} className="min-w-0" />
               <span className="flex min-w-0 items-center gap-2">
                 <FundLogo fundName={f.fund} fund={fundByName.get(f.fund)} size={16} />
-                <Link to={fundPath(f.fund)} className="fund-link truncate">
+                {/* leading-6: under the ticker link on a phone, the target must be 24px tall. */}
+                <Link to={fundPath(f.fund)} className="fund-link truncate leading-6">
                   {f.fund}
                 </Link>
               </span>
@@ -128,7 +129,7 @@ function TopFunds({ funds }: { funds: readonly HedgeFund[] }) {
     <Panel
       title="Top funds by return per year"
       aside={
-        <TextLink to={ROUTES.fundRanking} className="tap-target text-[13px]">
+        <TextLink to={ROUTES.fundRanking} className="tap-target text-[0.8125rem]">
           Full ranking <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </TextLink>
       }
@@ -152,7 +153,7 @@ function TopFunds({ funds }: { funds: readonly HedgeFund[] }) {
             key={f.fund}
             // The path needs 6rem; on a phone it would squeeze the fund's name to nothing, so
             // there the row keeps the name and the figure.
-            className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] sm:grid-cols-[1.25rem_minmax(0,1fr)_auto_6rem] items-center gap-x-3 px-3 py-2 text-[13px]"
+            className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] sm:grid-cols-[1.25rem_minmax(0,1fr)_auto_6rem] items-center gap-x-3 px-3 py-2 text-[0.8125rem]"
           >
             <span className="text-right text-xs text-muted-foreground tabular-nums">{i + 1}</span>
             <span className="flex min-w-0 items-center gap-2">
@@ -246,7 +247,7 @@ export default function Landing() {
           {stocksError && (
             <QueryState isError error={stocksError} title="Could not load the stock catalog" />
           )}
-          <FaqLink item="when-are-13f-due" className="tap-target mt-2 text-[13px]">
+          <FaqLink item="when-are-13f-due" className="tap-target mt-2 text-[0.8125rem]">
             Understand reporting delays <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </FaqLink>
         </div>
@@ -270,7 +271,9 @@ export default function Landing() {
                     />
                   </TextLink>
                 </h3>
-                <p className="mt-1.5 text-[13px] leading-5 text-muted-foreground">{item.body}</p>
+                <p className="mt-1.5 text-[0.8125rem] leading-5 text-muted-foreground">
+                  {item.body}
+                </p>
               </li>
             ))}
           </ul>

@@ -36,7 +36,8 @@ export function PageHeader({
 }: PageHeaderProps) {
   return (
     <header className={cn("min-w-0 space-y-1.5", className)}>
-      <div className="flex min-w-0 items-center justify-between gap-3">
+      {/* Under 20rem (enlarged text on a phone) the actions would cover the title: they wrap. */}
+      <div className="flex min-w-0 items-center justify-between gap-3 max-[20rem]:flex-wrap">
         <div className="flex min-w-0 items-center gap-3">
           {leading}
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">

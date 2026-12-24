@@ -103,7 +103,7 @@ function LegendRow({
               </button>
             </TooltipTrigger>
             {def && (
-              <TooltipContent className="max-w-[280px] text-xs font-normal leading-relaxed">
+              <TooltipContent className="max-w-[17.5rem] text-xs font-normal leading-relaxed">
                 {def.description}
                 {def.note && <span className="mt-1.5 block text-muted-foreground">{def.note}</span>}
               </TooltipContent>

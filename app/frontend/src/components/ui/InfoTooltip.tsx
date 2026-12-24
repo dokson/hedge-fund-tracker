@@ -41,7 +41,7 @@ export function InfoTooltip({
           <Info className={cn("h-3 w-3 icon-faint", className)} aria-hidden="true" />
         </button>
       </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-[280px] text-xs font-normal">
+      <TooltipContent side="top" className="max-w-[17.5rem] text-xs font-normal">
         <p>{text}</p>
       </TooltipContent>
     </Tooltip>

@@ -43,9 +43,10 @@ class TestTradingViewPrices(unittest.TestCase):
                 mock_bars.return_value = bars
                 self.assertEqual(TradingView.get_avg_price("AAPL", date(2023, 12, 25)), expected)
 
-    def test_old_date_uses_deeper_history_or_stays_retryable_if_truncated(self, mock_bars):
+    def test_old_date_uses_deeper_history_and_an_older_one_is_a_final_miss(self, mock_bars):
         """
-        A historical lookup can reach beyond a quarter; truncated bars are not a settled miss.
+        A lookup can reach beyond a quarter; before the first trading day there is no price, and
+        asking again on every run would not find one.
         """
         today = date(2026, 6, 30)
         bars = [Bar(today - timedelta(days=i), 10, 12, 8, 11) for i in reversed(range(301))]
@@ -54,9 +55,9 @@ class TestTradingViewPrices(unittest.TestCase):
             mock_bars.side_effect = lambda _ticker, _interval, count, _exchanges: bars[-count:]
             with self.subTest("available"):
                 self.assertEqual(TradingView.get_avg_price("AAA", bars[0].day), 10)
-            with self.subTest("truncated"), tracking() as lookup:
+            with self.subTest("not listed yet"), tracking() as lookup:
                 self.assertIsNone(TradingView.get_avg_price("AAA", date(2024, 1, 1)))
-                self.assertTrue(lookup.failed)
+                self.assertFalse(lookup.failed)
 
     def test_year_to_date_history_leaves_out_last_year(self, mock_bars):
         """

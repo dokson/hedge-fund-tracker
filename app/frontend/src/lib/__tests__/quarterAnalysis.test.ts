@@ -2,18 +2,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { runQuarterAnalysis, clearCache } from "../dataService";
 
 const MOCK_STOCKS_CSV = `CUSIP,Ticker,Company,Sector
-A123456,TSLA,Tesla Inc,Consumer Discretionary
-B654321,AAPL,Apple Inc,Information Technology
-C111111,MSFT,Microsoft Corp,Information Technology`;
+A12345101,TSLA,Tesla Inc,Consumer Discretionary
+B65432101,AAPL,Apple Inc,Information Technology
+C11111101,MSFT,Microsoft Corp,Information Technology`;
 
 const MOCK_FUND_A_CSV = `CUSIP,Ticker,Company,Shares,Delta_Shares,Value,Delta_Value,Delta,Portfolio%
-A123456,TSLA,Tesla Inc,1000,1000,"$2.5M","$2.5M",NEW,5.0
-B654321,AAPL,Apple Inc,2000,500,"$4M","$1M",25.0,8.0
-C111111,MSFT,Microsoft Corp,0,-500,"$0","-$1.5M",-100.0,0`;
+A12345101,TSLA,Tesla Inc,1000,1000,"$2.5M","$2.5M",NEW,5.0
+B65432101,AAPL,Apple Inc,2000,500,"$4M","$1M",25.0,8.0
+C11111101,MSFT,Microsoft Corp,0,-500,"$0","-$1.5M",-100.0,0`;
 
 const MOCK_FUND_B_CSV = `CUSIP,Ticker,Company,Shares,Delta_Shares,Value,Delta_Value,Delta,Portfolio%
-A123456,TSLA,Tesla Inc,500,200,"$1.25M","$500K",40.0,3.0
-B654321,AAPL,Apple Inc,3000,0,"$6M","$0",0.0,12.0`;
+A12345101,TSLA,Tesla Inc,500,200,"$1.25M","$500K",40.0,3.0
+B65432101,AAPL,Apple Inc,3000,0,"$6M","$0",0.0,12.0`;
 
 const MOCK_SECTOR_HIERARCHY_CSV = `"Sector","Industry"
 "Technology","Consumer Electronics"

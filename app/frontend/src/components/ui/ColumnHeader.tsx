@@ -1,14 +1,16 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 
 import { InfoTooltip } from "@/components/ui/InfoTooltip";
+import type { SortDir } from "@/hooks/useSortState";
 import { announce, sortMessage } from "@/lib/announce";
 
 type Align = "left" | "center" | "right";
 
 export interface ColumnSort {
   active: boolean;
-  direction: "asc" | "desc";
-  onToggle: () => void;
+  direction: SortDir;
+  /** Sorts and returns the new direction. */
+  onToggle: () => SortDir;
 }
 
 /**
@@ -53,12 +55,7 @@ export function ColumnHeader({
         {sort ? (
           <button
             type="button"
-            onClick={() => {
-              sort.onToggle();
-              // The next direction: the active column flips, another one starts descending.
-              const next = sort.active ? (sort.direction === "asc" ? "desc" : "asc") : "desc";
-              announce(sortMessage(label, next));
-            }}
+            onClick={() => announce(sortMessage(label, sort.onToggle()))}
             className="inline-flex min-h-6 items-center gap-1 whitespace-nowrap transition-colors duration-[120ms] hover:text-foreground"
           >
             {label}

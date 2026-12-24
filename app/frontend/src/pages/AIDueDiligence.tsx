@@ -8,6 +8,7 @@ import { usePageMeta, pageTitle } from "@/hooks/usePageMeta";
 import { useQuery } from "@tanstack/react-query";
 import { getStocks } from "@/lib/dataService";
 import { useAvailableQuarters } from "@/hooks/useAvailableQuarters";
+import { useDelistedStocks } from "@/hooks/useDelistedStocks";
 import { useQuarterAnalysis } from "@/hooks/useQuarterAnalysis";
 import { SmartScorePill } from "@/components/SmartScorePill";
 import { useAIRun } from "@/hooks/useAIRun";
@@ -29,7 +30,7 @@ import { MetaLine, MetaSep, TextLink } from "@/components/ui/TextLink";
 import { LogoPlate } from "@/components/LogoPlate";
 import { toneClass } from "@/lib/tone";
 import sampleDueDiligence from "@/data/sampleDueDiligence.json";
-import { StockPriceChart } from "@/components/StockPriceChart";
+import { PriceChart } from "@/components/PriceChart";
 import { ClipboardCheck, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toDueDiligenceReport, type DueDiligenceReport } from "@/lib/dueDiligence";
@@ -65,7 +66,7 @@ function PriceTargetDelta({
   const cls = toneClass(pct);
   const Icon = up ? TrendingUp : TrendingDown;
   return (
-    <span className={`inline-flex items-center gap-1 text-[13px] tabular-nums ${cls}`}>
+    <span className={`inline-flex items-center gap-1 text-[0.8125rem] tabular-nums ${cls}`}>
       <span className="sr-only">{up ? "Upside" : "Downside"} vs current price:</span>
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
       {Math.abs(pct).toFixed(1)}%
@@ -119,13 +120,14 @@ export default function AIDueDiligence() {
     refetch: refetchScore,
   } = useQuarterAnalysis(quarter, { enabled: isReadOnly ? scoreRequested : !!report });
 
-  const { data: stocks = [] } = useQuery({
+  const catalog = useQuery({
     queryKey: ["stocks"],
     queryFn: getStocks,
     staleTime: 10 * 60 * 1000,
   });
+  const delistedStocks = useDelistedStocks();
 
-  const validTickers = useMemo(() => new Set(stocks.map((s) => s.ticker)), [stocks]);
+  const validTickers = useMemo(() => new Set(catalog.data?.map((s) => s.ticker)), [catalog.data]);
   const isValidTicker = validTickers.has(inputTicker);
 
   const runDiligence = async () => {
@@ -353,9 +355,11 @@ export default function AIDueDiligence() {
             </div>
           </Panel>
 
-          <StockPriceChart
+          <PriceChart
             ticker={displayReport.ticker}
-            staticData={isSample ? sample.price_history : undefined}
+            company={displayReport.company}
+            catalog={catalog}
+            delistedStocks={delistedStocks}
           />
 
           {/* Two columns like About: a wide screen fills, each block keeps its own panel. */}

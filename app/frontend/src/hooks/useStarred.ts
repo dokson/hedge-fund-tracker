@@ -41,6 +41,16 @@ function snapshot(type: StarKind): Set<string> {
 /** Every mounted hook on this page; a toggle anywhere re-renders them all. */
 const listeners = new Set<() => void>();
 
+function save(type: StarKind, next: Set<string>) {
+  try {
+    localStorage.setItem(STORAGE_KEY_PREFIX + type, JSON.stringify([...next]));
+  } catch {
+    // Full or blocked storage: the change lives in the snapshot until the page closes.
+  }
+  cache.set(type, { raw: readRaw(type), set: next });
+  for (const notify of listeners) notify();
+}
+
 function subscribe(onChange: () => void): () => void {
   listeners.add(onChange);
   // Other tabs write the same key: their `storage` event refreshes this page too.
@@ -68,8 +78,7 @@ export function useStarred(type: StarKind) {
       const next = new Set(snapshot(type));
       if (next.has(id)) next.delete(id);
       else next.add(id);
-      localStorage.setItem(STORAGE_KEY_PREFIX + type, JSON.stringify([...next]));
-      for (const notify of listeners) notify();
+      save(type, next);
     },
     [type],
   );

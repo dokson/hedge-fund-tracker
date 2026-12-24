@@ -141,7 +141,7 @@ export const ABOUT_SECTIONS: AboutSection[] = [
     title: "Privacy",
     paragraphs: [
       [
-        "There are no accounts and no analytics or advertising scripts. Starred funds and stocks are saved only in your browser, and a cookie remembers whether the sidebar is collapsed. Company and fund logos are loaded through Cloudinary, so your browser contacts that service to display them. The price chart on a stock page is a TradingView widget, loaded when you scroll to it: TradingView then receives your IP address, the page address and the stock shown, and measures the widget's use.",
+        "There are no accounts and no analytics or advertising scripts. Starred funds and stocks are saved only in your browser, and a cookie remembers whether the sidebar is collapsed. Company and fund logos are loaded through Cloudinary, so your browser contacts that service to display them. The price chart on a stock page and on the Stock Due Diligence page is a TradingView widget, loaded when you scroll to it: TradingView then receives your IP address, the page address and the stock shown, and measures the widget's use.",
       ],
     ],
   },

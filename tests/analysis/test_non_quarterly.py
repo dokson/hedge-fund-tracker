@@ -266,6 +266,19 @@ class TestUpdateQuarterWithNqFilings(unittest.TestCase):
             ]
         )
 
+    def test_a_late_filers_purchase_is_weighed_on_its_whole_book(self):
+        """
+        Fund A has yet to file: its Form 4 alone read as 100% of the fund, and as a first filing.
+        """
+        nq = self._nq_df([("Fund A", "CUSIP0003", "TICK0003", "Gamma Co", 25, "250")])
+        with patch("app.analysis.non_quarterly.load_non_quarterly_data", return_value=nq):
+            result = update_quarter_with_nq_filings(self._quarter_df(), ["Fund A"], ["Fund B"])
+
+        purchase = result[result["Fund"] == "Fund A"]
+        self.assertEqual(purchase["CUSIP"].tolist(), ["CUSIP0003"])
+        self.assertEqual(purchase["Portfolio_Pct"].iloc[0], 20.0)
+        self.assertTrue(purchase["Has_History"].iloc[0])
+
     def test_new_and_closed_positions_flagged(self):
         """
         An NQ-only CUSIP is flagged NEW; an NQ filing reporting zero shares on

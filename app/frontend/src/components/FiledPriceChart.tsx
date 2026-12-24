@@ -1,12 +1,11 @@
 import { useId, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Area, AreaChart, ReferenceDot, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, ReferenceDot, Tooltip, useYAxisScale, XAxis, YAxis } from "recharts";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { MeasuredChart } from "@/components/MeasuredChart";
 import { PriceChartLoading } from "@/components/PriceChartLoading";
 import { Panel } from "@/components/ui/Panel";
 import { QueryState } from "@/components/ui/QueryState";
-import { getFiledPrices } from "@/lib/dataService";
+import { useFiledPrices } from "@/hooks/useFiledPrices";
 import { quartersBehind } from "@/lib/quarters";
 import { NEGATIVE, NEUTRAL, POSITIVE, chartAnimationActive } from "@/lib/seriesColors";
 import { toneClass } from "@/lib/tone";
@@ -14,6 +13,7 @@ import { cn } from "@/lib/utils";
 
 const AXIS_TICK = { fill: NEUTRAL, fontSize: 12 };
 const AXIS_WIDTH = 64;
+const TAG_HEIGHT = 20;
 
 /** The time frames quarterly points can fill, in quarters before the last one. */
 const FRAMES = [
@@ -25,6 +25,16 @@ type Frame = (typeof FRAMES)[number]["label"];
 
 const money = (price: number) => price.toFixed(price > 0 && price < 1 ? 4 : 2);
 const quarterLabel = (quarter: string) => quarter.replace("Q", " Q");
+
+function PriceTick({ x, y, value, last }: { x: number; y: number; value: number; last: number }) {
+  const tagY = useYAxisScale()?.(last);
+  if (tagY !== undefined && Math.abs(y - tagY) < (TAG_HEIGHT + AXIS_TICK.fontSize) / 2) return null;
+  return (
+    <text {...AXIS_TICK} x={x} y={y} dy="0.35em">
+      {money(value)}
+    </text>
+  );
+}
 
 /** The last price as a filled tag on the right axis. */
 function PriceTag({
@@ -41,7 +51,14 @@ function PriceTag({
   const y = viewBox.y + viewBox.height / 2;
   return (
     <g>
-      <rect x={x + 6} y={y - 10} width={AXIS_WIDTH - 8} height={20} rx={2} fill={color} />
+      <rect
+        x={x + 6}
+        y={y - TAG_HEIGHT / 2}
+        width={AXIS_WIDTH - 8}
+        height={TAG_HEIGHT}
+        rx={2}
+        fill={color}
+      />
       <text
         x={x + 6 + (AXIS_WIDTH - 8) / 2}
         y={y}
@@ -64,10 +81,7 @@ function PriceTag({
  * for a stock with fewer than two such prices.
  */
 export function FiledPriceChart({ ticker, company }: { ticker: string; company: string }) {
-  const { data, isPending, isError, error } = useQuery({
-    queryKey: ["filedPrices"],
-    queryFn: getFiledPrices,
-  });
+  const { data, isPending, isError, error } = useFiledPrices();
   const [frame, setFrame] = useState<Frame>("All");
   const gradientId = useId();
 
@@ -170,8 +184,14 @@ export function FiledPriceChart({ ticker, company }: { ticker: string; company: 
                 />
                 <YAxis
                   orientation="right"
-                  tickFormatter={money}
-                  tick={AXIS_TICK}
+                  tick={({ x, y, payload }) => (
+                    <PriceTick
+                      x={Number(x)}
+                      y={Number(y)}
+                      value={payload.value}
+                      last={last.price}
+                    />
+                  )}
                   axisLine={false}
                   tickLine={false}
                   width={AXIS_WIDTH}

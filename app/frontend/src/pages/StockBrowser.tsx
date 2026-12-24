@@ -78,7 +78,7 @@ function AnalysisRowsSkeleton({
         desktop ? (
           <div
             key={row}
-            className={`${kind === "score" ? SCORE_GRID_COLS : VALUE_GRID_COLS} h-[62px] items-center border-b border-border`}
+            className={`${kind === "score" ? SCORE_GRID_COLS : VALUE_GRID_COLS} h-[3.875rem] items-center border-b border-border`}
           >
             {Array.from({ length: 8 }, (_, column) => (
               <div key={column} className="min-w-0 px-3">
@@ -87,7 +87,7 @@ function AnalysisRowsSkeleton({
             ))}
           </div>
         ) : (
-          <div key={row} className={kind === "score" ? "h-[149px] pb-3" : "h-[117px] pb-3"}>
+          <div key={row} className={kind === "score" ? "h-[9.3125rem] pb-3" : "h-[7.3125rem] pb-3"}>
             <div className="h-full border-b border-border py-2">
               <div className="flex h-8 items-center gap-2">
                 <Skeleton className="h-3 w-4" />
@@ -238,7 +238,7 @@ export default function StockBrowser() {
   const [sectorFilter, setSectorFilter] = useResearchState<string | null>("value:sector", null);
   const [activeTab, setActiveTab] = useResearchState<string | null>("tab", null);
   const { starred, toggle: toggleStar, isStarred } = useStarred("stock");
-  const delisted = useDelistedStocks();
+  const { data: delisted } = useDelistedStocks();
   const [searchParams, setSearchParams] = useSearchParams();
   // Explicit URL controls take precedence over this session's retained view.
   const industryParam = searchParams.get("industry");
@@ -341,9 +341,13 @@ export default function StockBrowser() {
   }, [quarterData, alphaReveal]);
 
   const starredStocks = useMemo(() => {
-    return uniqueStocks
-      .filter((s) => starred.has(s.ticker))
-      .sort((a, b) => a.ticker.localeCompare(b.ticker));
+    const companies = new Map<string, string>();
+    for (const stock of uniqueStocks) {
+      if (starred.has(stock.ticker)) companies.set(stock.ticker, stock.company);
+    }
+    return [...starred]
+      .sort((a, b) => a.localeCompare(b))
+      .map((ticker) => ({ ticker, company: companies.get(ticker) }));
   }, [uniqueStocks, starred]);
 
   const uniqueSorted = useMemo(
@@ -436,8 +440,7 @@ export default function StockBrowser() {
     }
     list.sort((a, b) => {
       if (valueSortKey === "smartScore") {
-        const byScore = compareBySmartScore(a, b);
-        return valueSortDir === "desc" ? byScore : -byScore;
+        return compareBySmartScore(a, b, valueSortDir);
       }
       const va = a[valueSortKey] ?? -1;
       const vb = b[valueSortKey] ?? -1;
@@ -481,7 +484,8 @@ export default function StockBrowser() {
         ownershipDeltaAvg: 0,
         fundConcentrationAvg: 0,
         delta: 0,
-        ...(delisted?.has(s.ticker)
+        scoreInputs: null,
+        ...(delisted?.has(s.ticker) || s.industry === "ETF"
           ? {}
           : { smartScore: 1.0, scoreBreadth: 0, scoreMomentum: 0, scoreConviction: 0 }),
       }));
@@ -629,12 +633,29 @@ export default function StockBrowser() {
                 >
                   <div className="flex items-center gap-3">
                     <div className="flex flex-col min-w-0 leading-tight flex-1">
-                      <TickerLink
-                        ticker={stock.ticker}
-                        className={STRETCHED_LINK}
-                        title={stock.company}
-                      />
-                      <span className="company-link text-xs cursor-default">{stock.company}</span>
+                      {stock.company === undefined ? (
+                        <>
+                          <span className="text-sm font-semibold">{stock.ticker}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {isLoading
+                              ? "Loading…"
+                              : stocksIsError
+                                ? "Catalog unavailable"
+                                : "No longer tracked"}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <TickerLink
+                            ticker={stock.ticker}
+                            className={STRETCHED_LINK}
+                            title={stock.company}
+                          />
+                          <span className="company-link text-xs cursor-default">
+                            {stock.company}
+                          </span>
+                        </>
+                      )}
                     </div>
                     <StarButton
                       subject={stock.ticker}
@@ -789,10 +810,11 @@ export default function StockBrowser() {
                     wrapperClassName="w-full sm:w-72"
                   />
                   <p className="text-xs text-muted-foreground">
-                    {scoreLoading
-                      ? "Loading stocks"
-                      : `${scoreRanked.length.toLocaleString()} stocks`}{" "}
-                    in {latestQuarter?.replace("Q", " Q") ?? ""}.{" "}
+                    {scoreLoading ? (
+                      <span>Loading Smart Score…</span>
+                    ) : (
+                      `${scoreRanked.length.toLocaleString()} stocks in ${latestQuarter?.replace("Q", " Q") ?? ""}.`
+                    )}{" "}
                     <FaqLink item="what-is-smart-score" className="min-h-6">
                       How is the score calculated?
                     </FaqLink>
@@ -803,9 +825,6 @@ export default function StockBrowser() {
                   ordered by the unrounded score; stocks outside the analysis universe sit at 1.0.
                 </p>
 
-                {scoreLoading && (
-                  <p className="text-sm text-muted-foreground">Loading Smart Score…</p>
-                )}
                 <ResponsiveTable
                   label="Stocks ranked by Smart Score"
                   tableClassName="surface"
@@ -913,13 +932,13 @@ export default function StockBrowser() {
                           <span role="columnheader" className="text-left p-3 pl-4">
                             <span className="inline-flex items-center gap-1">
                               Momentum
-                              <InfoTooltip text="Percentile rank of net fund buyers (increasing funds minus reducing funds), from 0 to 100. This is fund activity, not price momentum." />
+                              <InfoTooltip text="Percentile rank of how one-sided fund trading was, given how many funds traded. This is fund activity, not price momentum." />
                             </span>
                           </span>
                           <span role="columnheader" className="text-left p-3 pl-4">
                             <span className="inline-flex items-center gap-1">
                               Conviction
-                              <InfoTooltip text="Percentile rank of average portfolio allocation across holders (Avg Portfolio %), plus a capped bonus per high-conviction new entry, from 0 to 100." />
+                              <InfoTooltip text="Percentile rank of the stock's weight in the average tracked fund; a fund that does not hold it counts as zero." />
                             </span>
                           </span>
                         </div>
@@ -1078,7 +1097,7 @@ export default function StockBrowser() {
                       <div>
                         <div
                           aria-hidden="true"
-                          className={`${VALUE_GRID_COLS} ${GRID_HEADER_CLASS} h-[57px]`}
+                          className={`${VALUE_GRID_COLS} ${GRID_HEADER_CLASS} h-[3.5625rem]`}
                         >
                           {[
                             "#",
@@ -1191,14 +1210,7 @@ export default function StockBrowser() {
                               <button
                                 type="button"
                                 className="w-full p-3 text-right whitespace-nowrap hover:text-foreground hover:bg-muted/60"
-                                onClick={() => {
-                                  toggleValueSort(key);
-                                  const next =
-                                    valueSortKey === key && valueSortDir === "desc"
-                                      ? "asc"
-                                      : "desc";
-                                  announce(sortMessage(label, next));
-                                }}
+                                onClick={() => announce(sortMessage(label, toggleValueSort(key)))}
                                 title={title}
                               >
                                 {label}

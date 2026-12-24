@@ -8,7 +8,6 @@ unit-testable without FastAPI and reusable from the CLI.
 
 import re
 from datetime import date, datetime
-from difflib import SequenceMatcher
 from typing import TypedDict
 
 from app.database import load_stocks, update_ticker
@@ -17,6 +16,7 @@ from app.stocks.classification import resolve_industry
 from app.stocks.libraries.nasdaq import Nasdaq
 from app.stocks.libraries.openfigi import OpenFIGI
 from app.stocks.libraries.yfinance import YFinance
+from app.stocks.utils.company_names import company_names_match, issuer_key
 from app.stocks.utils.identifiers import normalize_company_name, normalize_ticker
 from app.utils.logger import get_logger, log_safe
 
@@ -36,7 +36,8 @@ _DELETED_LINE_SYMBOL = re.compile(r"\d+D")
 # What NASDAQ appends to the issuer: "Nexpu Ltd. Class A Ordinary Shares".
 _SHARE_DESCRIPTOR = re.compile(
     r"(?:\s+class\s+[a-z])?\s+(?:common|ordinary|american\s+depositary)\s+(?:stock|shares?)"
-    r"(?:\s+of\s+beneficial\s+interest)?\s*$",
+    r"(?:\s+of\s+beneficial\s+interest)?\s*$"
+    r"|,?\s+(?:redeemable\s+)?(?:units?|warrants?|rights?)\s*$",
     re.IGNORECASE,
 )
 
@@ -114,73 +115,6 @@ class StaleTickerReport(TypedDict):
     candidates: list[StaleTicker]
 
 
-# Legal-form and share-class boilerplate carries no identity signal.
-_GENERIC_NAME_TOKENS = frozenset(
-    {
-        "a",
-        "and",
-        "b",
-        "c",
-        "class",
-        "co",
-        "common",
-        "company",
-        "corp",
-        "corporation",
-        "etf",
-        "group",
-        "holding",
-        "holdings",
-        "inc",
-        "incorporated",
-        "limited",
-        "llc",
-        "lp",
-        "ltd",
-        "new",
-        "of",
-        "ordinary",
-        "plc",
-        "share",
-        "shares",
-        "stock",
-        "the",
-        "trust",
-    }
-)
-_NAME_MATCH_THRESHOLD = 0.6
-
-
-def _name_tokens(name: str) -> list[str]:
-    """
-    Lowercases a company name and splits it into alphanumeric tokens.
-    """
-    return re.findall(r"[a-z0-9]+", name.lower())
-
-
-def company_names_match(first: str, second: str) -> bool:
-    """
-    Heuristically decides whether two company names refer to the same company.
-
-    Guards against ticker collisions: a symbol change reported for a security
-    that merely reuses a ticker already assigned to a different company in
-    stocks.csv must never be treated as applicable.
-    """
-    tokens_first, tokens_second = _name_tokens(first), _name_tokens(second)
-    if not tokens_first or not tokens_second:
-        return False
-    if tokens_first == tokens_second:
-        return True
-    significant = sorted(
-        (set(tokens_first) - _GENERIC_NAME_TOKENS, set(tokens_second) - _GENERIC_NAME_TOKENS),
-        key=len,
-    )
-    if len(significant[0]) >= 2 and significant[0] <= significant[1]:
-        return True
-    ratio = SequenceMatcher(None, " ".join(tokens_first), " ".join(tokens_second)).ratio()
-    return ratio >= _NAME_MATCH_THRESHOLD
-
-
 def _norm_symbol(symbol: str) -> str:
     """
     Normalizes a ticker symbol for comparison across providers, which disagree
@@ -204,10 +138,12 @@ def _effective_age_days(effective: str, today: date) -> int | None:
 
 def _matching_company(change: TickerChange) -> str | None:
     """
-    Return the tracked spelling when the feed still names the same company.
+    Return the tracked spelling when the feed still names the same company. Only spelling
+    and legal form may differ: two biotechs or two SPACs share most of their words.
     """
+    feed_name = issuer_key(_SHARE_DESCRIPTOR.sub("", change["companyName"]))
     for name in change["trackedCompanies"]:
-        if company_names_match(name, change["companyName"]):
+        if issuer_key(name) == feed_name:
             return name
     return None
 
@@ -427,7 +363,16 @@ def apply_ticker_changes() -> ApplyReport:
     """
     report = detect_applicable_ticker_changes()
     skipped = report["skipped"]
-    applied = [done for change in report["applicable"] if (done := apply_ticker_change(change))]
+    applied: list[AppliedChange] = []
+    for change in report["applicable"]:
+        try:
+            done = apply_ticker_change(change)
+        except Exception:
+            logger.error("Could not apply %s", log_safe(change["oldSymbol"]), exc_info=True)
+            skipped.append({**change, "reason": "a database file could not be written; try again"})
+            continue
+        if done:
+            applied.append(done)
 
     if not applied:
         message = "No applicable ticker changes found."

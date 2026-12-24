@@ -65,7 +65,7 @@ export default function AISettingsPage() {
       />
 
       <Tabs defaultValue="keys">
-        <TabsList>
+        <TabsList aria-label="AI settings">
           <TabsTrigger value="keys">API Keys</TabsTrigger>
           <TabsTrigger value="models">AI Models</TabsTrigger>
         </TabsList>
@@ -340,7 +340,7 @@ function APIKeysTab() {
                           type="button"
                           onClick={() => toggleVisibility(provider.id)}
                           aria-label={isVisible ? "Hide API key" : "Show API key"}
-                          className="absolute right-0 top-0 h-10 w-10 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="absolute right-0 top-0 h-10 w-10 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {isVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>

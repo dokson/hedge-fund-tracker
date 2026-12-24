@@ -8,6 +8,7 @@ from typing import TypeIs
 import app.database as _db
 from app.stocks.lookup_status import tracking
 from app.utils.logger import get_logger
+from app.utils.pd import atomic_write_rows
 
 logger = get_logger(__name__)
 
@@ -38,14 +39,28 @@ def load_delisted_prices() -> dict[tuple[str, str], float]:
         return {(r["Ticker"], r["Date"]): float(r["Price"]) for r in csv.DictReader(handle)}
 
 
+def forget_prices(tickers: set[str], path: Path | None = None) -> None:
+    """
+    Drops the cached prices of tickers that now name another company.
+    """
+    path = path or Path(CACHE_DIR) / CACHE_FILE
+    if not path.exists():
+        return
+    with path.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    kept = [row for row in rows if row["ticker"] not in tickers]
+    if len(kept) < len(rows):
+        atomic_write_rows(path, _FIELDNAMES, kept)
+
+
 class PriceCache:
     """
     Persistent (ticker, date) -> price cache backing the backtest price lookups.
 
-    Historical prices never change, so caching them makes a full regeneration
-    near-instant: changing the tracked-fund list reshuffles screen membership
-    but reuses every cached price, fetching only genuinely new (ticker, date)
-    pairs. Misses fall through to the injected fetcher. A failed lookup for a
+    Caching makes a full regeneration near-instant: changing the tracked-fund list
+    reshuffles screen membership but reuses every cached price. Providers restate a
+    stock's past prices after each split, so the two prices of a window are stored for
+    that window and fetched together, never compared with one fetched months apart. Misses fall through to the injected fetcher. A failed lookup for a
     date older than MISS_SETTLE_DAYS is recorded too (blank price), because a
     historical price that no provider has will not appear later; a recent miss,
     or one where a provider could not answer (``app.stocks.lookup_status``), is
@@ -130,14 +145,23 @@ class PriceCache:
         self._misses.add((ticker, key_day))
         self._append(ticker, key_day, None)
 
+    @staticmethod
+    def _key_day(day: date, window_end: date | None) -> str:
+        """
+        The stored form of a day, with the window it belongs to.
+        """
+        return day.isoformat() if window_end is None else f"{day}@{window_end}"
+
     def get(self, ticker: str, day: date, *, window_end: date | None = None) -> float | None:
         """
-        Look up a daily price, also warming a cold exit date when Yahoo can supply both.
+        Look up a daily price, kept for the window it opens or closes when one is given.
+        A cold entry also warms the exit when Yahoo can supply both.
         """
         day_iso = day.isoformat()
-        key = (ticker, day_iso)
-        if key in self._delisted:
-            return self._delisted[key]
+        if (ticker, day_iso) in self._delisted:
+            return self._delisted[ticker, day_iso]
+        key_day = self._key_day(day, window_end)
+        key = (ticker, key_day)
         if key in self._cache:
             return self._cache[key]
         if key in self._misses:
@@ -151,9 +175,9 @@ class PriceCache:
                 from app.stocks.price_fetcher import PriceFetcher
 
                 if window_end is not None and day < window_end:
-                    end_key = (ticker, window_end.isoformat())
+                    end_key = (ticker, self._key_day(window_end, window_end))
                     if (
-                        end_key not in self._delisted
+                        (ticker, window_end.isoformat()) not in self._delisted
                         and end_key not in self._cache
                         and end_key not in self._misses
                     ):
@@ -161,13 +185,13 @@ class PriceCache:
                 price = PriceFetcher.get_avg_price(ticker, day, exit_quote=exit_quote)
         if not _is_valid_price(price):
             if not status.failed:
-                self._record_miss(ticker, day_iso, day)
+                self._record_miss(ticker, key_day, day)
             return None
         self._cache[key] = price
-        self._append(ticker, day_iso, price)
+        self._append(ticker, key_day, price)
         # An absent exit bar is not a miss: its own full chain must still run.
         if exit_quote is not None and _is_valid_price(exit_quote.price):
-            end_iso = exit_quote.day.isoformat()
+            end_iso = self._key_day(exit_quote.day, window_end)
             self._cache[ticker, end_iso] = exit_quote.price
             self._append(ticker, end_iso, exit_quote.price)
         return price

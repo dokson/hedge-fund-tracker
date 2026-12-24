@@ -192,15 +192,30 @@ class TestTickerCascade(unittest.TestCase):
 
     def test_failed_filing_write_does_not_report_success(self):
         """
-        A master edit alone isn't a successful cascade if a filing cannot be written.
+        A filing that cannot be written raises and leaves the old ticker to try again with.
         """
         for cusip in ("C1", "C2"):
-            with (
-                self.subTest(cusip=cusip),
-                patch("app.database.stocks._write_rows", side_effect=[None, OSError("disk full")]),
-                self.assertRaises(OSError),
-            ):
-                update_ticker_for_cusip(cusip, "NEW")
+            with self.subTest(cusip=cusip):
+                with (
+                    patch(
+                        "app.database.stocks._write_rows",
+                        side_effect=[OSError("disk full"), None, None, None],
+                    ),
+                    self.assertRaises(OSError),
+                ):
+                    update_ticker_for_cusip(cusip, "NEW")
+                self.assertIn((cusip, "OLD"), self._stocks_rows())
+
+    def test_a_failed_rename_can_be_repeated(self):
+        """
+        The master file changes last: with the old ticker still in it, the same call finishes.
+        """
+        with (
+            patch("app.backtest.price_cache.forget_prices", side_effect=OSError("locked")),
+            self.assertRaises(OSError),
+        ):
+            update_ticker("OLD", "NEW")
+        self.assertEqual(update_ticker("OLD", "NEW"), 2)
 
     def test_update_unknown_ticker_is_a_noop(self):
         """

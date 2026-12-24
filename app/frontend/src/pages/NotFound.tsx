@@ -41,11 +41,11 @@ const NotFound = () => {
           <div className="space-y-3 p-3">
             <p className="flex min-w-0 items-center gap-2">
               <span className="sr-only">Requested route:</span>
-              <code className="truncate rounded-sm bg-muted px-1.5 py-0.5 text-[13px] text-foreground">
+              <code className="truncate rounded-sm bg-muted px-1.5 py-0.5 text-[0.8125rem] text-foreground">
                 {location.pathname}
               </code>
             </p>
-            <p className="text-[13px] text-muted-foreground">
+            <p className="text-[0.8125rem] text-muted-foreground">
               {isSymbolLookup
                 ? "Nobody on the roster holds it, or the ticker was delisted before the last 13F."
                 : "The address never resolved. It may have been renamed, or the link that brought you here is stale."}
@@ -60,7 +60,7 @@ const NotFound = () => {
                 <li key={path}>
                   <Link
                     to={path}
-                    className="flex h-9 items-center gap-2 px-3 text-[13px] text-muted-foreground transition-colors duration-[120ms] hover:bg-muted hover:text-foreground hover:no-underline"
+                    className="flex h-9 items-center gap-2 px-3 text-[0.8125rem] text-muted-foreground transition-colors duration-[120ms] hover:bg-muted hover:text-foreground hover:no-underline"
                   >
                     <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="truncate text-foreground">{label}</span>

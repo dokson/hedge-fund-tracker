@@ -43,7 +43,7 @@ vi.mock("@/components/ui/VirtualList", () => ({
 }));
 
 import StockBrowser from "./StockBrowser";
-import { stockPath, stocksByIndustry } from "@/lib/routes";
+import { ROUTES, stockPath, stocksByIndustry } from "@/lib/routes";
 
 function LocationProbe() {
   return <span data-testid="location-search">{useLocation().search}</span>;
@@ -92,6 +92,7 @@ function completedAnalysis(): StockQuarterAnalysis {
     ownershipDeltaAvg: 1,
     fundConcentrationAvg: 5,
     delta: 10,
+    scoreInputs: null,
     smartScore: 9.8,
     scoreBreadth: 99,
     scoreMomentum: 98,
@@ -229,6 +230,20 @@ describe("StockBrowser cards", () => {
 });
 
 describe("StockBrowser controls", () => {
+  it("allows removing a saved symbol absent from the catalog without losing the others", async () => {
+    localStorage.setItem("starred_stock", JSON.stringify(["AAA", "GONE"]));
+    try {
+      renderAt(`${ROUTES.stocks}?tab=starred`);
+      const panel = within(await screen.findByRole("tabpanel"));
+      await panel.findByRole("link", { name: "AAA" });
+      fireEvent.click(panel.getByRole("button", { name: "Remove GONE from starred" }));
+      expect(panel.queryByText("GONE")).toBeNull();
+      expect(localStorage.getItem("starred_stock")).toBe(JSON.stringify(["AAA"]));
+    } finally {
+      localStorage.removeItem("starred_stock");
+    }
+  });
+
   it("keeps the empty starred view reachable and allows a stock to be starred from the score cards", async () => {
     vi.mocked(useAvailableQuarters).mockReturnValue({
       quarters: ["2026Q3"],

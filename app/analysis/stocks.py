@@ -11,8 +11,16 @@ from app.database import (
     load_quarterly_data,
     load_stocks,
 )
+from app.stocks.utils.identifiers import is_equity_cusip
 from app.utils.pd import get_numeric_series, get_percentage_number_series
 from app.utils.strings import format_percentage
+
+# The part of a fund's position held in the company's own shares, and where it comes from.
+STOCK_COLUMNS = {
+    "Stock_Shares": "Shares",
+    "Stock_Delta_Value": "Delta_Value_Num",
+    "Stock_Pct": "Portfolio_Pct",
+}
 
 
 def aggregate_quarter_by_fund(df_quarter: pd.DataFrame) -> pd.DataFrame:
@@ -25,10 +33,11 @@ def aggregate_quarter_by_fund(df_quarter: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: An aggregated DataFrame.
     """
+    stocks = load_stocks()
     if not df_quarter.empty:
         # A company's multiple CUSIPs must aggregate under the same master ticker and name.
         df_quarter = df_quarter.merge(
-            load_stocks()[["Ticker", "Company"]],
+            stocks[["Ticker", "Company"]],
             how="left",
             left_on="CUSIP",
             right_index=True,
@@ -40,22 +49,34 @@ def aggregate_quarter_by_fund(df_quarter: pd.DataFrame) -> pd.DataFrame:
             for column in ("Ticker", "Company"):
                 df_quarter.loc[missing, column] = df_quarter.loc[missing, f"{column}_filed"]
 
-    df_fund_quarter = (
-        df_quarter.groupby(["Fund", "Ticker", "Company"])
-        .agg(
-            Shares=("Shares", "sum"),
-            Delta_Shares=("Delta_Shares", "sum"),
-            Value=("Value_Num", "sum"),
-            Delta_Value=("Delta_Value_Num", "sum"),
-            Portfolio_Pct=("Portfolio_Pct", "sum"),
-        )
-        .reset_index()
+    positions = df_quarter.groupby(["Fund", "Ticker", "Company"])
+    df_fund_quarter = positions.agg(
+        Shares=("Shares", "sum"),
+        Delta_Shares=("Delta_Shares", "sum"),
+        Value=("Value_Num", "sum"),
+        Delta_Value=("Delta_Value_Num", "sum"),
+        Portfolio_Pct=("Portfolio_Pct", "sum"),
     )
+    # The Smart Score rates companies: a convertible bond is not a holder of the stock, and an
+    # ETF is not a stock pick. Both leave these columns blank.
+    cusips = df_quarter["CUSIP"].fillna("").astype(str)
+    etfs = stocks.loc[stocks["Industry"] == "ETF", "Ticker"]
+    is_stock = (cusips.eq("") | cusips.map(is_equity_cusip)) & ~df_quarter["Ticker"].isin(etfs)
+    keys = [df_quarter[column] for column in ("Fund", "Ticker", "Company")]
+    for column, source in STOCK_COLUMNS.items():
+        shares = df_quarter[source].where(is_stock)
+        df_fund_quarter[column] = shares.groupby(keys).sum(min_count=1)
+    if "Has_History" in df_quarter:
+        df_fund_quarter["Has_History"] = positions["Has_History"].any()
+    df_fund_quarter = df_fund_quarter.reset_index()
 
     # If the sum of Portfolio_Pct is 0 but there are shares, it means the position is composed of <0.01% holdings
     # We assign a small non-zero value to represent this
     df_fund_quarter.loc[
         (df_fund_quarter["Portfolio_Pct"] == 0) & (df_fund_quarter["Shares"] > 0), "Portfolio_Pct"
+    ] = 0.009
+    df_fund_quarter.loc[
+        (df_fund_quarter["Stock_Pct"] == 0) & (df_fund_quarter["Stock_Shares"] > 0), "Stock_Pct"
     ] = 0.009
 
     # 1. Calculate Portfolio_Pct_Rank for each stock within each fund
@@ -195,6 +216,16 @@ def _calculate_fund_level_flags(df_fund_quarter: pd.DataFrame) -> pd.DataFrame:
         (df["Portfolio_Pct_Rank"] <= 10) | (df["Portfolio_Pct"] > 3.0)
     )
 
+    # A first filing discloses positions, it does not date their purchase.
+    if "Has_History" in df:
+        has_history = df["Has_History"]
+    else:
+        held_before = (df["Shares"] - df["Delta_Shares"]).clip(lower=0)
+        has_history = held_before.groupby(df["Fund"]).transform("sum") > 0
+    df["is_stock_holder"] = df["Stock_Shares"] > 0
+    df["is_stock_buyer"] = (df["Stock_Delta_Value"] > 0) & has_history
+    df["is_stock_seller"] = df["Stock_Delta_Value"] < 0
+
     return df
 
 
@@ -222,13 +253,16 @@ def _aggregate_stock_data(df_fund_quarter_with_flags: pd.DataFrame) -> pd.DataFr
         "Close_Count": ("is_closed", "sum"),
         "High_Conviction_Count": ("is_high_conviction", "sum"),
         "Avg_Fund_Concentration": ("Fund_Concentration_Ratio", "mean"),
+        "Stock_Holder_Count": ("is_stock_holder", "sum"),
+        "Stock_Buyer_Count": ("is_stock_buyer", "sum"),
+        "Stock_Seller_Count": ("is_stock_seller", "sum"),
     }
 
-    df_agg = (
-        df_fund_quarter_with_flags.groupby(["Ticker", "Company"])
-        .agg(**aggregation_rules)
-        .reset_index()
-    )
+    by_stock = df_fund_quarter_with_flags.groupby(["Ticker", "Company"])
+    df_agg = by_stock.agg(**aggregation_rules)
+    # Blank when no fund reports the company's own shares.
+    df_agg["Stock_Weight"] = by_stock["Stock_Pct"].sum(min_count=1)
+    df_agg = df_agg.reset_index()
 
     # Calculate Avg_Ownership_Delta only for funds that increased their position (is_buyer)
     # but excluding NEW positions (to get a clean velocity of accumulation for existing holders)

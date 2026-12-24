@@ -159,7 +159,7 @@ function AnalysisTable({
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Label
               htmlFor={fieldId("minHolders")}
               className="text-xs text-muted-foreground whitespace-nowrap"
@@ -207,7 +207,7 @@ function AnalysisTable({
               onCheckedChange={setFilterInfinite}
             />
           </Label>
-          <div className="flex h-9 items-center gap-2">
+          <div className="flex min-h-9 flex-wrap items-center gap-2">
             <Label
               htmlFor={fieldId("limit")}
               className="text-xs text-muted-foreground whitespace-nowrap"
@@ -304,7 +304,9 @@ function AnalysisTable({
                           const rawVal = s[col.key];
                           return (
                             <div key={col.key} className="min-w-0">
-                              <dt className="metric-label truncate !text-[11px]">{col.label}</dt>
+                              <dt className="metric-label truncate !text-[0.6875rem]">
+                                {col.label}
+                              </dt>
                               <dd className="text-sm">
                                 {col.render ? (
                                   col.render(s)
@@ -471,7 +473,7 @@ function QuestionCard({ strategy, track }: { strategy: StrategyDef; track: Track
           <Icon className="h-5 w-5" />
         </span>
         <div className="min-w-0">
-          <p className="text-sm text-foreground sm:text-[15px] sm:leading-6">
+          <p className="text-sm text-foreground sm:text-[0.9375rem] sm:leading-6">
             {strategy.description}
           </p>
           <MetaLine className="mt-1">

@@ -22,6 +22,7 @@ export interface RawStock {
   Ticker: string;
   Company: string;
   Industry?: string;
+  Listing?: string;
 }
 
 export interface RawNonQuarterly {
@@ -91,6 +92,7 @@ export interface Stock {
   cusip: string;
   ticker: string;
   company: string;
+  listing?: string;
   sector?: string;
   industry?: string;
 }
@@ -200,6 +202,14 @@ export interface FundTickerHolding {
   isNew: boolean;
   isClosed: boolean;
   isHighConviction: boolean;
+  /** The part in the company's own shares; null for a position in its bonds alone or in an ETF. */
+  stock: StockPart | null;
+}
+
+export interface StockPart {
+  shares: number;
+  deltaValue: number;
+  pct: number;
 }
 
 export interface RawDelistedStock {
@@ -229,6 +239,14 @@ export interface DelistedStock {
   filing: string;
 }
 
+export interface ScoreInputs {
+  holders: number;
+  buyers: number;
+  sellers: number;
+  /** Sum of the holders' portfolio weights, in %. */
+  weight: number;
+}
+
 /** Stock-level aggregated analysis for a quarter */
 export interface StockQuarterAnalysis {
   ticker: string;
@@ -248,6 +266,8 @@ export interface StockQuarterAnalysis {
   ownershipDeltaAvg: number;
   fundConcentrationAvg: number;
   delta: number; // percentage or Infinity for all-new
+  /** What the Smart Score rates; null for an ETF or a company of which the funds hold only bonds. */
+  scoreInputs: ScoreInputs | null;
   /** On-the-fly 1-10 institutional composite (see lib/smartScore); set by the quarter loaders. */
   smartScore?: number;
   scoreBreadth?: number | null;

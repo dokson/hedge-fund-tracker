@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useMemo, useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getStocks } from "@/lib/dataService";
 import { Input } from "@/components/ui/input";
-import { IDENTIFIER_INPUT } from "@/lib/forms";
+import { IDENTIFIER_INPUT, isImeKey } from "@/lib/forms";
 
 interface TickerAutocompleteProps {
   value: string;
@@ -92,8 +92,7 @@ export default function TickerAutocomplete({
       e.preventDefault();
       setHighlightIdx((i) => Math.max(i - 1, 0));
     } else if (e.key === "Enter") {
-      // Enter confirms an IME candidate; it is not a submit.
-      if (e.nativeEvent.isComposing) return;
+      if (isImeKey(e)) return;
       if (expanded && highlightIdx >= 0 && suggestions[highlightIdx]) {
         e.preventDefault();
         selectTicker(suggestions[highlightIdx][0]);
@@ -142,7 +141,11 @@ export default function TickerAutocomplete({
         }`}
       />
       {showError && (
-        <p id={errorId} role="alert" className="text-[11px] text-destructive-text mt-0.5 absolute">
+        <p
+          id={errorId}
+          role="alert"
+          className="text-[0.6875rem] text-destructive-text mt-0.5 absolute"
+        >
           Ticker not found
         </p>
       )}
@@ -163,7 +166,9 @@ export default function TickerAutocomplete({
                 aria-selected={isHighlighted}
                 tabIndex={-1}
                 className={`flex items-center gap-2 px-3 py-1.5 text-sm cursor-pointer transition-colors ${
-                  isHighlighted ? "bg-primary text-primary-foreground" : "hover:bg-muted"
+                  isHighlighted
+                    ? "bg-primary text-primary-foreground forced-colors:outline-2 forced-colors:-outline-offset-2"
+                    : "hover:bg-muted"
                 }`}
                 // Keeps focus in the input so the blur-close does not swallow the pick.
                 onMouseDown={(e) => {
@@ -174,7 +179,7 @@ export default function TickerAutocomplete({
               >
                 <span className="font-mono font-medium min-w-14 shrink-0">{ticker}</span>
                 <span
-                  className={`truncate text-xs ${isHighlighted ? "text-primary-foreground/70" : "text-muted-foreground"}`}
+                  className={`truncate text-xs ${isHighlighted ? "" : "text-muted-foreground"}`}
                 >
                   {company}
                 </span>

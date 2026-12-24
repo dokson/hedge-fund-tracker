@@ -230,6 +230,23 @@ class TestSplitsForTransition(unittest.TestCase):
 
         self.assertEqual(rows, [])
 
+    def test_a_reverse_split_shows_through_a_crash_or_the_holders_trades(self):
+        """
+        XFOR fell 73% around its 1:30 split while its only holder sold a third; BCAB halved.
+        """
+        for shares, price, factor in (
+            (0.021, 7.94, 1 / 30),
+            (0.02, 25.9, 0.02),
+            (22.5, 34.7, 0.02),
+        ):
+            with self.subTest(shares=shares):
+                rows = splits_for_transition(
+                    self._holders([shares], price),
+                    "2025Q2",
+                    lambda _ticker, factor=factor: [(date(2025, 4, 28), factor)],
+                )
+                self.assertEqual([row["Factor"] for row in rows], [factor])
+
     def test_rejects_a_factor_inside_the_ordinary_trading_band(self):
         # A ~1% stock dividend is not a split; treating it as one would put a
         # residual delta on every untouched holder.

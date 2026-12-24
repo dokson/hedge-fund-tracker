@@ -206,7 +206,7 @@ The command opens a separate menu for data management:
 │  8. Delete a hedge fund from the database                                     │
 │  9. Restore an excluded hedge fund to the database                            │
 │ 10. Show funds with missing quarters                                          │
-│ 11. Rebuild strategy performance (Avg Portfolio backtest)                     │
+│ 11. Rebuild strategy performance (all strategies and benchmarks)              │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 

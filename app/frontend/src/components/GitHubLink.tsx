@@ -58,10 +58,11 @@ export function GitHubLink({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={
-        hasStars ? `GitHub repository, ${stars.toLocaleString("en-US")} stars` : "GitHub repository"
+        // Opens with the text the pill shows, so a voice command finds it.
+        hasStars ? `GitHub ${compact.format(stars)} stars, repository` : "GitHub repository"
       }
       className={cn(
-        "inline-flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3 text-[13px] font-medium text-foreground transition-colors duration-[120ms] hover:bg-muted active:bg-secondary",
+        "inline-flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3 text-[0.8125rem] font-medium text-foreground transition-colors duration-[120ms] hover:bg-muted active:bg-secondary",
         className,
       )}
     >

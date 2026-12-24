@@ -20,8 +20,6 @@ export async function getStocks(): Promise<Stock[]> {
       ] satisfies readonly (keyof RawStock)[]),
       getSectorHierarchy(),
     ]);
-    // Derive the Sector from the Industry via sector_hierarchy.csv —
-    // stocks.csv intentionally stores only the Industry to avoid duplication.
     return classifyStocks(raw, hierarchy);
   });
 }

@@ -16,11 +16,14 @@ from datetime import date, timedelta
 from functools import cache
 from typing import NamedTuple
 
-from app.database import MIN_REFERENCE_DATE, load_stocks
+from curl_cffi.requests.exceptions import RequestException
+
+from app.database import MIN_REFERENCE_DATE, load_stocks, save_listings
 from app.database.delisted import load_delisted_stocks, save_delisted_stocks
 from app.scraper.removal_notice import RemovalNotice, names_other_security, parse_removal_notice
 from app.scraper.sec_scraper import _get_request
-from app.stocks.utils.browser_http import browser_get
+from app.stocks.utils.browser_http import browser_get, browser_post
+from app.stocks.utils.company_names import company_names_match, issuer_key
 from app.stocks.utils.identifiers import is_equity_cusip
 from app.utils.logger import get_logger, log_safe
 
@@ -32,36 +35,22 @@ _DIRECTORY_FILES = {
     "nasdaqlisted": ("Symbol",),
     "otherlisted": ("ACT Symbol", "CQS Symbol", "NASDAQ Symbol"),
 }
+# The directory's exchange codes; NYSE American, Arca and Texas share TradingView's old AMEX.
+_TRADINGVIEW_EXCHANGES = {"N": "NYSE", "A": "AMEX", "P": "AMEX", "F": "AMEX", "Z": "CBOE"}
 # Every complete file ends with this line; a truncated one would delist whatever it cut off.
 _DIRECTORY_TRAILER = "File Creation Time"
 # Every OTC symbol that traded on a day; there is no file for a day without a session.
 _OTC_URL = "https://cdn.finra.org/equity/regsho/daily/FORFshvol{:%Y%m%d}.txt"
 _OTC_HEADER = "Date|Symbol|"
-_OTC_LOOKBACK_DAYS = 21
-_MIN_OTC_SESSIONS = 5
+# Long, because an illiquid stock can go weeks without a trade and is not delisted for it.
+_OTC_LOOKBACK_DAYS = 90
+_MIN_OTC_SESSIONS = 40
+_SYMBOLS_URL = "https://scanner.tradingview.com/america/scan"
+# TradingView lists over 20,000 US securities; far fewer means a cut answer.
+_MIN_SYMBOLS = 10_000
 _SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
 _INDEX_URL = "https://www.sec.gov/Archives/edgar/full-index/{}/QTR{}/form.idx"
 _NOTICE_ROW = re.compile(r"^25(?:-NSE)?(?:/A)?\s+(.+?)\s+\d{4,10}\s+(\d{4}-\d\d-\d\d)\s+(\S+)\s*$")
-
-# 13F filers abbreviate issuer names; both spellings must give one key.
-_ABBREVIATIONS = {
-    "international": "intl",
-    "financial": "finl",
-    "services": "svcs",
-    "brothers": "bros",
-    "technologies": "tech",
-    "technology": "tech",
-    "pharmaceuticals": "pharma",
-    "pharmaceutical": "pharma",
-    "therapeutics": "therap",
-    "center": "ctr",
-    "centers": "ctr",
-}
-_LEGAL_TOKENS = re.compile(
-    r"\b(?:a|ag|b|cl|co|com|common|company|corp|corporation|de|del|group|grp|hldgs?|holdings?"
-    r"|inc|incorporated|limited|llc|lp|ltd|n|new|nv|of|plc|sa|stock|the|tr|trust|v)\b"
-)
-
 
 # What a symbol's shape says it is: "AHL-PD", "ORCLPRD", "XYZ-WT", "GMEWS", the fifth letters
 # Nasdaq reserves, and the same lines of a foreign issuer on the OTC market ("SPKWF").
@@ -92,6 +81,17 @@ class FiledNotice(NamedTuple):
     url: str
 
 
+class ListedSymbol(NamedTuple):
+    """
+    A symbol in the exchange directory: its security's name, TradingView's spelling of it, and
+    whether it is an ETF.
+    """
+
+    name: str
+    listing: str
+    etf: bool
+
+
 class QuotedSymbol(NamedTuple):
     """
     The issuer the SEC gives a quoted symbol.
@@ -119,6 +119,7 @@ class _Scan(NamedTuple):
     rows: list[dict[str, str]]
     found: list[str]
     moved: list[MovedTicker]
+    listings: dict[str, str]
 
 
 def _symbol_key(symbol: str) -> str:
@@ -142,8 +143,9 @@ def _listed_keys(symbol: str) -> set[str]:
     The keys a listed symbol may be tracked under. A preferred line ("ORCL$D") is
     stored as "ORCLPRD", or as "ORCLPR" by providers that drop the series.
     """
-    # Nasdaq's own spelling of a warrant ("INFQ+"), unit or right; the other columns name it whole.
-    if symbol.endswith(("+", "=", "^")):
+    # Nasdaq's own spelling of a warrant ("INFQ+") or preferred ("BAC-K") reads as another
+    # company's ticker; the other columns name the same security whole.
+    if re.search(r"[-+=^]", symbol):
         return set()
     base, dollar, series = symbol.partition("$")
     if not dollar:
@@ -151,23 +153,30 @@ def _listed_keys(symbol: str) -> set[str]:
     return {_symbol_key(f"{base}PR{series}"), _symbol_key(f"{base}PR")}
 
 
-def _issuer_key(name: str) -> str:
+def _tradingview_listing(row: dict[str, str]) -> str:
     """
-    An issuer name without legal forms, state suffixes ("/DE/") and spelling variants.
+    TradingView's spelling of a directory row, empty when it has none that is safe: it reads
+    "NYSE:GME/WS" as one stock divided by another.
     """
-    words = re.sub(r"/.*$", "", name.lower()).replace("&", " and ").replace("-", " ")
-    tokens = _LEGAL_TOKENS.sub(" ", re.sub(r"[^a-z0-9 ]", "", words)).split()
-    return " ".join(_ABBREVIATIONS.get(token, token) for token in tokens)
+    if "Exchange" not in row:
+        return f"NASDAQ:{row['Symbol']}"
+    exchange = _TRADINGVIEW_EXCHANGES.get(row["Exchange"])
+    base, preferred, series = row["ACT Symbol"].partition("$")
+    warrant = base.endswith((".W", ".R")) or ".WS" in row["CQS Symbol"]
+    if not exchange or warrant or (preferred and not series):
+        return ""
+    return f"{exchange}:{base}/P{series}" if preferred else f"{exchange}:{base}"
 
 
-def fetch_listed_symbols() -> dict[str, str]:
+def fetch_listed_symbols() -> dict[str, ListedSymbol]:
     """
-    The keys of every symbol a US exchange lists today, with the security's name.
+    The keys of every symbol a US exchange lists today, with the security they name.
 
     Raises:
         DelistingSourceError: when a file is unavailable or incomplete.
     """
-    listed: dict[str, str] = {}
+    listed: dict[str, ListedSymbol] = {}
+    lowercase: dict[str, ListedSymbol] = {}
     for name, symbol_columns in _DIRECTORY_FILES.items():
         response = browser_get(_DIRECTORY_URL.format(name), timeout=30)
         lines = response.text.strip().splitlines()
@@ -176,16 +185,22 @@ def fetch_listed_symbols() -> dict[str, str]:
         header = lines[0].split("|")
         for line in lines[1:-1]:
             row = dict(zip(header, line.split("|"), strict=False))
-            if row["Test Issue"] != "Y":
-                for column in symbol_columns:
-                    listed.update(dict.fromkeys(_listed_keys(row[column]), row["Security Name"]))
-    return listed
+            if row["Test Issue"] == "Y":
+                continue
+            entry = ListedSymbol(
+                row["Security Name"], _tradingview_listing(row), row.get("ETF") == "Y"
+            )
+            for column in symbol_columns:
+                symbol = row[column]
+                found = listed if symbol.isupper() else lowercase
+                found.update(dict.fromkeys(_listed_keys(symbol), entry))
+    # Brunswick's "BCpC" reads as Balchem's "BCPC": the real symbol wins.
+    return lowercase | listed
 
 
 def fetch_otc_symbols(today: date) -> set[str]:
     """
-    The keys of every symbol that traded over the counter in the last three weeks,
-    long enough for an illiquid one to show up.
+    The keys of every symbol that traded over the counter in the last three months.
 
     Raises:
         DelistingSourceError: when too few daily files are available.
@@ -193,7 +208,10 @@ def fetch_otc_symbols(today: date) -> set[str]:
     traded: set[str] = set()
     sessions = 0
     for age in range(_OTC_LOOKBACK_DAYS):
-        response = browser_get(_OTC_URL.format(today - timedelta(days=age)), timeout=30)
+        try:
+            response = browser_get(_OTC_URL.format(today - timedelta(days=age)), timeout=30)
+        except RequestException:
+            continue
         if not response.ok or not response.text.startswith(_OTC_HEADER):
             continue
         sessions += 1
@@ -202,6 +220,42 @@ def fetch_otc_symbols(today: date) -> set[str]:
     if sessions < _MIN_OTC_SESSIONS:
         raise DelistingSourceError(f"only {sessions} FINRA daily file(s) available")
     return traded
+
+
+def fetch_cusip_listings() -> dict[str, str]:
+    """
+    TradingView's symbol for each CUSIP, read inside the ISIN it gives ("US" + CUSIP + a check
+    digit). Foreign ISINs hold no CUSIP: they are national numbers that match none of ours.
+
+    Raises:
+        DelistingSourceError: when TradingView's list is unavailable or incomplete.
+    """
+    query = {"columns": ["isin"], "range": [0, 50_000]}
+    try:
+        response = browser_post(_SYMBOLS_URL, json=query, timeout=30)
+        found = response.json()["data"] if response.ok else []
+    except (RequestException, ValueError, KeyError) as exc:
+        raise DelistingSourceError("TradingView's symbol list is unavailable") from exc
+    if len(found) < _MIN_SYMBOLS:
+        raise DelistingSourceError(f"TradingView listed only {len(found)} symbols")
+    return {isin[2:11]: entry["s"] for entry in found if len(isin := entry["d"][0] or "") == 12}
+
+
+def _with_cusip_listings(listings: dict[str, str], delisted: set[str]) -> dict[str, str]:
+    """
+    Each ticker's market, corrected where TradingView knows its CUSIP under another symbol: a
+    ticker can name two securities, a CUSIP cannot.
+    """
+    by_cusip = fetch_cusip_listings()
+    exact: dict[str, list[str]] = {}
+    for cusip, ticker in load_stocks()[["Ticker"]].itertuples(name=None):
+        if isinstance(ticker, str) and ticker not in delisted and cusip in by_cusip:
+            exact.setdefault(ticker, []).append(by_cusip[cusip])
+    return listings | {
+        ticker: symbols[0]
+        for ticker, symbols in exact.items()
+        if listings.get(ticker) not in symbols
+    }
 
 
 def fetch_quoted_symbols() -> dict[str, QuotedSymbol]:
@@ -237,7 +291,7 @@ def fetch_removal_notices(quarters: Iterable[tuple[int, int]]) -> dict[str, list
             match = _NOTICE_ROW.match(line)
             if not match:
                 continue
-            if issuer := _issuer_key(match[1]):
+            if issuer := issuer_key(match[1]):
                 url = f"https://www.sec.gov/Archives/{match[3]}"
                 notices.setdefault(issuer, []).append(FiledNotice(match[2], url))
     for filed in notices.values():
@@ -300,6 +354,15 @@ def _issuer_cik(row: dict[str, str]) -> int:
     return int(row["Filing"].split("/data/")[1].split("/")[0])
 
 
+def _names_issuer(security: str, company: str) -> bool:
+    """
+    True when a listed security's name ("Oracle Corporation Depositary Shares") is the company's.
+    """
+    return issuer_key(security).startswith(issuer_key(company)) or company_names_match(
+        security, company
+    )
+
+
 def _scan(*, full: bool) -> _Scan:
     """
     Judges every tracked ticker that trades nowhere: delisted, or moved to another symbol.
@@ -312,35 +375,54 @@ def _scan(*, full: bool) -> _Scan:
     over_the_counter = fetch_otc_symbols(date.today())
     notices = fetch_removal_notices(notice_quarters(date.today(), full=full))
 
-    owners: dict[str, int] = {}
+    owners: dict[str, QuotedSymbol] = {}
     siblings: dict[tuple[int, str], list[str]] = {}
     for symbol, entry in quoted.items():
         key, kind = _symbol_key(symbol), _kind(symbol)
-        owners[key] = entry.cik
+        # AT&T's preferred "T-PC" reads as Tutor Perini's "TPC": the real symbol wins.
+        if "-" not in symbol or key not in owners:
+            owners[key] = entry
         # An acquired company can keep notes listed under a symbol shaped like a stock's.
-        notes = kind == "common" and names_other_security(listed.get(key, ""))
+        notes = kind == "common" and key in listed and names_other_security(listed[key].name)
         if kind != "preferred" and not notes:
             siblings.setdefault((entry.cik, kind), []).append(symbol)
 
     market = listed.keys() | over_the_counter
     known = load_delisted_stocks()
-    scan = _Scan([], [], [])
+    scan = _Scan([], [], [], {})
     seen: set[str] = set()
-    for cusip, ticker, company in load_stocks()[["Ticker", "Company"]].itertuples(name=None):
+    stocks = load_stocks()[["Ticker", "Company", "Industry"]]
+    for cusip, ticker, company, industry in stocks.itertuples(name=None):
         if not isinstance(ticker, str) or ticker in seen or not is_equity_cusip(cusip):
             continue
         seen.add(ticker)
         key, row = _symbol_key(ticker), known.get(ticker)
-        issuer = _issuer_cik(row) if row is not None else None
-        taken_over = issuer is not None and owners.get(key, issuer) != issuer
-        if not taken_over and (key in market or key in owners):
-            continue
+        owner = owners.get(key)
+        listing = f"OTC:{ticker}" if key in over_the_counter else ""
+        ours = True
+        if key in listed:
+            # A symbol can pass to another security. The SEC tells by issuer but lags: BTA still
+            # was a BlackRock trust there when the exchange already listed it as an ETF.
+            ours = not (listed[key].etf and industry != "ETF") and (
+                owner is not None or _names_issuer(listed[key].name, str(company))
+            )
+            listing = listed[key].listing if ours else ""
+            # "ORCLPR" names no series, so any of the issuer's could answer for it.
+            if key.endswith("PR") and "/P" in listing:
+                listing = ""
+        if owner or key in market:
+            # A new issuer on a ticker never seen delisted is a successor (Exxon Mobil).
+            reused = (row is not None and owner.cik != _issuer_cik(row)) if owner else not ours
+            if not reused:
+                if listing:
+                    scan.listings[ticker] = listing
+                continue
         # A bankrupt issuer's ticker gains a "Q" when it moves to the OTC market.
         if f"{key}Q" in over_the_counter:
             scan.moved.append(MovedTicker(ticker, f"{key}Q", str(company)))
             continue
         if row is None:
-            match = _notice_for(ticker, notices.get(_issuer_key(str(company)), []))
+            match = _notice_for(ticker, notices.get(issuer_key(str(company)), []))
             if match is None:
                 continue
             entry, notice = match
@@ -357,8 +439,7 @@ def _scan(*, full: bool) -> _Scan:
             }
         current = []
         if row["Reason"] not in _REPLACED:
-            cik = issuer if issuer is not None else _issuer_cik(row)
-            current = siblings.get((cik, _kind(ticker)), [])
+            current = siblings.get((_issuer_cik(row), _kind(ticker)), [])
         if not current:
             scan.rows.append(row)
             if ticker not in known:
@@ -376,11 +457,12 @@ def _scan(*, full: bool) -> _Scan:
 
 def update_delisted_stocks(*, full: bool = False) -> list[str]:
     """
-    Updates ``delisted_stocks.csv`` and returns the tickers newly found delisted.
+    Updates ``delisted_stocks.csv`` and the ``Listing`` column of ``stocks.csv``; returns the
+    tickers newly found delisted.
 
     Every row is judged again on each run: it is kept as written, and leaves when the
     stock trades again, but not when another company takes over its ticker. When a source
-    is unavailable the registry is left untouched.
+    is unavailable both files are left untouched; without TradingView only the markets are.
     """
     try:
         scan = _scan(full=full)
@@ -388,6 +470,10 @@ def update_delisted_stocks(*, full: bool = False) -> list[str]:
         logger.error("Delisting check skipped: a source is unavailable", exc_info=True)
         return []
     save_delisted_stocks(scan.rows)
+    try:
+        save_listings(_with_cusip_listings(scan.listings, {row["Ticker"] for row in scan.rows}))
+    except DelistingSourceError:
+        logger.warning("Markets in stocks.csv left as they are", exc_info=True)
     if scan.moved:
         pairs = ", ".join(f"{moved.old} -> {moved.new}" for moved in sorted(scan.moved))
         logger.info("Still trading under another symbol: %s", log_safe(pairs, max_len=2000))

@@ -19,7 +19,8 @@ export function CardSortBar<K extends string>({
   options: readonly { key: K; label: string }[];
   sortKey: K;
   sortDir: SortDir;
-  onToggle: (key: K) => void;
+  /** Sorts by a column and returns its new direction. */
+  onToggle: (key: K) => SortDir;
   className?: string;
 }) {
   return (
@@ -32,10 +33,7 @@ export function CardSortBar<K extends string>({
             key={key}
             type="button"
             aria-pressed={active}
-            onClick={() => {
-              onToggle(key);
-              announce(sortMessage(label, active && sortDir === "desc" ? "asc" : "desc"));
-            }}
+            onClick={() => announce(sortMessage(label, onToggle(key)))}
             className={cn(
               "inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-3 text-xs transition-colors",
               active

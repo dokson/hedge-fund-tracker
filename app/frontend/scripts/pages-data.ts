@@ -36,6 +36,7 @@ import type {
   RawQuarterlyHolding,
   RawSectorHierarchy,
   RawStock,
+  Stock,
 } from "../src/lib/data/types.ts";
 import { parseReportedValue, type QuarterRow } from "../src/lib/entityPages.ts";
 import { buildFiledPrices, type FiledRow, type SplitRow } from "../src/lib/filedPrices.ts";
@@ -50,9 +51,9 @@ export function readCsv<T = Record<string, string>>(file: string): T[] {
 type Books = Map<string, QuarterlyHolding[]>;
 
 /** Shard by a safe symbol prefix, preserving both fund order and multi-CUSIP positions. */
-function writeQuarter(dir: string, books: Books, companies: Map<string, string>) {
+function writeQuarter(dir: string, books: Books, stocks: readonly Stock[]) {
   mkdirSync(dir, { recursive: true });
-  const frame = quarterFrame(books, companies);
+  const frame = quarterFrame(books, stocks);
   writeFileSync(join(dir, "frame.json"), JSON.stringify(frame.map(frameRow)));
   const shards = new Map<string, BookShard>();
   for (const bucket of BUCKETS) shards.set(bucket, []);
@@ -93,7 +94,6 @@ export function writePagesData(database: string, output: string, build: string) 
     })),
   );
   writeFileSync(join(dir, "stocks.json"), JSON.stringify(stocks.map(stockRow)));
-  const tickerNames = new Map(stocks.map((s) => [s.ticker, s.company]));
   const register = read<RegisterRow>("filing_anomalies.csv");
   const filed: FiledRow[] = [];
   const rows: QuarterRow[] = [];
@@ -127,7 +127,7 @@ export function writePagesData(database: string, output: string, build: string) 
       books.set(fund, holdings);
       latestBooks.set(fund, { quarter, holdings });
     }
-    writeQuarter(join(dir, quarter), books, tickerNames);
+    writeQuarter(join(dir, quarter), books, stocks);
   }
   const filings = parseFilings(read<RawNonQuarterly>("non_quarterly.csv"), stocks);
   const boards: FundBoards = {

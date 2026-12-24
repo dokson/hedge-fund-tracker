@@ -9,10 +9,10 @@ from app.analysis.stocks import aggregate_quarter_by_fund, fund_analysis, quarte
 
 _STOCKS = pd.DataFrame(
     [
-        {"CUSIP": "C1", "Ticker": "AAPL", "Company": "Apple"},
-        {"CUSIP": "C2", "Ticker": "AAPL", "Company": "Apple"},
-        {"CUSIP": "C3", "Ticker": "MSFT", "Company": "Microsoft"},
-        {"CUSIP": "C4", "Ticker": "TSLA", "Company": "Tesla"},
+        {"CUSIP": "C1", "Ticker": "AAPL", "Company": "Apple", "Industry": "x"},
+        {"CUSIP": "C2", "Ticker": "AAPL", "Company": "Apple", "Industry": "x"},
+        {"CUSIP": "C3", "Ticker": "MSFT", "Company": "Microsoft", "Industry": "x"},
+        {"CUSIP": "C4", "Ticker": "TSLA", "Company": "Tesla", "Industry": "x"},
     ]
 ).set_index("CUSIP")
 

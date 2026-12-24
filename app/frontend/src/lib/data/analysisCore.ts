@@ -1,6 +1,19 @@
 /** Stock consensus and holder calculations, independent of how the books were loaded. */
 import { formatPct, parseValueString } from "./format.ts";
-import type { FundTickerHolding, QuarterlyHolding, StockQuarterAnalysis } from "./types.ts";
+import type {
+  FundTickerHolding,
+  QuarterlyHolding,
+  ScoreInputs,
+  Stock,
+  StockPart,
+  StockQuarterAnalysis,
+} from "./types.ts";
+
+/** Debt has letters in the issue code (positions 7-8) of its CUSIP. Mirrors is_equity_cusip. */
+export const isEquityCusip = (cusip: string) => /^.{6}\d\d.$/.test(cusip);
+
+/** A held position too small to show ("<.01%") still weighs something. Mirrors Python. */
+const heldPct = (pct: number, shares: number) => (pct === 0 && shares > 0 ? 0.009 : pct);
 
 /**
  * Aggregates per-(fund, ticker) holdings to the stock level.
@@ -16,6 +29,10 @@ import type { FundTickerHolding, QuarterlyHolding, StockQuarterAnalysis } from "
 export function aggregateStockLevel(holdings: FundTickerHolding[]): StockQuarterAnalysis[] {
   // A fund with no position left has left the universe: it is not a seller of what it held.
   const activeFunds = new Set(holdings.filter((h) => h.shares > 0).map((h) => h.fund));
+  // A first filing discloses positions, it does not date their purchase.
+  const withHistory = new Set(
+    holdings.filter((h) => h.shares - h.deltaShares > 0).map((h) => h.fund),
+  );
   const flagged = holdings
     .filter((h) => activeFunds.has(h.fund))
     .map((h) => {
@@ -38,6 +55,14 @@ export function aggregateStockLevel(holdings: FundTickerHolding[]): StockQuarter
     _sumDeltaPct: number;
     _countDeltaPct: number;
   }
+  const rate = (acc: { scoreInputs: ScoreInputs | null }, fth: FundTickerHolding) => {
+    if (!fth.stock) return;
+    const s = (acc.scoreInputs ??= { holders: 0, buyers: 0, sellers: 0, weight: 0 });
+    s.holders += fth.stock.shares > 0 ? 1 : 0;
+    s.buyers += fth.stock.deltaValue > 0 && withHistory.has(fth.fund) ? 1 : 0;
+    s.sellers += fth.stock.deltaValue < 0 ? 1 : 0;
+    s.weight += fth.stock.pct;
+  };
   const stockMap = new Map<string, StockQuarterAccumulator>();
 
   for (const fth of flagged) {
@@ -59,9 +84,10 @@ export function aggregateStockLevel(holdings: FundTickerHolding[]): StockQuarter
         existing._sumDeltaPct += fth.sharesDeltaPct;
         existing._countDeltaPct += 1;
       }
+      rate(existing, fth);
     } else {
       const isBuyerNotNew = fth.isBuyer && !fth.isNew && fth.sharesDeltaPct !== 0;
-      stockMap.set(fth.ticker, {
+      const added: StockQuarterAccumulator = {
         ticker: fth.ticker,
         company: fth.company,
         totalValue: fth.value,
@@ -79,12 +105,15 @@ export function aggregateStockLevel(holdings: FundTickerHolding[]): StockQuarter
         ownershipDeltaAvg: 0,
         fundConcentrationAvg: 0,
         delta: 0,
+        scoreInputs: null,
         _sumPct: fth.portfolioPct,
         _countPct: 1,
         _sumConcentration: fth.fundConcentrationRatio,
         _sumDeltaPct: isBuyerNotNew ? fth.sharesDeltaPct : 0,
         _countDeltaPct: isBuyerNotNew ? 1 : 0,
-      });
+      };
+      rate(added, fth);
+      stockMap.set(fth.ticker, added);
     }
   }
 
@@ -114,8 +143,10 @@ export function aggregateStockLevel(holdings: FundTickerHolding[]): StockQuarter
 /** Preserve filing order through CUSIP aggregation and rank ties. */
 export function quarterFrame(
   books: ReadonlyMap<string, QuarterlyHolding[]>,
-  tickerNameMap: ReadonlyMap<string, string>,
+  stocks: readonly Stock[],
 ): StockQuarterAnalysis[] {
+  const tickerNameMap = new Map(stocks.map((s) => [s.ticker, s.company]));
+  const etfs = new Set(stocks.filter((s) => s.industry === "ETF").map((s) => s.ticker));
   const fundTickerMap = new Map<string, FundTickerHolding>();
 
   for (const [fund, holdings] of books) {
@@ -125,8 +156,17 @@ export function quarterFrame(
       const existing = fundTickerMap.get(key);
       const valueNum = parseValueString(h.value);
       const deltaValueNum = parseValueString(h.deltaValue);
+      const part: StockPart | null =
+        (!h.cusip || isEquityCusip(h.cusip)) && !etfs.has(h.ticker)
+          ? { shares: h.shares, deltaValue: deltaValueNum, pct: h.portfolioPct }
+          : null;
 
       if (existing) {
+        if (part && existing.stock) {
+          existing.stock.shares += part.shares;
+          existing.stock.deltaValue += part.deltaValue;
+          existing.stock.pct += part.pct;
+        } else existing.stock ??= part;
         existing.shares += h.shares;
         existing.deltaShares += h.deltaShares;
         existing.value += valueNum;
@@ -152,9 +192,14 @@ export function quarterFrame(
           isNew: false,
           isClosed: false,
           isHighConviction: false,
+          stock: part,
         });
       }
     }
+  }
+  for (const fth of fundTickerMap.values()) {
+    fth.portfolioPct = heldPct(fth.portfolioPct, fth.shares);
+    if (fth.stock) fth.stock.pct = heldPct(fth.stock.pct, fth.stock.shares);
   }
 
   // Mirrors _calculate_fund_level_flags.
@@ -167,10 +212,17 @@ export function quarterFrame(
 
   for (const holdings of fundGroups.values()) {
     const sorted = holdings.toSorted((a, b) => b.portfolioPct - a.portfolioPct);
-    const top10Sum = sorted.slice(0, 10).reduce((s, h) => s + h.portfolioPct, 0);
-
+    // Equal weights share the best rank, as pandas ranks them.
     sorted.forEach((fth, idx) => {
-      fth.portfolioPctRank = idx + 1;
+      const previous = sorted[idx - 1];
+      fth.portfolioPctRank =
+        previous?.portfolioPct === fth.portfolioPct ? previous.portfolioPctRank : idx + 1;
+    });
+    const top10Sum = sorted
+      .filter((h) => h.portfolioPctRank <= 10)
+      .reduce((s, h) => s + h.portfolioPct, 0);
+
+    sorted.forEach((fth) => {
       fth.fundConcentrationRatio = top10Sum;
 
       const prevShares = fth.shares - fth.deltaShares;
@@ -237,5 +289,6 @@ export function stockHolding(
     isNew,
     isClosed,
     isHighConviction: false,
+    stock: null,
   };
 }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, type ComponentProps } from "react";
+import { memo, useCallback, useDeferredValue, useMemo, useRef, type ComponentProps } from "react";
 import { ChangeChip } from "@/components/ui/ChangeChip";
 import { useParams, useNavigate, Link } from "react-router";
 import {
@@ -133,7 +133,7 @@ function LastFiling({
  * The fund roster as one dense board: a table from `md` up, frame rows below.
  * The same list serves every tab; `withRank` adds the AUM position.
  */
-function FundList({
+const FundList = memo(function FundList({
   list,
   metaMap,
   overallLatestQuarter,
@@ -154,6 +154,7 @@ function FundList({
 
   return (
     <ResponsiveTable
+      singleLayout
       label="Tracked funds"
       className="mt-4"
       tableClassName="surface"
@@ -290,7 +291,7 @@ function FundList({
       }
     />
   );
-}
+});
 
 function FundGrid() {
   usePageMeta({
@@ -305,6 +306,8 @@ function FundGrid() {
     "funds:tab",
     () => (starred.size > 0 ? "starred" : "updated"),
   );
+  // The tab answers at once; its list of every fund follows in an interruptible render.
+  const order = useDeferredValue(tab);
 
   const { data: funds = [], isLoading } = useQuery({
     queryKey: ["hedgeFunds"],
@@ -313,7 +316,11 @@ function FundGrid() {
   const { latestQuarter: overallLatestQuarter } = useAvailableQuarters();
 
   // Load AUM + latest filed quarter for each fund (single sweep, cached).
-  const { data: fundMetaMap = new Map<string, FundMeta>(), error: bookError } = useQuery({
+  const {
+    data: fundMetaMap = new Map<string, FundMeta>(),
+    error: bookError,
+    isLoading: booksLoading,
+  } = useQuery({
     queryKey: ["fundMetaMap", funds.length],
     queryFn: async () => {
       if (IS_GH_PAGES_MODE) return (await getFundBoards()).grid;
@@ -338,7 +345,11 @@ function FundGrid() {
 
   // Latest non-quarterly filing date per fund: day-level tiebreaker for the
   // Last Updated ordering (a 13D/G or Form 4 is fresher evidence than a 13F).
-  const { data: nqLatestByFund = new Map<string, string>(), error: datesError } = useQuery({
+  const {
+    data: nqLatestByFund = new Map<string, string>(),
+    error: datesError,
+    isLoading: datesLoading,
+  } = useQuery({
     queryKey: ["nqLatestByFund"],
     queryFn: async () => {
       if (IS_GH_PAGES_MODE) return (await getFundBoards()).latestNq;
@@ -366,11 +377,11 @@ function FundGrid() {
     if (search) {
       list = list.filter((f) => matchesQuery(search, f.fund, f.manager, f.denomination));
     }
-    if (tab === "byvalue") {
+    if (order === "byvalue") {
       list = list.toSorted(
         (a, b) => (fundMetaMap.get(b.fund)?.aum || 0) - (fundMetaMap.get(a.fund)?.aum || 0),
       );
-    } else if (tab === "updated") {
+    } else if (order === "updated") {
       list = list.toSorted(
         (a, b) =>
           lastUpdatedOf(b).localeCompare(lastUpdatedOf(a)) ||
@@ -380,7 +391,7 @@ function FundGrid() {
       list = list.toSorted((a, b) => a.denomination.localeCompare(b.denomination));
     }
     return list;
-  }, [funds, search, tab, fundMetaMap, nqLatestByFund]);
+  }, [funds, search, order, fundMetaMap, nqLatestByFund]);
 
   if (bookError || datesError) {
     return (
@@ -416,17 +427,19 @@ function FundGrid() {
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
         <div className="flex flex-wrap items-center gap-3">
-          <TabsList aria-label="Sort funds">
-            {starred.size > 0 && (
-              <TabsTrigger value="starred" className="gap-1.5">
-                <Star className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" /> Starred
-                <span className="text-[11px]">({starred.size})</span>
-              </TabsTrigger>
-            )}
-            <TabsTrigger value="updated">Last Updated</TabsTrigger>
-            <TabsTrigger value="alphabetical">Alphabetical</TabsTrigger>
-            <TabsTrigger value="byvalue">AUM</TabsTrigger>
-          </TabsList>
+          <div className="max-w-full overflow-x-auto">
+            <TabsList aria-label="Sort funds">
+              {starred.size > 0 && (
+                <TabsTrigger value="starred" className="gap-1.5">
+                  <Star className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" /> Starred
+                  <span className="text-[0.6875rem]">({starred.size})</span>
+                </TabsTrigger>
+              )}
+              <TabsTrigger value="updated">Last Updated</TabsTrigger>
+              <TabsTrigger value="alphabetical">Alphabetical</TabsTrigger>
+              <TabsTrigger value="byvalue">AUM</TabsTrigger>
+            </TabsList>
+          </div>
           <SearchInput
             label="Search fund or manager"
             value={search}
@@ -435,29 +448,26 @@ function FundGrid() {
           />
         </div>
 
-        {/* Starred tab */}
-        <TabsContent value="starred">
-          {starredFunds.length === 0 ? (
+        {/* One panel that follows the tab: the orders list the same funds, so React moves their
+            rows instead of rebuilding every one, logo included. */}
+        <TabsContent value={tab}>
+          {order === "starred" && starredFunds.length === 0 ? (
             <EmptyState
               className="mt-4"
               icon={Star}
               title="No starred funds yet."
               description="Click the ★ icon on any fund to add it here."
             />
+          ) : isLoading ||
+            // These orders come from the filed books: a list shown before them would reshuffle
+            // under the reader.
+            (order === "updated" && (booksLoading || datesLoading)) ||
+            (order === "byvalue" && booksLoading) ? (
+            <LoadingState message="Loading funds…" />
           ) : (
-            renderList(starredFunds)
+            renderList(order === "starred" ? starredFunds : filtered, order === "byvalue")
           )}
         </TabsContent>
-
-        {isLoading ? (
-          <LoadingState message="Loading funds…" />
-        ) : (
-          <>
-            <TabsContent value="updated">{renderList(filtered)}</TabsContent>
-            <TabsContent value="alphabetical">{renderList(filtered)}</TabsContent>
-            <TabsContent value="byvalue">{renderList(filtered, true)}</TabsContent>
-          </>
-        )}
       </Tabs>
     </div>
   );
@@ -540,13 +550,13 @@ function HoldingCard({ h, rank }: { h: QuarterlyHolding; rank: number }) {
       <div className="mt-1 pl-[calc(3ch+0.5rem)]">
         <CompanyLink ticker={h.ticker} company={toInitCap(h.company)} showStar />
       </div>
-      <dl className="mt-1 pl-[calc(3ch+0.5rem)] flex items-start justify-between gap-3 text-sm">
+      <dl className="mt-1 pl-[calc(3ch+0.5rem)] flex flex-wrap items-start justify-between gap-3 text-sm">
         <div>
-          <dt className="metric-label !text-[11px]">Value</dt>
+          <dt className="metric-label !text-[0.6875rem]">Value</dt>
           <dd>{h.value}</dd>
         </div>
         <div className="text-right">
-          <dt className="metric-label !text-[11px]">Δ</dt>
+          <dt className="metric-label !text-[0.6875rem]">Δ</dt>
           <dd>
             <HoldingDeltaCell
               isNew={isNew}
@@ -1162,7 +1172,7 @@ function FundDetail({ fundName }: { fundName: string }) {
                             <CompanyLink
                               ticker={h.ticker}
                               company={toInitCap(h.company)}
-                              className="max-w-[180px] 2xl:max-w-[260px]"
+                              className="max-w-[11.25rem] 2xl:max-w-[16.25rem]"
                               showStar
                             />
                           </td>

@@ -10,6 +10,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/Panel";
+import { reloading } from "@/lib/newDeploy";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -47,6 +48,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
+    if (reloading) return null;
 
     return (
       <div role="alert" className="flex justify-center px-4 py-16">

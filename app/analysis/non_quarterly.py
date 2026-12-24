@@ -215,13 +215,13 @@ def update_quarter_with_nq_filings(
         indicator=True,
     )
 
-    # Filter out stagnant positions from previous quarters:
-    # If a fund hasn't filed a 13F for this quarter (not in idx_13f_funds),
-    # we only keep positions that have actual NQ activity this quarter.
+    # Read before the merge moves the share counts: a fund's first 13F lists what it already
+    # held, while one that has yet to file this quarter shows its history in its last report.
+    held_before = updated_df["Shares_13f"] > updated_df["Delta_Shares"]
     if idx_13f_funds is not None:
-        updated_df = updated_df[
-            (updated_df["Fund"].isin(idx_13f_funds)) | (updated_df["_merge"] != "left_only")
-        ].copy()
+        late = ~updated_df["Fund"].isin(idx_13f_funds)
+        held_before |= late & (updated_df["Shares_13f"] > 0)
+    updated_df["Has_History"] = held_before.groupby(updated_df["Fund"]).transform("any")
 
     updated_df["Ticker"] = coalesce(updated_df["Ticker_13f"], updated_df["Ticker_schedule"])
     updated_df["Company"] = coalesce(
@@ -273,6 +273,13 @@ def update_quarter_with_nq_filings(
     total_value_per_fund = updated_df.groupby("Fund")["Value_Num"].transform("sum")
     updated_df["Portfolio_Pct"] = (updated_df["Value_Num"] / total_value_per_fund) * 100
 
+    # A fund yet to file this quarter keeps only the positions with activity in it, weighted
+    # on its whole book: alone, one Form 4 would read as 100% of the fund.
+    if idx_13f_funds is not None:
+        updated_df = updated_df[
+            updated_df["Fund"].isin(idx_13f_funds) | (updated_df["_merge"] != "left_only")
+        ]
+
     return updated_df[
         [
             "Fund",
@@ -285,5 +292,6 @@ def update_quarter_with_nq_filings(
             "Delta_Value_Num",
             "Delta",
             "Portfolio_Pct",
+            "Has_History",
         ]
     ]

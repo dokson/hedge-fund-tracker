@@ -1,5 +1,5 @@
-import { lazy, Suspense, useMemo, useState } from "react";
-import { useParams } from "react-router";
+import { useMemo, useState, type ReactNode } from "react";
+import { useNavigate, useParams } from "react-router";
 import { StarButton } from "@/components/StarButton";
 import { useStarred } from "@/hooks/useStarred";
 import { skipToken, useQuery } from "@tanstack/react-query";
@@ -40,6 +40,9 @@ import { pctFrac } from "@/lib/performanceFormat";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ResponsiveTable } from "@/components/ui/ResponsiveTable";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Panel } from "@/components/ui/Panel";
+import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { LogoPlate } from "@/components/LogoPlate";
 import { toneClass } from "@/lib/tone";
@@ -51,25 +54,17 @@ import { useBack } from "@/hooks/useBack";
 import { ColumnHeader } from "@/components/ui/ColumnHeader";
 import { QueryState } from "@/components/ui/QueryState";
 import { useSortState } from "@/hooks/useSortState";
+import { useEnrichedNQFilings } from "@/hooks/useEnrichedNQFilings";
+import { useFiledPrices } from "@/hooks/useFiledPrices";
 import { announce } from "@/lib/announce";
 import { CardSortBar } from "@/components/ui/CardSortBar";
 import { useResearchState } from "@/hooks/useResearchState";
 import { CompanyLogo } from "@/components/CompanyLogo";
-import { PriceChartLoading } from "@/components/PriceChartLoading";
-import { TradingViewChart } from "@/components/TradingViewChart";
+import { PriceChart } from "@/components/PriceChart";
 import { CrowdAttentionPanel } from "@/components/CrowdAttentionPanel";
 import { IS_GH_PAGES_MODE } from "@/lib/config";
-import { useNavigate } from "react-router";
 import { AnalysisProgress } from "@/components/ui/AnalysisProgress";
 import { MetaLine, MetaSep } from "@/components/ui/TextLink";
-
-// Static imports pull Recharts into the TradingView path, even when neither chart renders.
-const FiledPriceChart = lazy(async () => ({
-  default: (await import("@/components/FiledPriceChart")).FiledPriceChart,
-}));
-const StockPriceChart = lazy(async () => ({
-  default: (await import("@/components/StockPriceChart")).StockPriceChart,
-}));
 
 type SortKey = "shares" | "value" | "deltaValue" | "portfolioPct" | "annualReturn";
 type HoldingFilter = "all" | MoveFilter;
@@ -159,7 +154,7 @@ export default function StockAnalysis() {
   const navigate = useNavigate();
   const goBack = useBack(ROUTES.stocks);
   const { isStarred, toggle: toggleStar } = useStarred("stock");
-  const { quarters, latestQuarter } = useAvailableQuarters();
+  const { quarters, latestQuarter, isLoading: quartersLoading } = useAvailableQuarters();
   const [selectedQuarter, setSelectedQuarter] = useResearchState<Quarter | undefined>(
     "quarter",
     undefined,
@@ -169,7 +164,7 @@ export default function StockAnalysis() {
 
   const {
     data: holdings = [],
-    isLoading,
+    isLoading: holdersLoading,
     isError,
     error,
   } = useQuery({
@@ -180,9 +175,8 @@ export default function StockAnalysis() {
     staleTime: 10 * 60 * 1000,
   });
 
-  // Sector + industry come from stocks.csv (joined with sector_hierarchy inside
-  // getStocks). Same in-memory cache as the rest of the app — no extra fetch.
-  const { data: stocks = [] } = useQuery({ queryKey: ["stocks"], queryFn: getStocks });
+  const catalog = useQuery({ queryKey: ["stocks"], queryFn: getStocks });
+  const meta = catalog.data?.find((s) => s.ticker === ticker);
   // Score uses the shared quarter-analysis universe. The latest stock-holder
   // view independently overlays saved non-quarterly disclosures.
   const {
@@ -192,7 +186,17 @@ export default function StockAnalysis() {
     error: scoreErrorDetail,
   } = useQuarterAnalysis(quarter);
   const delistedStocks = useDelistedStocks();
-  const delisted = delistedStocks?.get(ticker);
+  const delisted = delistedStocks.data?.get(ticker);
+  // What sits above other blocks, or decides whether one exists, is waited for: the delisting
+  // notice, the filings and a delisted stock's prices. Shown later, it would move the page.
+  const { isLoading: filingsLoading } = useEnrichedNQFilings();
+  const { isLoading: filedPricesLoading } = useFiledPrices(IS_GH_PAGES_MODE && !!delisted);
+  const isLoading =
+    quartersLoading ||
+    holdersLoading ||
+    delistedStocks.isLoading ||
+    filingsLoading ||
+    filedPricesLoading;
   const scoreRow = quarterRows.find((r) => r.ticker === ticker);
   const smartScore: SmartScoreView | undefined =
     scoreRow?.smartScore !== undefined
@@ -203,7 +207,9 @@ export default function StockAnalysis() {
           conviction: scoreRow.scoreConviction ?? null,
         }
       : undefined;
-  const meta = stocks.find((s) => s.ticker === ticker);
+  // An ETF or a delisted stock has no score: no place is held for one.
+  const scorable = !delisted && meta?.industry !== "ETF";
+  const scorePending = scoreLoading && scorable;
   const sector = meta?.sector;
   const industry = meta?.industry;
   const sectorStyle = getSectorStyle(sector);
@@ -293,16 +299,111 @@ export default function StockAnalysis() {
   const toggleMoves = (key: MoveFilter) => applyFilter(holdingFilter === key ? "all" : key);
 
   const holdersTitle = `Holders by Shares (${holdings.length} funds)`;
-  // TradingView matches by symbol alone: once a stock is delisted, its ticker can show another company.
-  const staticChart =
-    IS_GH_PAGES_MODE &&
-    (delisted ? (
-      <Suspense fallback={<PriceChartLoading />}>
-        <FiledPriceChart ticker={ticker} company={company} />
-      </Suspense>
-    ) : (
-      delistedStocks && <TradingViewChart ticker={ticker} />
-    ));
+  // The table's scroll region is a landmark inside the section that title names.
+  const tableLabel = `Funds and their ${ticker} positions`;
+  const quarterLabel = quarter?.replace("Q", " Q");
+  const companyName =
+    company !== ticker ? company : catalog.isPending && <Skeleton className="h-4 w-40" />;
+  const chips = (
+    <>
+      <DelistedChip ticker={ticker} />
+      {catalog.isPending && <Skeleton className="h-5 w-48 rounded-full" />}
+      {sector && (
+        <span
+          className={SECTOR_PILL}
+          style={sectorPillStyle(sectorStyle)}
+          title={`Yahoo Finance sector: ${sector}`}
+        >
+          <SectorIcon className="h-3 w-3" aria-hidden="true" />
+          {sector}
+        </span>
+      )}
+      {industry && (
+        <button
+          type="button"
+          onClick={() => navigate(stocksByIndustry(industry))}
+          className="inline-flex min-h-6 items-center text-xs font-medium text-muted-foreground transition-colors duration-[120ms] hover:text-foreground hover:underline"
+          title={`Browse all ${industry} stocks`}
+        >
+          {industry}
+        </button>
+      )}
+    </>
+  );
+  const scopeLine = (
+    <MetaLine className="block">
+      Position changes in {quarterLabel}, reconstructed between disclosures at reporting prices, not
+      returns or executed trades.
+      {quarter === latestQuarter && " Includes saved 13D/G and Form 4 updates."}
+    </MetaLine>
+  );
+  // One grid for both states: a figure still loading holds the height of its line.
+  const figure = (value: ReactNode, pending = isLoading) =>
+    pending ? <Skeleton className="my-1 h-4 w-16" /> : value;
+  const note = (text: string) => (isLoading ? <Skeleton className="my-0.5 h-3 w-24" /> : text);
+  const kpiGrid = (
+    // Under 20rem (enlarged text on a phone) half a screen cuts the last characters of a figure.
+    <StatGrid className="grid-cols-2 max-[20rem]:grid-cols-1 sm:grid-cols-3 lg:grid-cols-6">
+      <Stat
+        label="Holders"
+        value={figure(kpi.holderCount)}
+        hint={note(`${kpi.newHolderCount} new, ${kpi.closeCount} sold out`)}
+      />
+      <Stat label="Total held" value={figure(formatValue(kpi.totalValue))} />
+      <Stat
+        label="Position change"
+        info="Share changes valued at reporting prices. The percentage divides that change by the implied prior position value; it is not aggregate share growth or a return."
+        value={figure(formatValue(kpi.totalDeltaValue))}
+        valueClassName={toneClass(kpi.totalDeltaValue)}
+        hint={note(formatPct(kpi.deltaPct, true))}
+      />
+      <Stat
+        label="Net buyers"
+        info="Funds that opened or increased the position minus funds that reduced or closed it."
+        value={figure(signed(kpi.netBuyers))}
+        valueClassName={toneClass(kpi.netBuyers)}
+        hint={note(`${kpi.buyerCount} increased, ${kpi.sellerCount} reduced`)}
+      />
+      <Stat
+        label="Avg weight"
+        value={figure(`${kpi.avgPtfPct.toFixed(2)}%`)}
+        hint={note(`max ${kpi.maxPtfPct.toFixed(1)}%`)}
+      />
+      <Stat
+        label="Smart Score"
+        value={figure(
+          smartScore ? (
+            <a
+              href="#smart-score"
+              // The name keeps the visible figure (SC 2.5.3) and says where it leads.
+              aria-label={`Smart Score ${smartScore.smartScore.toFixed(1)} out of 10, see the breakdown`}
+              className="underline underline-offset-2"
+            >
+              {smartScore.smartScore.toFixed(1)}
+            </a>
+          ) : (
+            "—"
+          ),
+          isLoading || scorePending,
+        )}
+        hint={note(
+          smartScore || scorePending
+            ? "out of 10, see below"
+            : delisted
+              ? "delisted, not scored"
+              : "not scored",
+        )}
+      />
+    </StatGrid>
+  );
+  const priceChart = (
+    <PriceChart
+      ticker={ticker}
+      company={company}
+      catalog={catalog}
+      delistedStocks={delistedStocks}
+    />
+  );
   const scorePanel = !delisted && (
     // Quarter-analysis score and the stock's independently merged holder view need not
     // have the same disclosure coverage.
@@ -312,7 +413,11 @@ export default function StockAnalysis() {
       title="Could not load the smart score"
     >
       <div id="smart-score" className="scroll-mt-20">
-        <SmartScorePanel score={smartScore} quarterLabel={quarter} loading={scoreLoading} />
+        <SmartScorePanel
+          score={smartScore}
+          quarterLabel={quarter}
+          loading={scorePending && (isError || holdings.length > 0)}
+        />
       </div>
     </QueryState>
   );
@@ -332,7 +437,8 @@ export default function StockAnalysis() {
           </Button>
           <Breadcrumb trail={[{ label: "Stocks", to: ROUTES.stocks }]} current={ticker} />
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        {/* Enlarged text needs more than one line here on a phone. */}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <Button
             variant="ghost"
             size="sm"
@@ -352,7 +458,7 @@ export default function StockAnalysis() {
             <SelectTrigger className="w-28 bg-card" aria-label="Quarter">
               {/* The label itself, not Radix's match: before the quarter list loads there is no
                   item to match and the trigger would read blank. */}
-              <SelectValue placeholder="Quarter">{quarter?.replace("Q", " Q")}</SelectValue>
+              <SelectValue placeholder="Quarter">{quarterLabel}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               {quarters.toReversed().map((q) => (
@@ -377,29 +483,9 @@ export default function StockAnalysis() {
       <PageHeader
         title={ticker}
         titleAside={
-          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-            {company !== ticker && <span>{company}</span>}
-            <DelistedChip ticker={ticker} />
-            {sector && (
-              <span
-                className={SECTOR_PILL}
-                style={sectorPillStyle(sectorStyle)}
-                title={`Yahoo Finance sector: ${sector}`}
-              >
-                <SectorIcon className="h-3 w-3" aria-hidden="true" />
-                {sector}
-              </span>
-            )}
-            {industry && (
-              <button
-                type="button"
-                onClick={() => navigate(stocksByIndustry(industry))}
-                className="inline-flex min-h-6 items-center text-xs font-medium text-muted-foreground transition-colors duration-[120ms] hover:text-foreground hover:underline"
-                title={`Browse all ${industry} stocks`}
-              >
-                {industry}
-              </button>
-            )}
+          <span className="hidden flex-wrap items-center gap-x-2 gap-y-1 lg:inline-flex">
+            {companyName && <span>{companyName}</span>}
+            {chips}
           </span>
         }
         leading={
@@ -425,98 +511,79 @@ export default function StockAnalysis() {
             />
           </>
         }
-      />
+      >
+        {/* Beside the title there is no room below `lg`: how far the name and the chips wrapped
+            depended on the score pill. On lines of their own their height is known beforehand. */}
+        <div className="space-y-1 text-sm text-muted-foreground lg:hidden">
+          <p className="flex min-h-5 items-center">{companyName}</p>
+          <p className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">{chips}</p>
+        </div>
+      </PageHeader>
 
       {delisted && <DelistingPanel ticker={ticker} delisted={delisted} />}
+      {/* Elsewhere the static build's chart reports it, in its own place. */}
+      {delistedStocks.isError && (!IS_GH_PAGES_MODE || isError) && (
+        <QueryState isError error={delistedStocks.error} title="Could not check delisting status" />
+      )}
       {/* With no holders to show, the score still explains itself above the message. */}
-      {(isError || isLoading || holdings.length === 0) && scorePanel}
+      {(isError || (!isLoading && holdings.length === 0)) && scorePanel}
       {isError ? (
         <QueryState isError error={error} title="Could not load this stock's holders" />
       ) : isLoading ? (
-        <div className="surface p-8">
-          <AnalysisProgress msg={progress.msg} pct={progress.pct} />
+        // The loaded page's blocks in their order. Unpainted until the delisting status is in: the
+        // notice of a delisted stock goes above them.
+        <div
+          aria-busy="true"
+          className={cn("min-h-dvh space-y-3", delistedStocks.isPending && "invisible")}
+        >
+          {scopeLine}
+          {kpiGrid}
+          <RecentStockFilings ticker={ticker} loading />
+          <Panel title="Fund moves" aside={quarterLabel}>
+            <div className="flex min-h-96 items-center justify-center p-3 md:min-h-60">
+              <AnalysisProgress msg={progress.msg} pct={progress.pct} />
+            </div>
+          </Panel>
+          {/* The catalog tells an ETF, which has no score, and a stock with no listing to chart. */}
+          {!catalog.isPending && (
+            <>
+              {scorable && <SmartScorePanel score={undefined} quarterLabel={quarter} loading />}
+              <PriceChart
+                ticker={ticker}
+                company={company}
+                catalog={catalog}
+                delistedStocks={delistedStocks}
+                loading
+              />
+            </>
+          )}
         </div>
       ) : holdings.length === 0 ? (
         <>
           <div className="surface p-8 text-center text-muted-foreground">
-            No fund holds {ticker} in {quarter?.replace("Q", " Q") ?? "this quarter"}. Try a
-            different quarter.
+            No fund holds {ticker} in {quarterLabel ?? "this quarter"}. Try a different quarter.
           </div>
-          {staticChart}
+          {IS_GH_PAGES_MODE && priceChart}
         </>
       ) : (
         <>
-          <MetaLine className="block">
-            Position changes in {quarter?.replace("Q", " Q")}, reconstructed between disclosures at
-            reporting prices, not returns or executed trades.
-            {quarter === latestQuarter && " Includes saved 13D/G and Form 4 updates."}
-          </MetaLine>
-          <StatGrid className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
-            <Stat
-              label="Holders"
-              value={kpi.holderCount}
-              hint={`${kpi.newHolderCount} new, ${kpi.closeCount} sold out`}
-            />
-            <Stat label="Total held" value={formatValue(kpi.totalValue)} />
-            <Stat
-              label="Position change"
-              info="Share changes valued at reporting prices. The percentage divides that change by the implied prior position value; it is not aggregate share growth or a return."
-              value={formatValue(kpi.totalDeltaValue)}
-              valueClassName={toneClass(kpi.totalDeltaValue)}
-              hint={formatPct(kpi.deltaPct, true)}
-            />
-            <Stat
-              label="Net buyers"
-              info="Funds that opened or increased the position minus funds that reduced or closed it."
-              value={signed(kpi.netBuyers)}
-              valueClassName={toneClass(kpi.netBuyers)}
-              hint={`${kpi.buyerCount} increased, ${kpi.sellerCount} reduced`}
-            />
-            <Stat
-              label="Avg weight"
-              value={`${kpi.avgPtfPct.toFixed(2)}%`}
-              hint={`max ${kpi.maxPtfPct.toFixed(1)}%`}
-            />
-            <Stat
-              label="Smart Score"
-              value={
-                smartScore ? (
-                  <a
-                    href="#smart-score"
-                    // The name keeps the visible figure (SC 2.5.3) and says where it leads.
-                    aria-label={`Smart Score ${smartScore.smartScore.toFixed(1)} out of 10, see the breakdown`}
-                    className="underline underline-offset-2"
-                  >
-                    {smartScore.smartScore.toFixed(1)}
-                  </a>
-                ) : (
-                  "—"
-                )
-              }
-              hint={delisted ? "delisted, not scored" : "out of 10, see below"}
-            />
-          </StatGrid>
+          {scopeLine}
+          {kpiGrid}
 
           <RecentStockFilings ticker={ticker} />
           <HolderMoves
             holdings={holdings}
             annualReturns={annualReturns}
-            quarterLabel={quarter?.replace("Q", " Q") ?? ""}
+            quarterLabel={quarterLabel ?? ""}
             active={holdingFilter}
             onToggle={toggleMoves}
           />
 
           {scorePanel}
 
-          {IS_GH_PAGES_MODE ? (
-            staticChart
-          ) : (
-            <Suspense fallback={<PriceChartLoading />}>
-              <StockPriceChart ticker={ticker} />
-            </Suspense>
-          )}
+          {priceChart}
           {/* Mentions are matched by symbol too, so a delisted ticker shows none. */}
-          {!IS_GH_PAGES_MODE && delistedStocks && !delisted && (
+          {!IS_GH_PAGES_MODE && delistedStocks.data && !delisted && (
             <CrowdAttentionPanel ticker={ticker} />
           )}
 
@@ -555,7 +622,7 @@ export default function StockAnalysis() {
             </div>
 
             <ResponsiveTable
-              label={holdersTitle}
+              label={tableLabel}
               tableClassName="surface"
               cards={
                 <div className="space-y-3">
@@ -583,7 +650,7 @@ export default function StockAnalysis() {
                 </div>
               }
               table={
-                <table className="w-full text-sm" aria-label={holdersTitle}>
+                <table className="w-full text-sm" aria-label={tableLabel}>
                   <thead>
                     <tr>
                       <th scope="col" className="text-right p-3 w-12">
@@ -677,13 +744,16 @@ export default function StockAnalysis() {
           </section>
         </>
       )}
-      <PageEnd
-        links={[
-          ...(industry ? [{ label: `More in ${industry}`, to: stocksByIndustry(industry) }] : []),
-          { label: "All stocks", to: ROUTES.stocks },
-          { label: "Fund ranking", to: ROUTES.fundRanking },
-        ]}
-      />
+      {/* Below the screen while loading: mounted then, a short page would pull it into view. */}
+      {(isError || !isLoading) && (
+        <PageEnd
+          links={[
+            ...(industry ? [{ label: `More in ${industry}`, to: stocksByIndustry(industry) }] : []),
+            { label: "All stocks", to: ROUTES.stocks },
+            { label: "Fund ranking", to: ROUTES.fundRanking },
+          ]}
+        />
+      )}
     </div>
   );
 }

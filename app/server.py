@@ -201,7 +201,8 @@ async def metrics() -> Response:
 
 def _is_spa_route(path: str) -> bool:
     """
-    True only for extension-less, non-API paths, i.e. React Router routes.
+    True only for React Router routes: extension-less, non-API paths, and the stock and
+    fund pages, whose last segment is a name that can hold a dot (``/stock/BRK.B``).
 
     A missing static file (a stale hashed bundle after a rebuild) must 404 rather
     than receive index.html: the browser would parse HTML as a module, the page
@@ -209,7 +210,7 @@ def _is_spa_route(path: str) -> bool:
     """
     if path.startswith(("/api/", "/database/", "/auth/", "/users/")):
         return False
-    return "." not in path.rsplit("/", 1)[-1]
+    return path.startswith(("/stock/", "/funds/")) or "." not in path.rsplit("/", 1)[-1]
 
 
 # Not rate limited: one SPA page view fans out to many asset requests.

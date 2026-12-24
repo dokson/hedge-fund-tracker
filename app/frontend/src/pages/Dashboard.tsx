@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { QueryState } from "@/components/ui/QueryState";
 import { ResponsiveTable } from "@/components/ui/ResponsiveTable";
@@ -84,10 +85,12 @@ function FilingCard({
   f,
   sector,
   industry,
+  industryLoading,
 }: {
   f: EnrichedNQFiling;
   sector?: string;
   industry?: string;
+  industryLoading: boolean;
 }) {
   return (
     <li className="border-b border-border py-2">
@@ -109,7 +112,12 @@ function FilingCard({
       </div>
 
       <div className="mt-1 flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
-        <IndustryLabel sector={sector} industry={industry} />
+        {/* The industry comes with the stock catalog, after the filings: hold its line. */}
+        {industryLoading ? (
+          <Skeleton className="h-5 w-36 rounded-full" />
+        ) : (
+          <IndustryLabel sector={sector} industry={industry} />
+        )}
         <span>
           Published <time dateTime={f.filingDate}>{f.filingDate || "—"}</time>
         </span>
@@ -170,7 +178,11 @@ export default function Dashboard() {
 
   const { data: filings = [], isLoading, isError, error } = useEnrichedNQFilings();
 
-  const { data: stocks = [], error: stocksError } = useQuery({
+  const {
+    data: stocks = [],
+    error: stocksError,
+    isLoading: stocksLoading,
+  } = useQuery({
     queryKey: ["stocks"],
     queryFn: getStocks,
   });
@@ -436,6 +448,7 @@ export default function Dashboard() {
                       f={f}
                       sector={tickerMeta.get(f.ticker)?.sector}
                       industry={tickerMeta.get(f.ticker)?.industry}
+                      industryLoading={stocksLoading}
                     />
                   ))}
                 </ul>
@@ -444,19 +457,19 @@ export default function Dashboard() {
           }
           table={
             <table
-              className="w-full min-w-[960px] table-fixed text-sm"
+              className="w-full min-w-[60rem] table-fixed text-sm"
               aria-label={`Latest filings, ${periodLabel}`}
             >
               <colgroup>
                 {/* Keep numeric/date columns stable; split remaining frame space 40/30/30. */}
-                <col className="w-[100px]" />
-                <col className="w-[max(172px,calc(40cqw_-_212px))]" />
-                <col className="w-[max(129px,calc(30cqw_-_159px))]" />
-                <col className="w-[max(129px,calc(30cqw_-_159px))]" />
-                <col className="w-[130px]" />
-                <col className="w-[84px]" />
-                <col className="w-[96px]" />
-                <col className="w-[120px]" />
+                <col className="w-[6.25rem]" />
+                <col className="w-[max(10.75rem,calc(40cqw_-_13.25rem))]" />
+                <col className="w-[max(8.0625rem,calc(30cqw_-_9.9375rem))]" />
+                <col className="w-[max(8.0625rem,calc(30cqw_-_9.9375rem))]" />
+                <col className="w-[8.125rem]" />
+                <col className="w-[5.25rem]" />
+                <col className="w-[6rem]" />
+                <col className="w-[7.5rem]" />
               </colgroup>
               <thead>
                 <tr className="whitespace-nowrap">

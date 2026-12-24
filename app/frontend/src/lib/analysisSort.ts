@@ -14,7 +14,7 @@ export function sortAnalysisRows<T extends StockQuarterAnalysis>(
 ): T[] {
   const sign = dir === "desc" ? 1 : -1;
   return rows.toSorted((a, b) => {
-    if (key === "smartScore") return sign * compareBySmartScore(a, b);
+    if (key === "smartScore") return compareBySmartScore(a, b, dir);
     const va = a[key] ?? NaN;
     const vb = b[key] ?? NaN;
     if (!Number.isFinite(va) && !Number.isFinite(vb)) return 0;

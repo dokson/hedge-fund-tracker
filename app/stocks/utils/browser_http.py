@@ -18,6 +18,13 @@ def browser_get(url: str, *, timeout: float = 10, **kwargs) -> Response:
     return requests.get(url, impersonate=_BROWSER, timeout=timeout, **kwargs)
 
 
+def browser_post(url: str, *, timeout: float = 10, **kwargs) -> Response:
+    """
+    POST with the same impersonation as ``browser_get``.
+    """
+    return requests.post(url, impersonate=_BROWSER, timeout=timeout, **kwargs)
+
+
 @contextmanager
 def browser_websocket(url: str, *, timeout: float = 10, **kwargs) -> Iterator[WebSocket]:
     """

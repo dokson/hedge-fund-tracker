@@ -3,9 +3,6 @@ import type { StockQuarterAnalysis } from "./data/types";
 const HIGH_SCORE = 7.5;
 const MID_SCORE = 4.5;
 
-/** Percentile points added to Conviction per high-conviction new entry (pre-cap). */
-const HC_ENTRY_CONVICTION_BONUS = 10;
-
 /** The score and its component percentiles for one stock, all derived on the fly. */
 export interface SmartScoreView {
   smartScore: number;
@@ -61,33 +58,29 @@ function pctRank(values: (number | null)[]): (number | null)[] {
 }
 
 /**
- * Component percentiles + 1-10 composite for a set of quarter-analysis rows —
- * the TypeScript mirror of the Python `score_core` (backtest), computed on the
- * fly like every other consensus metric.
+ * Component percentiles + 1-10 composite for a set of quarter-analysis rows: the TypeScript
+ * mirror of the Python `score_core` (app/analysis/smart_scores.py, which explains each part),
+ * computed on the fly like every other consensus metric. Null for what the score does not rate.
  */
-export function smartScoreComponents(rows: StockQuarterAnalysis[]): SmartScoreView[] {
-  const breadth = pctRank(rows.map((r) => r.holderCount));
-  const momentum = pctRank(rows.map((r) => r.netBuyers));
-  const conviction = pctRank(rows.map((r) => r.avgPortfolioPct)).map((v, i) =>
-    v === null ? null : Math.min(100, v + rows[i].highConvictionCount * HC_ENTRY_CONVICTION_BONUS),
+export function smartScoreComponents(rows: StockQuarterAnalysis[]): (SmartScoreView | null)[] {
+  const inputs = rows.map((r) => r.scoreInputs);
+  const breadth = pctRank(inputs.map((s) => s && s.holders));
+  const momentum = pctRank(
+    inputs.map((s) => {
+      if (!s) return null;
+      const net = s.buyers - s.sellers;
+      // Same order as net / sqrt(traders), in one division so that equal ratios tie exactly.
+      return (net * Math.abs(net)) / (s.buyers + s.sellers || 1);
+    }),
   );
+  // Whole thousandths: a sum of decimals would break ties by the order of the funds.
+  const conviction = pctRank(inputs.map((s) => s && Math.floor(s.weight * 1000 + 0.5)));
   return rows.map((_, i) => {
-    const parts = [breadth[i], momentum[i], conviction[i]].filter((v): v is number => v !== null);
-    const mean = parts.reduce((s, v) => s + v, 0) / parts.length;
-    return {
-      smartScore: Math.round((1 + (9 * mean) / 100) * 10) / 10,
-      breadth: breadth[i],
-      momentum: momentum[i],
-      conviction: conviction[i],
-    };
+    const parts = { breadth: breadth[i], momentum: momentum[i], conviction: conviction[i] };
+    if (parts.breadth === null || parts.momentum === null || parts.conviction === null) return null;
+    const mean = (parts.breadth + parts.momentum + parts.conviction) / 3;
+    return { smartScore: Math.round((1 + (9 * mean) / 100) * 10) / 10, ...parts };
   });
-}
-
-/**
- * The 1-10 composite alone (used by the /performance composition drill-down).
- */
-export function smartScoreCore(rows: StockQuarterAnalysis[]): number[] {
-  return smartScoreComponents(rows).map((c) => c.smartScore);
 }
 
 /**
@@ -98,10 +91,10 @@ export function withSmartScores<T extends StockQuarterAnalysis>(rows: T[]): T[] 
   const components = smartScoreComponents(rows);
   return rows.map((r, i) => ({
     ...r,
-    smartScore: components[i].smartScore,
-    scoreBreadth: components[i].breadth,
-    scoreMomentum: components[i].momentum,
-    scoreConviction: components[i].conviction,
+    smartScore: components[i]?.smartScore,
+    scoreBreadth: components[i]?.breadth ?? null,
+    scoreMomentum: components[i]?.momentum ?? null,
+    scoreConviction: components[i]?.conviction ?? null,
   }));
 }
 
@@ -112,11 +105,19 @@ type SmartScored = Pick<
 >;
 
 /**
- * Descending comparator by Smart Score. The score is shown rounded to one decimal, so rows tied
+ * Comparator by Smart Score, descending unless told otherwise; what has no score (an ETF, a
+ * delisted stock) comes last either way. The score is shown rounded to one decimal, so rows tied
  * on it are ordered by the unrounded composite (the mean of their component percentiles).
  */
-export function compareBySmartScore(a: SmartScored, b: SmartScored): number {
-  return (b.smartScore ?? 0) - (a.smartScore ?? 0) || componentsMean(b) - componentsMean(a);
+export function compareBySmartScore(
+  a: SmartScored,
+  b: SmartScored,
+  dir: "asc" | "desc" = "desc",
+): number {
+  if (a.smartScore === undefined || b.smartScore === undefined)
+    return Number(a.smartScore === undefined) - Number(b.smartScore === undefined);
+  const byScore = b.smartScore - a.smartScore || componentsMean(b) - componentsMean(a);
+  return dir === "desc" ? byScore : -byScore;
 }
 
 /** Mean of the percentiles a stock has, the unrounded form of its composite. */

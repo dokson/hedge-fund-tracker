@@ -26,6 +26,7 @@ function mkHolding(overrides: Partial<FundTickerHolding> = {}): FundTickerHoldin
     isNew: false,
     isClosed: false,
     isHighConviction: false,
+    stock: null,
     ...overrides,
   };
 }

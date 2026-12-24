@@ -42,7 +42,7 @@ export function ResponsiveTable({
   className?: string;
   /** Classes for the desktop table frame only, e.g. its bordered `surface`. */
   tableClassName?: string;
-  /** Mount only the current viewport layout in findable, permanently mounted panels. */
+  /** Mount only the current viewport's layout: findable panels, and lists long enough to feel it. */
   singleLayout?: boolean;
 }) {
   const desktop = useSyncExternalStore(subscribeDesktop, isDesktop, () => true);

@@ -48,7 +48,8 @@ export function selectStrategyScreen(
  * take the top N, weighted like every other strategy.
  */
 export function selectSmartScoreScreen(rows: StockQuarterAnalysis[], topN = 30): ScreenHolding[] {
-  const ranked = sortAnalysisRows(withSmartScores(rows), "smartScore", "desc").slice(0, topN);
+  const rated = withSmartScores(rows).filter((r) => r.smartScore !== undefined);
+  const ranked = sortAnalysisRows(rated, "smartScore", "desc").slice(0, topN);
   return toScreenHoldings(ranked);
 }
 

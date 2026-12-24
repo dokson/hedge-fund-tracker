@@ -23,6 +23,9 @@ logger = get_logger(__name__)
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 
+_MAX_DAILY_MOVE = 10
+
+
 @dataclass(slots=True)
 class ExitQuote:
     """
@@ -38,11 +41,21 @@ def _daily_bars(ticker: str, start: date, end: date) -> pd.DataFrame | None:
     Get one symbol's bars without yf.download folding request failures into an empty frame.
     """
     try:
-        return yf.Ticker(YFinance._sanitize_ticker(ticker)).history(
+        bars = yf.Ticker(YFinance._sanitize_ticker(ticker)).history(
             start=start, end=end, auto_adjust=False, actions=False, raise_errors=True
         )
     except YFTickerMissingError:
         return None
+    if bars.empty:
+        return bars
+    # Yahoo at times restates only part of a series for a later split (NFE went from 1.16 to 63
+    # overnight): its two ends are not comparable, so another provider must answer.
+    middle = (bars["High"] + bars["Low"]) / 2
+    move = middle / middle.shift()
+    if ((move > _MAX_DAILY_MOVE) | (move < 1 / _MAX_DAILY_MOVE)).any():
+        logger.warning("YFinance: %s mixes two share bases; ignored.", log_safe(ticker))
+        return None
+    return bars
 
 
 def _last_average(bars: pd.DataFrame) -> float | None:
@@ -59,7 +72,6 @@ class YFinance(IdentityProvider, PriceProvider):
     Looks up stock identifiers and prices using yfinance.
     """
 
-    FALLBACK_SUFFIXES = [".TO", ".V"]
     # A preferred share written without separators (QXOPB): base, "P", series letter.
     PREFERRED_TICKER = re.compile(r"^([A-Z]{3,4})P([A-Z])$")
     # Days to look back so a non-trading requested date falls onto the prior trading day.
@@ -68,26 +80,19 @@ class YFinance(IdentityProvider, PriceProvider):
     @staticmethod
     def _sanitize_ticker(ticker: str) -> str:
         """
-        Sanitizes the ticker for yfinance. Replaces '.' with '-' for share classes (e.g., BRK.B), but preserves '.' for international suffixes (e.g., AAPL.TO).
+        Writes a share class as Yahoo does (BRK.B is BRK-B).
         """
-        if "." in ticker and not any(ticker.endswith(s) for s in YFinance.FALLBACK_SUFFIXES):
-            return ticker.replace(".", "-")
-        return ticker
+        return ticker.replace(".", "-")
 
     @staticmethod
     def _fallback_tickers(ticker: str) -> list[str]:
         """
-        Symbols to try when a ticker has no data on yfinance: its Toronto listings
-        (AAPL.TO, AAPL.V) and, for a preferred share stored without separators
-        (QXOPB), yfinance's own form (QXO-PB). Tickers that already carry a
-        separator are taken as written.
+        Yahoo's own form (QXO-PB) of a preferred share stored without separators (QXOPB).
+        Never a Toronto or Vancouver symbol: it quotes Canadian dollars, and for a US stock
+        that no longer trades it is another company (K.TO is Kinross Gold, not Kellanova).
         """
-        if "." in ticker or "-" in ticker:
-            return []
-        fallbacks = [ticker + suffix for suffix in YFinance.FALLBACK_SUFFIXES]
-        if preferred := YFinance.PREFERRED_TICKER.match(ticker):
-            fallbacks.append(f"{preferred[1]}-P{preferred[2]}")
-        return fallbacks
+        preferred = YFinance.PREFERRED_TICKER.match(ticker)
+        return [f"{preferred[1]}-P{preferred[2]}"] if preferred else []
 
     @staticmethod
     def get_company(cusip: str, **kwargs) -> str | None:
