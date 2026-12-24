@@ -36,10 +36,11 @@ class AssetFeed:
 
     # Every uncached ticker costs two requests from a limited quota.
     CACHE_SECONDS = 12 * 60 * 60
-    ERROR_CACHE_SECONDS = 10 * 60
     CACHE_SIZE = 512
+    # Upper bounds of a believable value; sentiment is a 0 to 100 scale.
+    MAXIMUM = {"mentions": 10**12, "index": 100}
 
-    _cache: dict[str, tuple[float, list[dict] | AssetFeedError]] = {}
+    _cache: dict[str, tuple[float, list[dict]]] = {}
     _lock = threading.Lock()
 
     @staticmethod
@@ -91,7 +92,15 @@ class AssetFeed:
 
         try:
             series = response.json()["data"]["series"]
-            return {point["date"]: point["value"] for point in series}
+            values = {point["date"]: point["value"] for point in series}
+            maximum = AssetFeed.MAXIMUM[kind]
+            # The range check also rejects NaN and infinity, which the JSON decoder accepts.
+            if any(
+                value is not None and not (type(value) in (int, float) and 0 <= value <= maximum)
+                for value in values.values()
+            ):
+                raise ValueError("value out of range")
+            return values
         except (ValueError, KeyError, TypeError) as exc:
             logger.warning("AssetFeed: unreadable response", exc_info=True)
             raise AssetFeedError("AssetFeed sent an unreadable response") from exc
@@ -117,26 +126,18 @@ class AssetFeed:
         """
         Returns up to seven days of {date, mentions, sentiment?} for a ticker,
         cached. Raises AssetFeedError when AssetFeed cannot answer; a failure is
-        cached for a shorter time so that reloads do not repeat the call.
+        not cached, so the next lookup asks again.
         """
         with AssetFeed._lock:
             cached = AssetFeed._cache.get(ticker)
 
         if cached and cached[0] > time.monotonic():
-            result = cached[1]
-        else:
-            try:
-                result = AssetFeed._fetch(ticker)
-                lifetime = AssetFeed.CACHE_SECONDS
-            except AssetFeedError as exc:
-                result = exc
-                lifetime = AssetFeed.ERROR_CACHE_SECONDS
-            with AssetFeed._lock:
-                AssetFeed._cache.pop(ticker, None)
-                if len(AssetFeed._cache) >= AssetFeed.CACHE_SIZE:
-                    del AssetFeed._cache[next(iter(AssetFeed._cache))]
-                AssetFeed._cache[ticker] = (time.monotonic() + lifetime, result)
+            return cached[1]
 
-        if isinstance(result, AssetFeedError):
-            raise AssetFeedError(str(result))
+        result = AssetFeed._fetch(ticker)
+        with AssetFeed._lock:
+            AssetFeed._cache.pop(ticker, None)
+            if len(AssetFeed._cache) >= AssetFeed.CACHE_SIZE:
+                del AssetFeed._cache[next(iter(AssetFeed._cache))]
+            AssetFeed._cache[ticker] = (time.monotonic() + AssetFeed.CACHE_SECONDS, result)
         return result

@@ -98,17 +98,38 @@ class TestAssetFeed(unittest.TestCase):
         self.assertEqual(AssetFeed.get_daily_attention("AAA"), first)
         self.assertEqual(mock_get.call_count, 2)
 
-    def test_a_refused_request_raises_once_and_is_not_retried_at_once(self, mock_get):
+    def test_a_failure_halfway_is_not_kept_after_the_api_recovers(self, mock_get):
         """
-        A spent limit is reported as an error, and reloading does not hammer the API.
+        A spent limit is reported as an error, and the next lookup asks again.
         """
-        mock_get.return_value = _response(429, {"success": False})
+        mock_get.side_effect = [_chart(MENTIONS), _response(429, {"success": False})]
+        with self.assertRaisesRegex(AssetFeedError, "request limit"):
+            AssetFeed.get_daily_attention("AAA")
 
-        for _ in range(2):
-            with self.assertRaisesRegex(AssetFeedError, "request limit"):
-                AssetFeed.get_daily_attention("AAA")
+        mock_get.side_effect = [_chart(MENTIONS), _chart(SENTIMENT)]
+        days = AssetFeed.get_daily_attention("AAA")
 
-        self.assertEqual(mock_get.call_count, 1)
+        self.assertEqual([d["sentiment"] for d in days], SENTIMENT)
+
+    def test_impossible_numbers_are_an_error_and_are_not_cached(self, mock_get):
+        """
+        The JSON decoder accepts NaN and 1e400 (inf); such values never reach the page.
+        """
+        cases = [
+            (value, "mentions") for value in (float("inf"), float("nan"), -5, 10**400, "9", True)
+        ]
+        cases.append((101, "sentiment"))
+        for value, kind in cases:
+            with self.subTest(value=str(value)[:20], kind=kind):
+                AssetFeed.clear_cache()
+                bad = [value] * 7
+                answers = [bad, SENTIMENT] if kind == "mentions" else [MENTIONS, bad]
+                mock_get.side_effect = [_chart(values) for values in answers]
+
+                with self.assertRaisesRegex(AssetFeedError, "unreadable"):
+                    AssetFeed.get_daily_attention("AAA")
+
+                self.assertEqual(AssetFeed._cache, {})
 
     def test_a_malformed_answer_raises(self, mock_get):
         """
