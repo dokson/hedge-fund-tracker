@@ -515,7 +515,10 @@ export default function StockAnalysis() {
               <StockPriceChart ticker={ticker} />
             </Suspense>
           )}
-          {!IS_GH_PAGES_MODE && <CrowdAttentionPanel ticker={ticker} />}
+          {/* Mentions are matched by symbol too, so a delisted ticker shows none. */}
+          {!IS_GH_PAGES_MODE && delistedStocks && !delisted && (
+            <CrowdAttentionPanel ticker={ticker} />
+          )}
 
           <section
             aria-labelledby="holders-heading"
