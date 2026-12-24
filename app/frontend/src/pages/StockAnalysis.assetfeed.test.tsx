@@ -14,6 +14,7 @@ const { useDelistedStocksMock } = vi.hoisted(() => ({
 vi.mock("@/lib/dataService", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/dataService")>()),
   getStocks: vi.fn<() => Promise<Stock[]>>(async () => []),
+  getEnrichedNQFilings: vi.fn<() => Promise<never[]>>(async () => []),
   // The panel sits next to the price chart, which only shows when a fund holds the stock.
   runStockAnalysis: vi.fn<() => Promise<FundTickerHolding[]>>(async () => [
     {
@@ -69,13 +70,17 @@ function renderPage() {
 
 describe("StockAnalysis AssetFeed panel", () => {
   it("shows the panel for a listed stock", async () => {
-    useDelistedStocksMock.mockReturnValue(new Map());
+    useDelistedStocksMock.mockReturnValue({ data: new Map(), isLoading: false, isError: false });
     renderPage();
     expect(await screen.findByText("crowd panel")).toBeTruthy();
   });
 
   it("leaves it out for a delisted ticker", async () => {
-    useDelistedStocksMock.mockReturnValue(new Map([["AAA", { ticker: "AAA" }]]));
+    useDelistedStocksMock.mockReturnValue({
+      data: new Map([["AAA", { ticker: "AAA" }]]),
+      isLoading: false,
+      isError: false,
+    });
     renderPage();
     expect(await screen.findByRole("button", { name: "Add AAA to starred" })).toBeTruthy();
     expect(screen.queryByText("crowd panel")).toBeNull();
