@@ -173,9 +173,9 @@ class YFinance(IdentityProvider, PriceProvider):
         Returns:
             str | None: The ticker symbol if found, otherwise None.
         """
-        url = f"https://query1.finance.yahoo.com/v1/finance/search?q={cusip}"
+        url = "https://query1.finance.yahoo.com/v1/finance/search"
         try:
-            response = browser_get(url)
+            response = browser_get(url, params={"q": cusip})
             response.raise_for_status()
             data = response.json()
 

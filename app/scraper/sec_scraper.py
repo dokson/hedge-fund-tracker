@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from itertools import islice
 from typing import Any, NamedTuple
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from curl_cffi import requests
@@ -278,11 +278,13 @@ def _find_xml_document(
 ) -> str | None:
     """
     The URL of the filing's first raw XML document of one of ``document_types``, or None;
-    links resolve against ``page_url``.
+    links resolve against ``page_url`` and never leave EDGAR.
     """
     for document_type, name, href in _documents(report_page_soup):
         if document_type in document_types and name.lower().endswith(".xml"):
-            return urljoin(page_url, href)
+            url = urljoin(page_url, href)
+            if urlsplit(url)[:2] == ("https", SEC_HOST):
+                return url
     return None
 
 

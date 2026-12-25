@@ -141,14 +141,16 @@ function TreemapTooltip({
   );
 }
 
-// Simple squarified treemap layout
+// Simple squarified treemap layout, in pixels: another unit skews the tiles into thin strips.
 function squarify(
-  items: TreemapItem[],
+  data: TreemapItem[],
   width: number,
   height: number,
 ): { item: TreemapItem; x: number; y: number; w: number; h: number }[] {
-  const total = items.reduce((s, d) => s + d.value, 0);
-  if (total === 0 || items.length === 0) return [];
+  const total = data.reduce((s, d) => s + d.value, 0);
+  if (total === 0 || data.length === 0) return [];
+  // The greedy rows only come out near square from the largest value down.
+  const items = data.toSorted((a, b) => b.value - a.value);
 
   const rects: { item: TreemapItem; x: number; y: number; w: number; h: number }[] = [];
 
@@ -255,11 +257,9 @@ export function HoldingsTreemap({
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerPx, setContainerPx] = useState(0);
 
-  const containerWidth = 100; // percentage-based
   const containerHeight = propHeight ?? 500; // px
-
-  // Real px width: the same width % is far narrower in the side-by-side Sector
-  // Map than the wide Holdings Map, so font sizing needs actual pixels.
+  // Until the container is measured, any width lays the tiles out: they are placed in %.
+  const layoutWidth = containerPx || containerHeight;
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -272,8 +272,8 @@ export function HoldingsTreemap({
   }, []);
 
   const rects = useMemo(
-    () => squarify(data, containerWidth, containerHeight),
-    [data, containerHeight],
+    () => squarify(data, layoutWidth, containerHeight),
+    [data, layoutWidth, containerHeight],
   );
 
   // Each tile carries its own hairline, so the gaps between them read as a
@@ -292,12 +292,14 @@ export function HoldingsTreemap({
             (active != null && !isSelected) ||
             (highlightNames != null && !highlightNames.has(item.name));
           const bgColor = getDeltaColor(item.deltaPct, item.delta);
-          const showValue = h >= 40;
           const value =
             displayMode === "pct" ? formatTreemapPct(item.value) : formatTreemapValue(item.value);
-          const label = containerPx
-            ? treemapLabel(item.name, (w / 100) * containerPx, h, showValue)
-            : null;
+          const labelWithValue =
+            containerPx && h >= 40 && w >= 44 ? treemapLabel(item.name, w, h, true) : null;
+          const horizontal =
+            labelWithValue ?? (containerPx ? treemapLabel(item.name, w, h, false) : null);
+          // A tall narrow tile takes its name written downwards rather than none.
+          const label = horizontal ?? (containerPx ? treemapLabel(item.name, h, w, false) : null);
 
           return (
             <button
@@ -310,9 +312,9 @@ export function HoldingsTreemap({
               // Focus in the text colour: the blue ring fell to 1.2:1 on the strongest washes.
               className="absolute flex flex-col items-center justify-center overflow-hidden rounded-sm border border-border bg-card text-foreground focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground"
               style={{
-                left: `${x}%`,
+                left: `${(x / layoutWidth) * 100}%`,
                 top: y,
-                width: `${w}%`,
+                width: `${(w / layoutWidth) * 100}%`,
                 height: h,
                 // Only the background dims: financial labels keep full contrast.
                 // Inset, so the container's overflow-hidden cannot clip it.
@@ -355,13 +357,16 @@ export function HoldingsTreemap({
               {label?.lines.map((line) => (
                 <span
                   key={line}
-                  className="relative max-w-full whitespace-nowrap px-1 font-semibold leading-tight"
-                  style={{ fontSize: label.fontSize }}
+                  className="relative max-w-full whitespace-nowrap font-semibold leading-tight"
+                  style={{
+                    fontSize: label.fontSize,
+                    writingMode: horizontal ? undefined : "vertical-rl",
+                  }}
                 >
                   {line}
                 </span>
               ))}
-              {label && showValue && (
+              {labelWithValue && (
                 // Full foreground, not muted and not faded: on the strongest
                 // delta tints the muted tone is 1.9:1 and even foreground at
                 // 80% is 3.6:1. At 100% the worst tile is 4.65:1. Size and

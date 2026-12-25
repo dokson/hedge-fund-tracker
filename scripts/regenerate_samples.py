@@ -7,10 +7,11 @@ Outputs:
 
 Both samples are regenerated with the default provider/model from
 database/models.csv (Google Gemini) and include a `generated_at` ISO date
-for display in the UI.
+for display in the UI. An overloaded model fails the run instead of handing the
+request to the fallback model, whose weights rank stocks differently.
 
 Run locally with the project's .env loaded:
-    pipenv run python -X utf8 scripts/regenerate_samples.py
+    pipenv run python scripts/regenerate_samples.py
 """
 
 import json
@@ -18,6 +19,7 @@ import math
 import sys
 from datetime import date
 from pathlib import Path
+from typing import ClassVar
 
 from dotenv import load_dotenv
 
@@ -33,10 +35,17 @@ from app.ai.clients.google_client import GoogleAIClient  # noqa: E402
 from app.database import get_last_quarter, get_most_recent_quarter  # noqa: E402
 
 RANKING_TOP_N = 10
-MODEL_ID = GoogleAIClient.DEFAULT_MODEL
 
 SAMPLE_RANKING_PATH = ROOT / "app/frontend/src/data/sampleRanking.json"
 SAMPLE_DD_PATH = ROOT / "app/frontend/src/data/sampleDueDiligence.json"
+
+
+class SampleClient(GoogleAIClient):
+    """
+    The default Gemini model with no fallback: a published sample names one model's work.
+    """
+
+    FALLBACK_MODEL: ClassVar[str] = str(GoogleAIClient.DEFAULT_MODEL)
 
 
 def _coerce(value):
@@ -59,7 +68,7 @@ def regenerate_ranking() -> None:
     """
     quarter = get_last_quarter()
     print(f"\n=== Regenerating ranking sample for {quarter} ===")
-    agent = AnalystAgent(quarter, ai_client=GoogleAIClient(model=MODEL_ID))
+    agent = AnalystAgent(quarter, ai_client=SampleClient())
     df = agent.generate_scored_list(RANKING_TOP_N)
     if df.empty:
         raise RuntimeError("Empty ranking result; aborting.")
@@ -105,7 +114,7 @@ def regenerate_due_diligence(ticker: str) -> None:
     """
     quarter = get_most_recent_quarter(ticker) or get_last_quarter()
     print(f"\n=== Regenerating due-diligence sample for {ticker} ({quarter}) ===")
-    agent = AnalystAgent(quarter, ai_client=GoogleAIClient(model=MODEL_ID))
+    agent = AnalystAgent(quarter, ai_client=SampleClient())
     analysis = agent.run_stock_due_diligence(ticker)
     if not analysis:
         raise RuntimeError(f"No analysis produced for {ticker}.")

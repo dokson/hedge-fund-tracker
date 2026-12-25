@@ -1,6 +1,5 @@
 CUSIP,Ticker,Company,Shares,Delta_Shares,Value,Delta_Value,Delta,Portfolio%
 088606108,BHP,Bhp Group Ltd.Spon Adr (bhp),53029,53029,3.2M,3.2M,NEW,0.64%
-F92124100,TTE,TotalEnergies SE ADR (tte),91480,8141,5.98M,532.6K,+9.8%,1.2%
 464288638,IGIB,iShares 5-10Y Inv Gr Corp (igi,4650,4650,250.55K,250.55K,NEW,0.05%
 101137107,BSX,Boston Scientific Corp (bsx),2457,2457,234.28K,234.27K,NEW,0.05%
 697900108,PAAS,Pan American Silver Corp (paas,4500,4500,233.15K,233.15K,NEW,0.05%
@@ -30,6 +29,7 @@ F92124100,TTE,TotalEnergies SE ADR (tte),91480,8141,5.98M,532.6K,+9.8%,1.2%
 88160R101,TSLA,Tesla Inc (tsla),1011,30,454.67K,13.49K,+3.1%,0.09%
 11135F101,AVGO,Broadcom Ltd (avgo),1777,28,615.02K,9.69K,+1.6%,0.12%
 988498101,YUM,YUM! Brands (yum),3287,64,497.26K,9.68K,+2%,0.1%
+F92124100,TTE,TotalEnergies SE ADR (tte),91480,141,5.98M,9.22K,+0.2%,1.2%
 606822104,MUFG,Mitsubishi UFJ ADR (mufg),351348,431,5.57M,6.84K,+0.1%,1.1%
 56585A102,MPC,Marathon Petroleum,1853,34,301.35K,5.53K,+1.9%,0.06%
 458140100,INTC,Intel Corp (intc),6556,143,241.92K,5.28K,+2.2%,0.05%
@@ -118,4 +118,4 @@ G7709Q104,RPRX,Royalty Pharma PLC (rprx ),0,-6450,0,-227.56K,CLOSE,0%
 46138K103,FXE,Currency Shares Euro Tr (fxe),0,-10881,0,-1.18M,CLOSE,0%
 03831W108,APP,AppLovin Corp - Cl A (app),263330,-4360,177.44M,-2.94M,-1.6%,35.4%
 37940X102,GPN,Global Pymts (gpn),0,-40356,0,-3.35M,CLOSE,0%
-Total,,,,,500.85M,-2.95M,-0.6%,100%
+Total,,,,,500.85M,-3.48M,-0.7%,100%

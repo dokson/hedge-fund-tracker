@@ -9,6 +9,7 @@ import pandas as pd
 from app.analysis.splits import (
     _paced,
     detect_splits,
+    factors_across_cusip_changes,
     factors_between,
     rebuild_split_registry,
     splits_for_transition,
@@ -279,6 +280,138 @@ class TestSplitsForTransition(unittest.TestCase):
         splits_for_transition(self._positions(ratio=1.05, price_ratio=1.0), "2026Q2", provider)
 
         self.assertEqual(looked_up, [])
+
+
+class TestFactorsAcrossCusipChanges(unittest.TestCase):
+    """
+    A position that moved to another CUSIP: which factor puts both share counts on one basis.
+    """
+
+    def _changes(self, ratios, price_ratio):
+        """
+        Builds holders whose position moved to CUSIP NEW000001 with the given share ratios.
+        """
+        return pd.DataFrame(
+            [
+                _position(f"Fund{i}", "NEW000001", 1000 * ratio, 100.0 * price_ratio, 1000, 100.0)
+                | {"Ticker": "SPLT"}
+                for i, ratio in enumerate(ratios)
+            ]
+        )
+
+    def test_factor_by_evidence(self):
+        """
+        Each case is a CUSIP change seen in the 13Fs; None leaves the comparison on values.
+        """
+        day = date(2026, 6, 24)
+        # name: (share ratios, filed price ratio, provider splits, market price ratio, factor)
+        cases = {
+            "DD, reverse split": ([0.519, 0.333, 0.054, 0.271], 2.96, [(day, 1 / 3)], None, 1 / 3),
+            "AZN, two of four holders bought": (
+                [1.089, 0.486, 0.951, 0.451],
+                2.145,
+                [(day, 0.5)],
+                None,
+                0.5,
+            ),
+            "HON, reverse split on a spin-off's day": (
+                [0.4995, 0.4989, 0.4984, 0.8, 0.709],
+                0.991,
+                [(day, 0.9535)],
+                None,
+                0.5,
+            ),
+            "spin-off alone": ([1.0, 1.0, 1.3], 0.42, [(day, 2.39)], None, None),
+            "KEEL, the price tripled": ([1.34, 0.585, 1.0, 1.148], 2.94, [], 2.9, 1.0),
+            "split before the quarter, price tripled": (
+                [1.0, 1.1],
+                2.94,
+                [(date(2025, 1, 2), 0.1)],
+                2.9,
+                1.0,
+            ),
+            "merger at a ratio": ([0.603, 0.363], 1.417, [], 0.854, None),
+            "stock the market no longer quotes": ([0.04, 0.03], 26.0, [], None, None),
+            "reverse split the provider missed": ([0.1, 0.12], 11.0, [], 11.0, None),
+            "ordinary quarter": ([1.0, 1.05], 1.19, [], 1.19, None),
+            "failed lookup, holders agree": ([0.1, 0.1, 0.1], 10.5, None, None, 0.1),
+            "failed lookup, one holder": ([0.1], 10.5, None, None, None),
+        }
+        for name, (ratios, price_ratio, splits, market, factor) in cases.items():
+            with self.subTest(name):
+                rows = factors_across_cusip_changes(
+                    self._changes(ratios, price_ratio),
+                    "2026Q2",
+                    lambda _ticker, splits=splits: splits,
+                    lambda _ticker, _start, _end, market=market: market,
+                )
+                self.assertEqual(
+                    [(row["CUSIP"], row["Factor"]) for row in rows],
+                    [] if factor is None else [("NEW000001", factor)],
+                )
+
+
+class TestCusipChangePairing(unittest.TestCase):
+    """
+    Which positions of two quarters the scan reads as one security under a new CUSIP.
+    """
+
+    # Ticker T under CUSIP OLD, then NEW after a 1:5 reverse split; same for the other rows.
+    OLD, NEW, BOND = "TC1111108", "TC2222106", "TC3333AB3"
+
+    def _scan(self, previous, current):
+        """
+        Registry rows found between two quarters given as (fund, CUSIP, shares, price) rows.
+        """
+        frames = {
+            quarter: pd.DataFrame(
+                [
+                    {"Fund": f, "CUSIP": c, "Ticker": "SPLT", "Shares": s, "Value": s * p}
+                    for f, c, s, p in rows
+                ]
+            )
+            for quarter, rows in (("2026Q1", previous), ("2026Q2", current))
+        }
+        with (
+            patch("app.analysis.splits.PROVIDER_PACING_SECONDS", 0),
+            patch("app.analysis.splits.get_all_quarters", return_value=list(frames)),
+            patch("app.analysis.splits._quarter_positions", frames.__getitem__),
+        ):
+            rows, _ = rebuild_split_registry(
+                provider=lambda _ticker: [(date(2026, 5, 8), 0.2)],
+                price_move=lambda *_: None,
+                funds=["Alpha"],
+            )
+        return [(row["CUSIP"], row["Factor"]) for row in rows]
+
+    def test_pairs_only_an_unambiguous_equity_change(self):
+        """
+        The factor goes under the new CUSIP; a bond, two candidates or a CUSIP already in use do not pair.
+        """
+        old, new, bond = self.OLD, self.NEW, self.BOND
+        cases = {
+            "changed": ([("Alpha", old, 1000, 10)], [("Alpha", new, 200, 50)], [(new, 0.2)]),
+            "closed row kept on file": (
+                [("Alpha", old, 1000, 10)],
+                [("Alpha", new, 200, 50), ("Alpha", old, 0, 0)],
+                [(new, 0.2)],
+            ),
+            "bond": ([("Alpha", bond, 1000, 10)], [("Alpha", new, 200, 50)], []),
+            "two candidates": (
+                [("Alpha", old, 1000, 10), ("Alpha", "TC4444105", 1000, 10)],
+                [("Alpha", new, 200, 50)],
+                [],
+            ),
+            "different funds": ([("Beta", old, 1000, 10)], [("Alpha", new, 200, 50)], []),
+            "late update of a CUSIP others already filed": (
+                [("Alpha", old, 1000, 10), ("Beta", new, 200, 50)],
+                [("Alpha", new, 200, 50), ("Beta", new, 200, 50)],
+                [],
+            ),
+        }
+        for name, (previous, current, expected) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self._scan(previous, current), expected)
 
 
 class TestProviderPacing(unittest.TestCase):

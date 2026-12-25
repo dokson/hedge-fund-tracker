@@ -12,13 +12,17 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from app.api.common import _df_to_json_safe_records, _require_quarter, enforce_api_rate_limit
+from app.api.common import (
+    _df_to_json_safe_records,
+    _require_quarter,
+    _require_ticker,
+    enforce_api_rate_limit,
+)
 from app.api.paths import DATABASE_DIR, _safe_db_path
 from app.auth.dependencies import require_local_or_superuser
-from app.database import STOCKS_FILE
+from app.database import EXCLUDED_HEDGE_FUNDS_FILE, HEDGE_FUNDS_FILE, MODELS_FILE
 from app.database.locks import file_lock
 from app.database.quarters import last_usable_quarter
-from app.database.stocks import stocks_lock
 from app.patterns import QUARTER_RE
 from app.utils.pd import atomic_write_text
 
@@ -27,6 +31,10 @@ router = APIRouter(tags=["data"])
 # Applied per route: the raw file reads below feed the frontend's per-fund CSV
 # fan-out (hundreds of files per view), so only they stay outside the API limit.
 _api_rate_limited = [Depends(enforce_api_rate_limit)]
+
+# The files the settings pages edit. database/ is also a Python package the server imports, so
+# an upload that could name any file there would run code.
+_WRITABLE_FILES = frozenset({MODELS_FILE, HEDGE_FUNDS_FILE, EXCLUDED_HEDGE_FUNDS_FILE})
 
 # Upper bound for a single database-file upload (the largest CSVs are well under this).
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -60,22 +68,21 @@ def get_database_file(filepath: str) -> Response:
 )
 async def put_database_file(filepath: str, request: Request) -> dict[str, bool]:
     """
-    Overwrite a database file with the raw request body.
+    Overwrite one of the user-editable database files with the raw request body.
 
     Args:
-        filepath: Path relative to the database root.
+        filepath: One of ``_WRITABLE_FILES``.
         request: The incoming request whose body is written verbatim.
 
     Returns:
         ``{"ok": True}`` on success.
 
     Raises:
-        HTTPException: 400 on unsafe path, directory target, or non-UTF-8 content;
-            413 on oversized body.
+        HTTPException: 403 on any other file, 400 on non-UTF-8 content, 413 on oversized body.
     """
+    if filepath not in _WRITABLE_FILES:
+        raise HTTPException(status_code=403, detail="File is not writable over HTTP")
     file_path = _safe_db_path(filepath)
-    if file_path.is_dir():
-        raise HTTPException(status_code=400, detail="Path is a directory")
 
     # Reject oversized uploads via Content-Length *before* buffering the body into
     # memory; the post-read check is the fallback for missing/chunked length headers.
@@ -93,15 +100,10 @@ async def put_database_file(filepath: str, request: Request) -> dict[str, bool]:
 
     def _write() -> None:
         """
-        Write the body atomically under the file's lock (the stocks lock for stocks.csv).
+        Write the body atomically under the file's lock.
         """
-        file_path.parent.mkdir(parents=True, exist_ok=True)
-        if file_path == DATABASE_DIR.resolve() / STOCKS_FILE:
-            with stocks_lock():
-                atomic_write_text(file_path, text)
-        else:
-            with file_lock(file_path):
-                atomic_write_text(file_path, text)
+        with file_lock(file_path):
+            atomic_write_text(file_path, text)
 
     await run_in_threadpool(_write)
     return {"ok": True}
@@ -200,11 +202,9 @@ def stock_price_history(ticker: str, range: str = "5y") -> dict[str, object]:
         ``{"ticker", "range", "points": [{"date", "close"}, ...]}``.
 
     Raises:
-        HTTPException: 400 on invalid ticker or unsupported range.
+        HTTPException: 422 on invalid ticker, 400 on unsupported range.
     """
-    sanitized = ticker.strip().upper()
-    if not sanitized or len(sanitized) > 16 or not all(c.isalnum() or c in ".-" for c in sanitized):
-        raise HTTPException(status_code=400, detail="Invalid ticker")
+    sanitized = _require_ticker(ticker.strip())
 
     allowed_ranges = {"ytd", "1y", "2y", "3y", "5y", "10y", "max"}
     if range not in allowed_ranges:

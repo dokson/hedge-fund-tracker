@@ -22,7 +22,7 @@ class TestYFinance(unittest.TestCase):
         ticker = YFinance.get_ticker("037833100")
         self.assertEqual(ticker, "AAPL")
         mock_get.assert_called_once_with(
-            "https://query1.finance.yahoo.com/v1/finance/search?q=037833100"
+            "https://query1.finance.yahoo.com/v1/finance/search", params={"q": "037833100"}
         )
 
     @patch("app.stocks.libraries.yfinance.yf.Ticker")

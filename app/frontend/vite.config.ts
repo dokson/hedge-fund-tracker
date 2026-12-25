@@ -388,7 +388,8 @@ export default defineConfig(({ mode }) => ({
     __APP_VERSION__: JSON.stringify(APP_VERSION),
   },
   server: {
-    host: "::",
+    // Loopback only: the proxy below reaches the backend's login-less operator endpoints.
+    host: "localhost",
     port: 8080,
     hmr: { overlay: false },
     // Proxy backend routes to the FastAPI process. Run `pipenv run app` on 8000

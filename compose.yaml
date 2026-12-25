@@ -6,7 +6,8 @@ services:
     image: hedge-fund-tracker:local
     restart: unless-stopped
     ports:
-      - "${HOST_PORT:-8000}:8000"
+      # Loopback only: without COOKIE_SECURE the operator endpoints need no login.
+      - "127.0.0.1:${HOST_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy

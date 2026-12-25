@@ -62,6 +62,15 @@ repos:
         pass_filenames: false
         files: ^(\.agents/|\.claude/|\.codex/|\.gemini/|\.cursor/|\.github/skills/|scripts/sync_agent_configs\.py$)
 
+  # Incomplete validation, caught before CodeQL reports it on master.
+  - repo: local
+    hooks:
+      - id: no-url-substring-check
+        name: compare the parsed hostname, not a URL substring
+        language: pygrep
+        types_or: [python, ts, tsx]
+        entry: '["''][a-z0-9.-]+\.(com|org|net|gov|io)["''] (not )?in |\.includes\(["''][a-z0-9.-]+\.(com|org|net|gov|io)["'']\)'
+
   # NOTE: oxlint + tsc are NOT in pre-commit by design.
   # They require `cd app/frontend && npx ...`, which doesn't run cross-platform
   # via pre-commit's hook system (bash unavailable on Windows native).

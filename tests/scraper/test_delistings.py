@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import urlparse
 
 from curl_cffi.requests.exceptions import RequestException
 
@@ -120,9 +121,10 @@ class TestDelistedStocks(unittest.TestCase):
         """
         The exchange directory or the FINRA daily file a URL names; one download always drops.
         """
-        if "finra" in url and url.endswith(f"{date.today() - timedelta(days=1):%Y%m%d}.txt"):
+        is_otc = urlparse(url).hostname == "cdn.finra.org"
+        if is_otc and url.endswith(f"{date.today() - timedelta(days=1):%Y%m%d}.txt"):
             raise RequestException("Connection was reset")
-        text = self.otc if "finra" in url else self.files[Path(url).stem]
+        text = self.otc if is_otc else self.files[Path(url).stem]
         return SimpleNamespace(ok=text is not None, text=text)
 
     def _tradingview(self, _url, **_kwargs):

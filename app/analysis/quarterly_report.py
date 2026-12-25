@@ -9,18 +9,38 @@ from app.utils.strings import format_percentage, format_value
 
 logger = get_logger(__name__)
 
+# A price per share inside this range is an ordinary quarter, so the share basis did not change.
+# Wider on the way down: reverse splits change the CUSIP, forward splits do not.
+SAME_BASIS_PRICE_RATIO = (0.6, 1.4)
 
-def _link_cusip_changes(df_comparison: pd.DataFrame) -> pd.DataFrame:
+
+def _is_same_share_basis(position: pd.Series) -> bool:
+    """
+    True when the share counts of a position filed under two CUSIPs can be compared: they are
+    equal, or the price per share moved no more than in an ordinary quarter.
+    """
+    if position["Shares"] == position["Shares_previous"]:
+        return True
+    price = position["Value"] / position["Shares"]
+    price_previous = position["Value_previous"] / position["Shares_previous"]
+    low, high = SAME_BASIS_PRICE_RATIO
+    return low < price / price_previous < high
+
+
+def _link_cusip_changes(
+    df_comparison: pd.DataFrame, split_factors: dict[str, float]
+) -> pd.DataFrame:
     """
     Collapses NEW/CLOSE row pairs resolving to the same ticker into a single
     continuing position, so a CUSIP change between quarters (reorganization,
     reverse split, merger) is not reported as a closed position plus a new one.
     Only unambiguous 1:1 pairs of equity-style CUSIPs are linked (a debt CUSIP
     resolving to the issuer's ticker is a different instrument, not a CUSIP
-    change); linked rows are flagged via 'CUSIP_Changed' and keep the recent
-    CUSIP.
+    change); linked rows keep the recent CUSIP. A split registered under either
+    CUSIP restates the previous shares; without one, a row whose two share
+    counts are not on the same basis is flagged via 'Basis_Changed'.
     """
-    df_comparison["CUSIP_Changed"] = False
+    df_comparison["Basis_Changed"] = False
 
     equity_mask = df_comparison["CUSIP"].map(is_equity_cusip)
     new_mask = (
@@ -48,7 +68,16 @@ def _link_cusip_changes(df_comparison: pd.DataFrame) -> pd.DataFrame:
         new_row, close_row = new_rows[0], close_rows[0]
         carried = ["Shares_previous", "Value_previous"]
         df_comparison.loc[new_row, carried] = df_comparison.loc[close_row, carried].to_numpy()
-        df_comparison.at[new_row, "CUSIP_Changed"] = True
+        # The closed row already carries a factor registered under its own CUSIP.
+        if df_comparison.at[close_row, "CUSIP"] not in split_factors:
+            factor = split_factors.get(str(df_comparison.at[new_row, "CUSIP"]))
+            if factor is None:
+                df_comparison.at[new_row, "Basis_Changed"] = not _is_same_share_basis(
+                    df_comparison.loc[new_row]
+                )
+            else:
+                restated = df_comparison.loc[[new_row], "Shares_previous"] * factor
+                df_comparison.loc[[new_row], "Shares_previous"] = restated.round().astype("int64")
         rows_to_drop.append(close_row)
         logger.info(
             "Linked CUSIP change for %s: %s → %s",
@@ -103,7 +132,7 @@ def generate_comparison(
     )
 
     df_comparison = TickerResolver.resolve_ticker(df_comparison)
-    df_comparison = _link_cusip_changes(df_comparison)
+    df_comparison = _link_cusip_changes(df_comparison, split_factors or {})
 
     df_comparison["Price_per_Share"] = coalesce(
         df_comparison["Value"] / df_comparison["Shares"],
@@ -112,15 +141,15 @@ def generate_comparison(
     df_comparison["Delta_Shares"] = df_comparison["Shares"] - df_comparison["Shares_previous"]
     df_comparison["Delta_Value"] = df_comparison["Delta_Shares"] * df_comparison["Price_per_Share"]
 
-    # A CUSIP change makes counts incomparable; express the value change in recent shares.
-    linked = df_comparison["CUSIP_Changed"]
-    if linked.any():
+    # Counts on two bases do not compare; express the value change in recent shares.
+    rebased = df_comparison["Basis_Changed"]
+    if rebased.any():
         delta_value = (
-            df_comparison.loc[linked, "Value"] - df_comparison.loc[linked, "Value_previous"]
+            df_comparison.loc[rebased, "Value"] - df_comparison.loc[rebased, "Value_previous"]
         )
-        df_comparison.loc[linked, "Delta_Value"] = delta_value
-        df_comparison.loc[linked, "Delta_Shares"] = (
-            (delta_value / df_comparison.loc[linked, "Price_per_Share"]).round().astype("int64")
+        df_comparison.loc[rebased, "Delta_Value"] = delta_value
+        df_comparison.loc[rebased, "Delta_Shares"] = (
+            (delta_value / df_comparison.loc[rebased, "Price_per_Share"]).round().astype("int64")
         )
 
     total_portfolio_value = df_comparison["Value"].sum()
@@ -135,11 +164,11 @@ def generate_comparison(
 
     df_comparison = df_comparison.sort_values(by=["Delta_Value", "Value"], ascending=[False, False])
     df_comparison["Delta"] = [
-        format_percentage(change / previous * 100, True) if linked else delta_label(shares, delta)
-        for shares, delta, linked, change, previous in zip(
+        format_percentage(change / previous * 100, True) if rebased else delta_label(shares, delta)
+        for shares, delta, rebased, change, previous in zip(
             df_comparison["Shares"],
             df_comparison["Delta_Shares"],
-            df_comparison["CUSIP_Changed"],
+            df_comparison["Basis_Changed"],
             df_comparison["Delta_Value"],
             df_comparison["Value_previous"],
             strict=True,

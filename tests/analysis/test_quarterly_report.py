@@ -240,6 +240,52 @@ class TestCusipChangeLinking(unittest.TestCase):
             with self.subTest(row="total", column=column):
                 self.assertEqual(df_output.loc[total_idx, column], expected)
 
+    def test_cusip_change_on_the_same_share_basis_compares_share_counts(self, mock_resolve_ticker):
+        """
+        A redomicile or a late CUSIP update leaves the share count comparable: a price move
+        must not read as a trade. Only an unexplained price jump falls back to values.
+        """
+
+        def resolve_ticker(df):
+            df["Ticker"] = "ACME"
+            return df
+
+        mock_resolve_ticker.side_effect = resolve_ticker
+
+        old, new = "TC1111108", "TC2222106"
+        # name: (shares before, value before, shares, value, factors, delta shares, delta)
+        cases = {
+            "held while the price rose": (1000, 10000, 1000, 11900, None, 0, "NO CHANGE"),
+            "held while the price tripled": (1000, 10000, 1000, 29400, None, 0, "NO CHANGE"),
+            "bought while the price fell": (1000, 10000, 1200, 9600, None, 200, "+20%"),
+            "split registered on the new CUSIP": (1000, 10000, 150, 13500, {new: 0.1}, 50, "+50%"),
+            "split registered on the old CUSIP": (1000, 10000, 150, 13500, {old: 0.1}, 50, "+50%"),
+            "one split registered on both": (
+                1000,
+                10000,
+                100,
+                9000,
+                {old: 0.1, new: 0.1},
+                0,
+                "NO CHANGE",
+            ),
+            "unregistered reverse split": (1000, 10000, 100, 11000, None, 9, "+10%"),
+        }
+        for name, (shares_0, value_0, shares, value, factors, delta_shares, delta) in cases.items():
+            with self.subTest(name):
+                df_output = generate_comparison(
+                    pd.DataFrame(
+                        [{"CUSIP": new, "Company": "Acme", "Shares": shares, "Value": value}]
+                    ),
+                    pd.DataFrame(
+                        [{"CUSIP": old, "Company": "Acme", "Shares": shares_0, "Value": value_0}]
+                    ),
+                    factors,
+                )
+                self.assertEqual(len(df_output), 2)
+                self.assertEqual(df_output.loc[0, "Delta_Shares"], delta_shares)
+                self.assertEqual(df_output.loc[0, "Delta"], delta)
+
     def test_ambiguous_ticker_pairs_are_not_linked(self, mock_resolve_ticker):
         """
         When more than one NEW (or CLOSE) candidate resolves to the same

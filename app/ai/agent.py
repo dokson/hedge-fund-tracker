@@ -313,10 +313,9 @@ class AnalystAgent:
                 "ticker": ticker,
                 "company": suggestions_df[suggestions_df["Ticker"] == ticker]["Company"].iloc[0],
                 "industry": autonomous_scores[ticker]["Industry"],
-                "filing_date": self.filing_date,
-                "filing_price": autonomous_scores[ticker]["Filing_Price"],
+                "quarter_end_price": autonomous_scores[ticker]["Filing_Price"],
                 "current_price": autonomous_scores[ticker]["Current_Price"],
-                "price_change_since_filing": autonomous_scores[ticker]["Pct_Change"],
+                "price_change_since_quarter_end": autonomous_scores[ticker]["Pct_Change"],
             }
             for ticker in tickers
         ]
@@ -413,8 +412,8 @@ class AnalystAgent:
         self._validate_due_diligence(parsed_data, ticker)
 
         parsed_data["current_price"] = stock_data["current_price"]
-        parsed_data["filing_date_price"] = stock_data["filing_date_price"]
-        parsed_data["price_delta_percentage"] = stock_data["price_delta_percentage"]
+        parsed_data["filing_date_price"] = stock_data["quarter_end_price"]
+        parsed_data["price_delta_percentage"] = stock_data["price_change_since_quarter_end"]
 
         return parsed_data
 
@@ -463,7 +462,9 @@ class AnalystAgent:
         total_delta_value = stock_df["Delta_Value"].sum()
         previous_total_value = total_value - total_delta_value
         delta_pct = (
-            total_delta_value / previous_total_value * 100 if previous_total_value != 0 else 0
+            f"{total_delta_value / previous_total_value * 100:+.2f}%"
+            if previous_total_value != 0
+            else "N/A"
         )
 
         # Get summary metrics for this ticker
@@ -476,17 +477,17 @@ class AnalystAgent:
         return {
             "ticker": ticker,
             "company": stock_df["Company"].iloc[0],
-            "filing_date": self.filing_date,
+            "quarter_end": self.filing_date,
             "current_date": date.today().isoformat(),
-            "filing_date_price": f"${filing_date_price:,.2f}" if filing_date_price else "N/A",
+            "quarter_end_price": f"${filing_date_price:,.2f}" if filing_date_price else "N/A",
             "current_price": f"${current_price:,.2f}",
-            "price_delta_percentage": f"{price_delta_pct:+.2f}%"
+            "price_change_since_quarter_end": f"{price_delta_pct:+.2f}%"
             if price_delta_pct is not None
             else "N/A",
             "institutional_activity": {
                 "total_value_held": f"${total_value:,.0f}",
                 "net_change_in_value": f"${total_delta_value:,.0f}",
-                "delta_percentage": f"{delta_pct:+.2f}%",
+                "delta_percentage": delta_pct,
                 "buyers": int((stock_df["Delta_Value"] > 0).sum()),
                 "sellers": int((stock_df["Delta_Value"] < 0).sum()),
                 "new_positions": int((stock_df["Delta"].str.startswith("NEW")).sum()),

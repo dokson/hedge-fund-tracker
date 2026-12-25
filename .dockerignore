@@ -23,9 +23,9 @@ app/frontend/dist
 npm-debug.log
 
 # Secrets (.env is bind-mounted at runtime)
-.env
-.env.*
-!.env.example
+**/.env
+**/.env.*
+!**/.env.example
 
 __llmcache__
 __reports__

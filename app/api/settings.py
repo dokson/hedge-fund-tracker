@@ -78,8 +78,8 @@ async def put_env(request: Request) -> dict[str, bool]:
 
     Raises:
         HTTPException: 422 if the body isn't a flat object of managed env names
-            to string values, or if any value contains a newline (which would
-            inject extra `.env` lines).
+            to string values, or if any value holds a control or line-separator
+            character (which would inject extra `.env` lines).
     """
     data = await _json_object(request)
 
@@ -91,8 +91,10 @@ async def put_env(request: Request) -> dict[str, bool]:
             raise HTTPException(status_code=422, detail=f"{key!r} is not settable over HTTP")
         if not isinstance(value, str):
             raise HTTPException(status_code=422, detail=f"Value for {key!r} must be a string")
-        if "\n" in value or "\r" in value:
-            raise HTTPException(status_code=422, detail=f"Value for {key!r} contains a newline")
+        if not value.isprintable():
+            raise HTTPException(
+                status_code=422, detail=f"Value for {key!r} contains a non-printable character"
+            )
         updates[key] = value
 
     with _ENV_LOCK:

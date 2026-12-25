@@ -49,6 +49,41 @@ describe("HoldingsTreemap", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
+  // Laid out in percent on a wide panel, thirty positions came out as strips with no ticker.
+  it("prints every ticker of a thirty-stock book on a wide panel, whatever order it comes in", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          this.callback(
+            [{ target, contentRect: { width: 750, height: 300 } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver,
+          );
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    const book = Array.from({ length: 30 }, (_, i) => ({
+      name: `TK${String(i).padStart(2, "0")}`,
+      company: `Company ${i}`,
+      value: 1 + ((i * 7) % 30) / 3,
+      deltaPct: 0,
+      delta: "NO CHANGE",
+    }));
+    render(
+      <HoldingsTreemap
+        data={book}
+        height={300}
+        displayMode="pct"
+        onClickTicker={vi.fn<(ticker: string) => void>()}
+      />,
+    );
+    const blank = screen.getAllByRole("button").filter((tile) => tile.textContent === "");
+    expect(blank).toEqual([]);
+  });
+
   it("shows the complete company name and monetary value on focus, then closes on blur", () => {
     render(
       <HoldingsTreemap

@@ -22,11 +22,15 @@ describe("treemapLabel", () => {
     expect(treemapLabel("SUPERCALIFRAGILISTIC", 50, 80, false)).toBeNull();
   });
 
-  it("requires a readable minimum tile size", () => {
-    expect(treemapLabel("A", 43, 70, false)).toBeNull();
-    expect(treemapLabel("A", 44, 23, false)).toBeNull();
-    expect(treemapLabel("A", 44, 24, false)?.lines).toEqual(["A"]);
-    expect(treemapLabel("A", 44, 39, true)).toBeNull();
-    expect(treemapLabel("A", 44, 40, true)?.lines).toEqual(["A"]);
+  it("shrinks a ticker into a small tile, and drops it only below 7px", () => {
+    expect(treemapLabel("NVDA", 26, 70, false)?.lines).toEqual(["NVDA"]);
+    expect(treemapLabel("NVDA", 25, 70, false)).toBeNull();
+    expect(treemapLabel("NVDA", 80, 11, false)?.lines).toEqual(["NVDA"]);
+    expect(treemapLabel("NVDA", 80, 10, false)).toBeNull();
+  });
+
+  it("gives wide letters more room than narrow ones", () => {
+    const [wide, narrow] = ["WMWM", "ILIL"].map((t) => treemapLabel(t, 40, 40, false)?.fontSize);
+    expect(wide).toBeLessThan(narrow ?? 0);
   });
 });

@@ -100,7 +100,12 @@ class TestEnvEndpoints(unittest.TestCase):
         A non-object body, invalid key or newline injection must not create an env file.
         """
         with patch("app.api.settings.ENV_FILE", self.env):
-            for body in (["A=1"], {"bad key!": "x"}, {"GROQ_API_KEY": "1\nINJECTED=2"}):
+            for body in (
+                ["A=1"],
+                {"bad key!": "x"},
+                {"GROQ_API_KEY": "1\nINJECTED=2"},
+                {"GROQ_API_KEY": "1\u2028INJECTED=2"},
+            ):
                 with self.subTest(body=body):
                     resp = client.put("/api/settings/env", json=body)
                     self.assertEqual(resp.status_code, 422)

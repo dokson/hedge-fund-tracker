@@ -15,26 +15,23 @@ import {
   type MouseHandlerDataParam,
   type TooltipContentProps,
 } from "recharts";
-import { Loader2, TrendingUp, TrendingDown, Activity, BarChart3 } from "lucide-react";
+import { Loader2, TrendingUp, TrendingDown } from "lucide-react";
 import { announce } from "@/lib/announce";
 import { API_BASE } from "@/lib/config";
 import { GRID, NEGATIVE, NEUTRAL, POSITIVE, chartAnimationActive } from "@/lib/seriesColors";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { PriceChartControls, type ChartMode, type RangeKey } from "@/components/PriceChartControls";
 import { Panel } from "@/components/ui/Panel";
 
-type RangeKey = "YTD" | "1Y" | "3Y" | "5Y" | "MAX";
-type ChartMode = "area" | "candles";
 type Candle = { date: string; open: number; high: number; low: number; close: number };
 type CandleWithRange = Candle & { range: [number, number] };
 
-const RANGE_INFO: Record<RangeKey, { label: string; period: string }> = {
-  YTD: { label: "YTD", period: "ytd" },
-  "1Y": { label: "1Y", period: "1y" },
-  "3Y": { label: "3Y", period: "3y" },
-  "5Y": { label: "5Y", period: "5y" },
-  MAX: { label: "Max", period: "max" },
+const RANGE_PERIOD: Record<RangeKey, string> = {
+  YTD: "ytd",
+  "1Y": "1y",
+  "3Y": "3y",
+  "5Y": "5y",
+  MAX: "max",
 };
-const RANGE_KEYS: readonly RangeKey[] = ["YTD", "1Y", "3Y", "5Y", "MAX"];
 
 const UP_COLOR = POSITIVE;
 const DOWN_COLOR = NEGATIVE;
@@ -121,7 +118,7 @@ type Selection = { start: Candle; end: Candle };
 export function StockPriceChart({ ticker }: { ticker: string }) {
   const [range, setRange] = useState<RangeKey>("5Y");
   const [mode, setMode] = useState<ChartMode>("candles");
-  const period = RANGE_INFO[range].period;
+  const period = RANGE_PERIOD[range];
   const [containerRef, size] = useElementSize();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -296,32 +293,12 @@ export function StockPriceChart({ ticker }: { ticker: string }) {
       title="Price history"
       headerClassName="flex-wrap"
       aside={
-        <div className="flex items-center gap-2">
-          <SegmentedControl
-            size="sm"
-            aria-label="Chart type"
-            value={mode}
-            onValueChange={(v) => setMode(v)}
-            options={[
-              {
-                value: "candles",
-                label: <BarChart3 className="h-3.5 w-3.5" />,
-                title: "Candlestick chart",
-              },
-              { value: "area", label: <Activity className="h-3.5 w-3.5" />, title: "Area chart" },
-            ]}
-          />
-          <SegmentedControl
-            size="sm"
-            aria-label="Time range"
-            value={range}
-            onValueChange={(v) => setRange(v)}
-            options={RANGE_KEYS.map((key) => ({
-              value: key,
-              label: <span className="tabular-nums">{RANGE_INFO[key].label}</span>,
-            }))}
-          />
-        </div>
+        <PriceChartControls
+          mode={mode}
+          onModeChange={setMode}
+          range={range}
+          onRangeChange={setRange}
+        />
       }
     >
       {/* The price line's height is held while it loads. */}

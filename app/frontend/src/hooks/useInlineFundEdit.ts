@@ -6,7 +6,7 @@ import type { HedgeFund } from "@/lib/dataService";
 export type FundDraft = Record<string, string>;
 
 /** Optional website URLs must be https. */
-export const isValidFundUrl = (url: string) => url.trim().startsWith("https://");
+export const isValidFundUrl = (url: string) => URL.parse(url.trim())?.protocol === "https:";
 
 export interface InlineFundEdit {
   editingCik: string | null;

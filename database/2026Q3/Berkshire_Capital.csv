@@ -6,16 +6,16 @@ M87915274,TSEM,Tower Semiconductor Ltd.,67420,67410,15.33M,15.33M,+674100%,4.8%
 69608A108,PLTR,"Palantir Technologies, Inc. Class A",72020,72010,13.47M,13.47M,+720100%,4.2%
 15101Q207,CLS,Celestica Inc.,37200,37190,13.45M,13.44M,+371900%,4.2%
 84615Q103,SPCX,Space Exploration Technologies Corp. Class A,87500,87490,13.2M,13.2M,+874900%,4.1%
-512807306,LRCX,Lam Research Corp.,60850,32925,19.99M,10.82M,+117.9%,6.2%
+512807306,LRCX,Lam Research Corp.,60850,39680,19.99M,13.04M,+187.4%,6.2%
 25402D102,DOCN,"DigitalOcean Holdings, Inc.",48920,48910,6.53M,6.52M,+489100%,2%
 04626A103,ALAB,"Astera Labs, Inc.",45870,12990,16.33M,4.62M,+39.5%,5.1%
 482480100,KLAC,KLA Corporation,51210,20550,9.98M,4.01M,+67%,3.1%
 00760J108,AEHR,"Aehr Test Systems, Inc.",154910,12270,15.43M,1.22M,+8.6%,4.8%
 46438F101,IBIT,ishares Bitcoin Trust,10,10,473,473,NEW,<.01%
-86800U302,SMCI,"Super Micro Computer, Inc.",10,10,411,411,NEW,<.01%
 98954M200,Z,"Zillow Group, Inc. Class C",10,10,271,271,NEW,<.01%
 77926Y880,NCLD,Roundhill Neocloud ETF,10,10,235,235,NEW,<.01%
 46438R105,ETHA,iShares Ethereum Trust,10,10,201,201,NEW,<.01%
+N07059210,ASML,ASML Holding N.V. ADR,10,0,18.12K,0,NO CHANGE,<.01%
 58733R102,MELI,"MercadoLibre, Inc. (Argentina)",10,0,17.29K,0,NO CHANGE,<.01%
 697435105,PANW,"Palo Alto Networks, Inc.",42,0,16.69K,0,NO CHANGE,<.01%
 609839105,MPWR,"Monolithic Power Systems, Inc.",10,0,13.47K,0,NO CHANGE,<.01%
@@ -83,6 +83,7 @@ G29183103,ETN,Eaton Corporation PLC,10,0,4.3K,0,NO CHANGE,<.01%
 861012102,STM,Stmicroelectronics Adr,10,0,534,0,NO CHANGE,<.01%
 46222L108,IONQ,"IonQ, Inc.",10,0,439,0,NO CHANGE,<.01%
 771049103,RBLX,Roblox Corporation Class A,10,0,424,0,NO CHANGE,<.01%
+86800U302,SMCI,"Super Micro Computer, Inc.",10,0,411,0,NO CHANGE,<.01%
 91332U101,U,"Unity Software, Inc.",10,0,409,0,NO CHANGE,<.01%
 Q4982L109,IREN,IREN Limited,10,0,409,0,NO CHANGE,<.01%
 02156V109,OKLO,Oklo Inc.,10,0,370,0,NO CHANGE,<.01%
@@ -99,12 +100,10 @@ Q4982L109,IREN,IREN Limited,10,0,409,0,NO CHANGE,<.01%
 77311W101,RKT,"Rocket Companies, Inc.",10,0,115,0,NO CHANGE,<.01%
 74766W108,QUBT,Quantum Computing Inc.,10,0,85,0,NO CHANGE,<.01%
 683712103,OPEN,"Opendoor Technologies, Inc.",10,0,24,0,NO CHANGE,<.01%
-86800U104,SMCI,"Super Micro Computer, Inc.",0,-10,0,-293,CLOSE,0%
 98954M101,ZG,"Zillow Group, Inc. Class C",0,-10,0,-315,CLOSE,0%
 172573107,CRCL,Circle Internet Group Inc.,0,-10,0,-626,CLOSE,0%
 74624M102,P,"Everpure, Inc.",0,-10,0,-788,CLOSE,0%
 21873S108,CRWV,"CoreWeave, Inc.",0,-10,0,-995,CLOSE,0%
-N07059210,ASML,ASML Holding N.V. ADR,10,-1,18.12K,-1.78K,-8.9%,<.01%
 22788C105,CRWD,"CrowdStrike Holdings, Inc. Class A",10,-30,2.65K,-7.94K,-75%,<.01%
 80004C200,SNDK,Sandisk Corp.,0,-10,0,-22.74K,CLOSE,0%
 57776J100,MXL,"MaxLinear, Inc.",71830,-1640,6.49M,-148.11K,-2.2%,2%
@@ -114,16 +113,16 @@ N97284108,NBIS,Nebius Group N.V.,69540,-32700,16.4M,-7.71M,-32%,5.1%
 031652100,AMKR,"Amkor Technology, Inc.",10,-161790,524,-8.48M,-100%,<.01%
 093712107,BE,Bloom Energy Corporation,59080,-32010,16.36M,-8.87M,-35.1%,5.1%
 874039100,TSM,Taiwan Semiconductor Manufacturing Company Ltd. ADR,57900,-20010,26.41M,-9.13M,-25.7%,8.2%
+773121108,RKLB,Rocket Lab Corporation,10,-136680,697,-9.53M,-100%,<.01%
 042068205,ARM,Arm Holdings plc,10,-38830,2.9K,-11.25M,-100%,<.01%
 880770102,TER,"Teradyne, Inc.",10,-28740,4.01K,-11.52M,-100%,<.01%
 82706C108,SIMO,Silicon Motion Technology Corporation,10,-44270,2.8K,-12.4M,-100%,<.01%
 G25457105,CRDO,Credo Technology Group Holding LTD,10,-69370,1.95K,-13.51M,-100%,<.01%
 219350105,GLW,Corning Inc. Glass Works,10,-88220,1.54K,-13.57M,-100%,<.01%
-773121108,RKLB,Rocket Lab Corporation,10,-199338,697,-13.89M,-100%,<.01%
 74743L100,Q,"Qnity Electronics, Inc.",0,-94760,0,-15.48M,CLOSE,0%
 038222105,AMAT,"Applied Materials, Inc.",10,-31110,5.11K,-15.91M,-100%,<.01%
 958102105,WDC,Western Digital Corp.,10,-36110,4.54K,-16.41M,-100%,<.01%
+G7997R103,STX,Segate Technology,10,-19580,9.22K,-18.06M,-99.9%,<.01%
 595112103,MU,"Micron Technology, Inc.",15690,-17100,16.71M,-18.21M,-52.2%,5.2%
-G7997R103,STX,Segate Technology,10,-20487,9.22K,-18.9M,-100%,<.01%
 007903107,AMD,"Advanced Micro Devices, Inc.",27110,-36540,16.58M,-22.35M,-57.4%,5.2%
-Total,,,,,321.29M,-76.25M,-16.5%,100%
+Total,,,,,321.29M,-68.83M,-14.9%,100%

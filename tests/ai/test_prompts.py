@@ -29,7 +29,7 @@ class TestQuantitativeScoresPrompt(unittest.TestCase):
     def setUp(self):
         self.prompt = quantitative_scores_prompt("AAPL:\n  ticker: AAPL", "2023-12-31")
 
-    def test_interpolates_the_context_and_filing_date(self):
+    def test_interpolates_the_context_and_quarter_end(self):
         self.assertIn("AAPL:", self.prompt)
         self.assertIn("2023-12-31", self.prompt)
 

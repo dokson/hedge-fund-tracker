@@ -342,7 +342,7 @@ export default function AIRanking() {
           <div className="flex items-center gap-1 px-3 py-2 text-xs text-muted-foreground">
             <p>Scores out of 100. Higher is stronger, except risk.</p>
             <span className="inline-flex shrink-0 [&_button]:min-h-10 [&_button]:min-w-10">
-              <InfoTooltip text="Promise combines institutional signals with AI-selected weights. Growth measures price decline since filing, not a forecast. Momentum and low volatility rank historical prices. Risk is AI-estimated downside; lower is better. These scores are not the institutional Smart Score." />
+              <InfoTooltip text="Promise combines institutional signals with AI-selected weights. Growth measures price decline since the quarter end, not a forecast. Momentum and low volatility rank historical prices. Risk is AI-estimated downside; lower is better. These scores are not the institutional Smart Score." />
             </span>
           </div>
           <ResponsiveTable
@@ -376,12 +376,12 @@ export default function AIRanking() {
                     <ColumnHeader
                       label="Promise"
                       align="center"
-                      tooltip="Aggregate AI score (1–100) combining institutional metrics (holders, net buyers, conviction, flows) using AI-selected weights for the current market regime. Higher = stronger institutional thesis."
+                      tooltip="Aggregate AI score (1–100) combining institutional metrics (holders, net buyers, conviction, flows) using AI-selected weights. Higher = stronger institutional thesis."
                     />
                     <ColumnHeader
                       label="Growth"
                       align="center"
-                      tooltip="Contrarian upside potential (1–100), derived from price change since the filing date. HIGHER = price has dropped (more upside potential left). 100 = price down ≥40%; 55–65 = roughly flat; ≤10 = stock has run up ≥40% (less upside left)."
+                      tooltip="Contrarian upside potential (1–100), derived from price change since the quarter end. HIGHER = price has dropped (more upside potential left). 100 = price down ≥40%; 55–65 = roughly flat; ≤10 = stock has run up ≥40% (less upside left)."
                     />
                     <ColumnHeader
                       label="Momentum"

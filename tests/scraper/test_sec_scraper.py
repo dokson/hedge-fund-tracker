@@ -702,7 +702,9 @@ class TestCompleteNewHoldings(unittest.TestCase):
         listing = _submissions(
             ("0000000001-25-000001", "13F-HR", "2025-02-14", "2025-02-14T09:00:00Z")
         )
-        mock_get.side_effect = lambda url, **_: listing if "data.sec.gov" in url else None
+        mock_get.side_effect = lambda url, **_: (
+            listing if urlparse(url).hostname == "data.sec.gov" else None
+        )
         with self.subTest("document"), self.assertRaises(_FilingRequestError):
             complete_new_holdings("1", added)
 

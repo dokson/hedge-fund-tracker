@@ -10,12 +10,14 @@ split footgun in AGENTS.md for why that order matters.
 
 import time
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
 
+from app.analysis.quarterly_report import SAME_BASIS_PRICE_RATIO
 from app.database import get_all_quarters, load_quarterly_data
+from app.stocks.utils.identifiers import is_equity_cusip
 from app.utils.logger import get_logger, log_safe
 from app.utils.numbers import snap_to_simple_ratio
 from app.utils.pd import get_numeric_series
@@ -48,6 +50,12 @@ _CONFIRMATION_BAND = (0.8, 1.25)
 # A price this many times higher or lower than last quarter is worth a split lookup.
 _EXTREME_FACTOR = 3.0
 
+# How far the market's price move may sit from the filed one to be the same share basis.
+_MARKET_MOVE_TOLERANCE = 0.05
+
+# Days before a quarter end in which its last market price is looked for.
+_LAST_PRICE_DAYS = 7
+
 # Seconds between provider lookups. Yahoo throttles bulk sweeps and answers a
 # throttled sweep with empty data rather than an error.
 PROVIDER_PACING_SECONDS = 1.2
@@ -56,6 +64,9 @@ _REQUIRED_COLUMNS = ("CUSIP", "Shares", "Value", "Shares_previous", "Value_previ
 
 # Ex-dates and factors for a ticker, or None when the lookup itself failed.
 SplitProvider = Callable[[str], list[tuple[date, float]] | None]
+
+# Split-adjusted price of a ticker on the second day over the first, or None when unknown.
+PriceMove = Callable[[str, date, date], float | None]
 
 
 def _largest_agreeing_cluster(ratios: np.ndarray) -> np.ndarray:
@@ -69,10 +80,9 @@ def _largest_agreeing_cluster(ratios: np.ndarray) -> np.ndarray:
     return ratios[max(memberships, key=np.count_nonzero)]
 
 
-def _split_factor(holdings: pd.DataFrame) -> float | None:
+def _agreed_factor(holdings: pd.DataFrame) -> float | None:
     """
-    The split factor for one security across a quarter transition, or None when
-    the holders' share ratios do not agree or the price does not confirm them.
+    The simple share ratio enough holders of one security agree on, or None.
     """
     candidates = holdings[(holdings["ratio"] <= _DEADBAND[0]) | (holdings["ratio"] >= _DEADBAND[1])]
     if len(candidates) < MIN_AGREEING_HOLDERS:
@@ -82,9 +92,19 @@ def _split_factor(holdings: pd.DataFrame) -> float | None:
     if len(cluster) < MIN_AGREEING_HOLDERS:
         return None
 
-    factor = snap_to_simple_ratio(
+    return snap_to_simple_ratio(
         float(np.exp(np.log(cluster).mean())), tolerance=_AGREEMENT_TOLERANCE
     )
+
+
+def _split_factor(holdings: pd.DataFrame) -> float | None:
+    """
+    The split factor for one security across a quarter transition, or None when
+    the holders' share ratios do not agree or the price does not confirm them.
+    """
+    factor = _agreed_factor(holdings)
+    if factor is None:
+        return None
     true_move = _price_ratio(holdings) * factor
     if not _TRUE_MOVE_BAND[0] < true_move < _TRUE_MOVE_BAND[1]:
         return None
@@ -157,12 +177,18 @@ def _is_confirmed(holdings: pd.DataFrame, factor: float) -> bool:
     """
     if _DEADBAND[0] < factor < _DEADBAND[1]:
         return False
-    if factor < 1 / _EXTREME_FACTOR:
-        price = _price_ratio(holdings)
-        if abs(np.log(price * factor)) < abs(np.log(price)):
-            return True
+    if factor < 1 / _EXTREME_FACTOR and _price_rose_with(holdings, factor):
+        return True
     agreement = float(np.median(holdings["ratio"])) / factor
     return _CONFIRMATION_BAND[0] <= agreement <= _CONFIRMATION_BAND[1]
+
+
+def _price_rose_with(holdings: pd.DataFrame, factor: float) -> bool:
+    """
+    True when a reverse split of ``factor`` explains part of the filed price move.
+    """
+    price = _price_ratio(holdings)
+    return factor < 1 and abs(np.log(price * factor)) < abs(np.log(price))
 
 
 def _quarter_window(quarter: str) -> tuple[date, date]:
@@ -245,27 +271,144 @@ def splits_for_transition(
                 continue
             factor, effective, source = agreed, "", "agreement"
 
-        ratio = f"{factor:g}:1" if factor >= 1 else f"1:{1 / factor:g}"
-        logger.info(
-            "%s split on %s (%s) in %s, via %s",
-            log_safe(ratio),
-            log_safe(ticker or str(cusip)),
-            log_safe(str(cusip)),
-            log_safe(quarter),
-            log_safe(source),
-            emoji="🔀",
-        )
-        rows.append(
-            {
-                "Quarter": quarter,
-                "Date": effective,
-                "CUSIP": str(cusip),
-                "Ticker": ticker,
-                "Factor": factor,
-            }
-        )
+        rows.append(_registry_row(quarter, effective, str(cusip), ticker, factor, source))
 
     return rows
+
+
+def _registry_row(
+    quarter: str, effective: str, cusip: str, ticker: str, factor: float, source: str
+) -> dict[str, object]:
+    """
+    Logs one finding and returns it as a registry row.
+    """
+    ratio = f"{factor:g}:1" if factor >= 1 else f"1:{1 / factor:g}"
+    logger.info(
+        "%s split on %s (%s) in %s, via %s",
+        log_safe(ratio),
+        log_safe(ticker or cusip),
+        log_safe(cusip),
+        log_safe(quarter),
+        log_safe(source),
+        emoji="🔀",
+    )
+    return {
+        "Quarter": quarter,
+        "Date": effective,
+        "CUSIP": cusip,
+        "Ticker": ticker,
+        "Factor": factor,
+    }
+
+
+def _cusip_changes(current: pd.DataFrame, previous: pd.DataFrame) -> pd.DataFrame:
+    """
+    One row per (fund, security) whose position moved to another CUSIP: the only equity
+    position of the ticker the fund opened and the only one it closed, as the comparison
+    links them. A CUSIP some fund already filed last quarter is left out, because its
+    factor would restate that fund's position too.
+    """
+
+    def held(positions: pd.DataFrame) -> pd.DataFrame:
+        """
+        The equity positions with shares and a ticker.
+        """
+        return positions[
+            (positions["Shares"] > 0)
+            & positions["Ticker"].fillna("").ne("")
+            & positions["CUSIP"].map(is_equity_cusip)
+        ]
+
+    def missing_from(positions: pd.DataFrame, others: pd.DataFrame) -> pd.DataFrame:
+        """
+        Positions the same fund does not hold in ``others``, one per fund and ticker.
+        """
+        keys = pd.MultiIndex.from_frame(others[["Fund", "CUSIP"]])
+        absent = positions[~pd.MultiIndex.from_frame(positions[["Fund", "CUSIP"]]).isin(keys)]
+        return absent.drop_duplicates(subset=["Fund", "Ticker"], keep=False)
+
+    now, before = held(current), held(previous)
+    opened = missing_from(now, before)
+    opened = opened[~opened["CUSIP"].isin(before["CUSIP"])]
+    return opened.merge(
+        missing_from(before, now), on=["Fund", "Ticker"], suffixes=("", "_previous")
+    )
+
+
+def factors_across_cusip_changes(
+    changes: pd.DataFrame, quarter: str, provider: SplitProvider, price_move: PriceMove
+) -> list[dict[str, object]]:
+    """
+    Registry rows, under the new CUSIP, for the securities that changed CUSIP in ``quarter``.
+
+    A factor of 1 records that both share counts are on one basis although the price moved
+    too far for the comparison to assume it. Nothing is recorded when the evidence is short
+    of that (a merger ratio, a stock no longer quoted): the comparison then uses values.
+    """
+    held = _prepare(changes)
+    if held.empty:
+        return []
+
+    start, end = _quarter_window(quarter)
+    rows: list[dict[str, object]] = []
+    for cusip, holdings in held.groupby("CUSIP"):
+        ticker = str(holdings["Ticker"].iloc[0])
+        reported = provider(ticker)
+        if reported is None:
+            factor, effective, source = _split_factor(holdings), "", "agreement"
+        elif within := [(day, factor) for day, factor in reported if start <= day <= end]:
+            factor = float(np.prod([factor for _, factor in within]))
+            effective, source = max(day for day, _ in within).isoformat(), "yfinance"
+            in_deadband = _DEADBAND[0] < factor < _DEADBAND[1]
+            if in_deadband or not (
+                _is_confirmed(holdings, factor) or _price_rose_with(holdings, factor)
+            ):
+                # A spin-off on the split's day is folded into the provider's factor.
+                factor, source = _agreed_factor(holdings), "agreement"
+        else:
+            unchanged = _is_same_basis(
+                holdings, lambda t=ticker: price_move(t, start - timedelta(days=1), end)
+            )
+            factor, effective, source = 1.0 if unchanged else None, "", "market price"
+        if factor is not None:
+            rows.append(_registry_row(quarter, effective, str(cusip), ticker, factor, source))
+    return rows
+
+
+def _is_same_basis(holdings: pd.DataFrame, market_move: Callable[[], float | None]) -> bool:
+    """
+    True when a price move too large for an ordinary quarter is a genuine one: the market moved
+    as much, and the share counts stayed closer to unchanged than to the split it would imply.
+    """
+    price = _price_ratio(holdings)
+    if SAME_BASIS_PRICE_RATIO[0] < price < SAME_BASIS_PRICE_RATIO[1]:
+        return False
+    shares = float(np.median(holdings["ratio"]))
+    if abs(np.log(shares)) >= abs(np.log(shares * price)):
+        return False
+    market = market_move()
+    return market is not None and abs(market / price - 1) <= _MARKET_MOVE_TOLERANCE
+
+
+def _market_price_move(ticker: str, start: date, end: date) -> float | None:
+    """
+    Yahoo's split-adjusted price at ``end`` over the one at ``start``, None when either is missing.
+    """
+    from app.stocks.libraries.yfinance import YFinance
+
+    prices = []
+    for day in (start, end):
+        try:
+            price = YFinance.get_last_price_in_range(
+                ticker, day - timedelta(days=_LAST_PRICE_DAYS), day
+            )
+        except Exception:
+            logger.error("Price lookup failed for %s", log_safe(ticker), exc_info=True)
+            return None
+        if not price:
+            return None
+        prices.append(price)
+    return prices[1] / prices[0]
 
 
 def _paced(provider: SplitProvider, pacing: float) -> SplitProvider:
@@ -326,10 +469,12 @@ def rebuild_split_registry(
     provider: SplitProvider | None = None,
     quarters: list[str] | None = None,
     funds: list[str] | None = None,
+    price_move: PriceMove = _market_price_move,
 ) -> tuple[list[dict[str, object]], list[str]]:
     """
     Return split rows and completed transitions, including those with no splits.
-    Only completed quarters may be replaced by ``save_split_factors``.
+    Only completed quarters may be replaced by ``save_split_factors``. Positions that
+    changed CUSIP are paired by ticker and recorded under the new one.
 
     With ``funds``, only the securities those funds hold are looked up, though
     every holder still counts towards confirming a factor. Such a scan is
@@ -349,10 +494,14 @@ def rebuild_split_registry(
         if current.empty or previous.empty:
             continue
         paired = current.merge(previous, on=["Fund", "CUSIP"], suffixes=("", "_previous"))
+        changed = _cusip_changes(current, previous)
         if funds is not None:
-            held = paired.loc[paired["Fund"].isin(funds), "CUSIP"]
-            paired = paired[paired["CUSIP"].isin(held)]
+            paired, changed = (
+                pairs[pairs["CUSIP"].isin(pairs.loc[pairs["Fund"].isin(funds), "CUSIP"])]
+                for pairs in (paired, changed)
+            )
         registry.extend(splits_for_transition(paired, quarter, lookup))
+        registry.extend(factors_across_cusip_changes(changed, quarter, lookup, price_move))
         completed.append(quarter)
     return registry, completed
 

@@ -332,11 +332,11 @@ export default function AIDueDiligence() {
               <StatGrid className="grid-cols-1 sm:grid-cols-3">
                 <Stat label="Current Price" value={displayReport.current_price || "N/A"} />
                 <Stat
-                  label="Price on Filing Date"
+                  label="Price at Quarter End"
                   value={displayReport.filing_date_price || "N/A"}
                 />
                 <Stat
-                  label="Change Since Filing"
+                  label="Change Since Quarter End"
                   valueClassName="inline-flex items-center gap-1"
                   value={
                     <span

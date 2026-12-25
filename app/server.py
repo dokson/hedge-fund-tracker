@@ -21,6 +21,7 @@ from app.api.common import enforce_api_rate_limit
 from app.api.data import router as data_router
 from app.api.me import router as me_router
 from app.api.observability import RequestContextMiddleware
+from app.api.origin import ALLOWED_ORIGINS, refuse_foreign_pages
 from app.api.paths import _FRONTEND_ROOT, _safe_frontend_path
 from app.api.settings import router as settings_router
 
@@ -99,16 +100,11 @@ async def _lifespan(app: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="Hedge Fund Tracker", lifespan=_lifespan)
-
-# ── CORS allowlist ────────────────────────────────────────────────────────────
-# Read from env var (comma-separated). Defaults to localhost dev origins so a
-# fresh checkout works without configuration. In production, set ALLOWED_ORIGINS
-# explicitly to your domain(s); never leave wildcards in a public deployment.
-_default_origins = "http://localhost:5173,http://localhost:8000,http://127.0.0.1:8000"
-ALLOWED_ORIGINS = [
-    o.strip() for o in os.environ.get("ALLOWED_ORIGINS", _default_origins).split(",") if o.strip()
-]
+app = FastAPI(
+    title="Hedge Fund Tracker",
+    lifespan=_lifespan,
+    dependencies=[Depends(refuse_foreign_pages)],
+)
 
 app.add_middleware(
     CORSMiddleware,

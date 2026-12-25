@@ -19,6 +19,9 @@ jobs:
 
       - name: Check out repository code
         uses: actions/checkout@v7
+        with:
+          # npm ci runs package scripts: they must not find a token that can push.
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -45,8 +48,8 @@ jobs:
       - name: Approve and auto-merge PR
         run: |
           gh pr review --approve "$PR_URL"
-          SUBJECT="chore(deps): ${{ steps.metadata.outputs.dependency-names }}"
-          BODY="Auto-merged ${{ steps.metadata.outputs.update-type }} update"
+          SUBJECT="chore(deps): $DEPENDENCY_NAMES"
+          BODY="Auto-merged $UPDATE_TYPE update"
           # Try --auto first (queues the merge behind pending required checks).
           # If GitHub rejects it (e.g. no pending checks to wait on, or
           # auto-merge not enabled on the repo), fall back to an immediate
@@ -59,4 +62,6 @@ jobs:
           fi
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
