@@ -394,6 +394,8 @@ Copy `.env.example` → `.env`. All keys optional:
 | `ZAI_API_KEY` | Z.AI (GLM) |
 | `OPENFIGI_API_KEY` | OpenFIGI CUSIP→ticker resolution (raises rate limit from 25 to 250 req/min) |
 | `FMP_API_KEY` | Financial Modeling Prep ticker→CUSIP reverse lookup for Form 4 (free tier 250 req/day). Without it, new Form 4 tickers get a GitHub issue and the CUSIP stays null until the next 13F cycle. |
+| `ASSETFEED_API_KEY` | Optional. Daily mentions and sentiment panel on the stock page (`app/stocks/libraries/assetfeed.py`, `GET /api/stocks/{ticker}/attention`, cached 12 h per ticker). Without it the panel is hidden; the GitHub Pages build never shows it. |
+| `ASSETFEED_DAYS` | Optional. Days in that panel, 7 by default; 3, 14, 30, 90, 180 or 365 if the key includes them. |
 | `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Maintainer only: `pipenv run gen-logos` lists the hand-uploaded logos through the Cloudinary Admin API. The site never needs them. |
 
 App degrades gracefully when keys are missing — providers without keys are simply skipped in the model picker.

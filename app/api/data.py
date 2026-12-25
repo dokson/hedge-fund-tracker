@@ -12,7 +12,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from app.api.common import _df_to_json_safe_records, _require_quarter, enforce_api_rate_limit
+from app.api.common import (
+    _df_to_json_safe_records,
+    _require_quarter,
+    _require_ticker,
+    enforce_api_rate_limit,
+)
 from app.api.paths import DATABASE_DIR, _safe_db_path
 from app.auth.dependencies import require_local_or_superuser
 from app.database import STOCKS_FILE
@@ -20,6 +25,7 @@ from app.database.locks import file_lock
 from app.database.quarters import last_usable_quarter
 from app.database.stocks import stocks_lock
 from app.patterns import QUARTER_RE
+from app.stocks.libraries.assetfeed import AssetFeed, AssetFeedError
 from app.utils.pd import atomic_write_text
 
 router = APIRouter(tags=["data"])
@@ -216,3 +222,29 @@ def stock_price_history(ticker: str, range: str = "5y") -> dict[str, object]:
 
     points = PriceFetcher.get_history(sanitized, range)
     return {"ticker": sanitized, "range": range, "points": points}
+
+
+@router.get("/api/stocks/{ticker}/attention", dependencies=_api_rate_limited)
+def stock_attention(ticker: str) -> dict[str, object]:
+    """
+    Return the last days of AssetFeed mentions and sentiment for a ticker.
+
+    Args:
+        ticker: Stock ticker (validated and upper-cased).
+
+    Returns:
+        ``{"ticker", "configured", "days": [{"date", "mentions", "sentiment"?}, ...]}``.
+        ``configured`` is false, and nothing is fetched, without ASSETFEED_API_KEY.
+        A null value is unknown, not zero; "sentiment" is absent when there is no value.
+
+    Raises:
+        HTTPException: 422 on invalid ticker, 502 if AssetFeed cannot answer.
+    """
+    sanitized = _require_ticker(ticker)
+    if not AssetFeed.is_configured():
+        return {"ticker": sanitized, "configured": False, "days": []}
+    try:
+        days = AssetFeed.get_daily_attention(sanitized)
+    except AssetFeedError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"ticker": sanitized, "configured": True, "days": days}

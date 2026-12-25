@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.server import app
+from app.stocks.libraries.assetfeed import AssetFeed, AssetFeedError
 
 client = TestClient(app)
 
@@ -136,3 +137,27 @@ class TestStockHistoryEndpoint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStockAttentionEndpoint(unittest.TestCase):
+    """AssetFeed mentions and sentiment for one ticker."""
+
+    @patch("app.stocks.libraries.assetfeed.requests.get")
+    def test_without_a_key_reports_unconfigured_and_calls_nobody(self, mock_get):
+        """
+        The feature is opt-in: no key, no outbound request.
+        """
+        with patch.object(AssetFeed, "API_KEY", None):
+            resp = client.get("/api/stocks/aaa/attention")
+        self.assertEqual(resp.json(), {"ticker": "AAA", "configured": False, "days": []})
+        mock_get.assert_not_called()
+
+    @patch.object(AssetFeed, "get_daily_attention", side_effect=AssetFeedError("limit reached"))
+    @patch.object(AssetFeed, "API_KEY", "test-key")
+    def test_an_upstream_failure_is_a_502_with_its_reason(self, _mock):
+        """
+        An AssetFeed refusal is reported, not shown as an empty week.
+        """
+        resp = client.get("/api/stocks/AAA/attention")
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(resp.json()["detail"], "limit reached")
