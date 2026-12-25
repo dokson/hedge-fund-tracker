@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "c817e17412f7c4963b6f44a9ce1e0fcaa626743d32a49053c36a752242c1100a"
+            "sha256": "1eb7fa38c0781f4ecf068ee3d7764bc98b54d8c7962c2664ca879b53cf450fda"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -862,11 +862,11 @@
         },
         "httpcore2": {
             "hashes": [
-                "sha256:102fedc5041ea203b7776445c5a3a41566d8225b030a4bb33cd9c7486645cd5e",
-                "sha256:7efa2a2bb6ee1c499859276252e65083b7ac434f9781a96c9a6d7178b9eec252"
+                "sha256:a794e9d7aecebfa87b67cb0d1b4db07eb307ffb7775c6c95c7f9de2e7b1c791d",
+                "sha256:cd1679a427a9ae15145b8c5489d38f1a2e3eaf800c6172ad5047c4eb0fececf9"
             ],
             "markers": "python_version >= '3.11'",
-            "version": "==2.18.1"
+            "version": "==2.18.2"
         },
         "httptools": {
             "hashes": [
@@ -1003,11 +1003,11 @@
         },
         "httpx2": {
             "hashes": [
-                "sha256:72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372",
-                "sha256:f88c9d269efd0b6ee4a8e646a58d2729e91deca8573c99b735de5c9623cb58d6"
+                "sha256:2efbda213d2f2d3dc92516b7269b18f038fde2abdaaec9a57f14fa169fee22db",
+                "sha256:fd5a5442460e9ee9ca8c20cb8a804353a6405b53ede0deb63eecc530e357acc9"
             ],
             "markers": "python_version >= '3.11'",
-            "version": "==2.18.1"
+            "version": "==2.18.2"
         },
         "idna": {
             "hashes": [
@@ -1560,12 +1560,12 @@
         },
         "openai": {
             "hashes": [
-                "sha256:9ec74ea45877387c6eb84c18eeedf2b7ca1327cd164d1a3abe1cb0d36cd28c6a",
-                "sha256:d929e767ec9f855e329778ec1d2b10e6620808d7abe2665a70612ce3c33f63ba"
+                "sha256:22f2ba6f6796d271c46354776e5e044b76b69cac5795724a9d5c4e2604cb9ea7",
+                "sha256:9d2a0b6f23b3cd28a0f37b4e4c3423c329d4b503eeb6d753bd37fbdcbfaa2ad4"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.10'",
-            "version": "==3.74.1"
+            "version": "==3.75.0"
         },
         "opentelemetry-api": {
             "hashes": [
