@@ -61,6 +61,7 @@ import { CardSortBar } from "@/components/ui/CardSortBar";
 import { useResearchState } from "@/hooks/useResearchState";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { PriceChart } from "@/components/PriceChart";
+import { CrowdAttentionPanel } from "@/components/CrowdAttentionPanel";
 import { IS_GH_PAGES_MODE } from "@/lib/config";
 import { AnalysisProgress } from "@/components/ui/AnalysisProgress";
 import { MetaLine, MetaSep } from "@/components/ui/TextLink";
@@ -581,6 +582,10 @@ export default function StockAnalysis() {
           {scorePanel}
 
           {priceChart}
+          {/* Mentions are matched by symbol too, so a delisted ticker shows none. */}
+          {!IS_GH_PAGES_MODE && delistedStocks.data && !delisted && (
+            <CrowdAttentionPanel ticker={ticker} />
+          )}
 
           <section
             aria-labelledby="holders-heading"

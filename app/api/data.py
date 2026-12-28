@@ -24,6 +24,7 @@ from app.database import EXCLUDED_HEDGE_FUNDS_FILE, HEDGE_FUNDS_FILE, MODELS_FIL
 from app.database.locks import file_lock
 from app.database.quarters import last_usable_quarter
 from app.patterns import QUARTER_RE
+from app.stocks.libraries.assetfeed import AssetFeed, AssetFeedError
 from app.utils.pd import atomic_write_text
 
 router = APIRouter(tags=["data"])
@@ -216,3 +217,29 @@ def stock_price_history(ticker: str, range: str = "5y") -> dict[str, object]:
 
     points = PriceFetcher.get_history(sanitized, range)
     return {"ticker": sanitized, "range": range, "points": points}
+
+
+@router.get("/api/stocks/{ticker}/attention", dependencies=_api_rate_limited)
+def stock_attention(ticker: str) -> dict[str, object]:
+    """
+    Return the last days of AssetFeed mentions and sentiment for a ticker.
+
+    Args:
+        ticker: Stock ticker (validated and upper-cased).
+
+    Returns:
+        ``{"ticker", "configured", "days": [{"date", "mentions", "sentiment"?}, ...]}``.
+        ``configured`` is false, and nothing is fetched, without ASSETFEED_API_KEY.
+        A null value is unknown, not zero; "sentiment" is absent when there is no value.
+
+    Raises:
+        HTTPException: 422 on invalid ticker, 502 if AssetFeed cannot answer.
+    """
+    sanitized = _require_ticker(ticker)
+    if not AssetFeed.is_configured():
+        return {"ticker": sanitized, "configured": False, "days": []}
+    try:
+        days = AssetFeed.get_daily_attention(sanitized)
+    except AssetFeedError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"ticker": sanitized, "configured": True, "days": days}
