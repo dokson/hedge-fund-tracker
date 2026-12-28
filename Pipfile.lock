@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "1eb7fa38c0781f4ecf068ee3d7764bc98b54d8c7962c2664ca879b53cf450fda"
+            "sha256": "a1761b1ffa528a684dd3e4e7916568d732ec4f7053cd14dab0ec800e40517fb8"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -35,11 +35,11 @@
         },
         "annotated-types": {
             "hashes": [
-                "sha256:13b2beaad985e05e2d6407ee4c4f35590b11f8d693a258a561055cac8f64cab7",
-                "sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0"
+                "sha256:11f17b0eb9a5cfd57c449c85cc6e642cd0f741ed77b0f9edd66b90d1b693aeb4",
+                "sha256:aaec44242fa1ca64010f6ee8b9f5c19108ad9d0ffed1bdf51a6676c639261ed0"
             ],
-            "markers": "python_version >= '3.10'",
-            "version": "==0.8.0"
+            "markers": "python_version >= '3.11'",
+            "version": "==0.9.0"
         },
         "anyio": {
             "hashes": [
@@ -712,12 +712,12 @@
         },
         "fastapi": {
             "hashes": [
-                "sha256:20f79c987662b83fffef28c71b4893335f5019638e05ab99d9da7c836bed107a",
-                "sha256:93a769d406576581ac037d6f4b6a16f065b6a010f4749175a11a20506cafaf66"
+                "sha256:2abdef5085a70245d5e87ba742ef791abf14417879a9cd4471192712b967df64",
+                "sha256:7d3b4f4377ac398b9e5ccb4bce7aa51f59151b871c6589cb09d5f6ec13e49706"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.11'",
-            "version": "==0.168.4"
+            "version": "==0.168.5"
         },
         "fastapi-users": {
             "extras": [
@@ -862,11 +862,11 @@
         },
         "httpcore2": {
             "hashes": [
-                "sha256:a794e9d7aecebfa87b67cb0d1b4db07eb307ffb7775c6c95c7f9de2e7b1c791d",
-                "sha256:cd1679a427a9ae15145b8c5489d38f1a2e3eaf800c6172ad5047c4eb0fececf9"
+                "sha256:e9f94085143ae194800c2bc0278a4be9e313cab3924ee456471f3fd05145cc4e",
+                "sha256:f8f285fb4c43aa6225502cedc15e12f0f92f1e1db336299f0e2992df9a925458"
             ],
             "markers": "python_version >= '3.11'",
-            "version": "==2.18.2"
+            "version": "==2.18.4"
         },
         "httptools": {
             "hashes": [
@@ -1003,11 +1003,11 @@
         },
         "httpx2": {
             "hashes": [
-                "sha256:2efbda213d2f2d3dc92516b7269b18f038fde2abdaaec9a57f14fa169fee22db",
-                "sha256:fd5a5442460e9ee9ca8c20cb8a804353a6405b53ede0deb63eecc530e357acc9"
+                "sha256:4927c24567c854a0dc8b36fdfad0c112145d201b6471da55e033bb12a1a7f689",
+                "sha256:7004a5b106745b48a99065df79d62b7718a5ae8808e50ed2dfc11b0609972e19"
             ],
             "markers": "python_version >= '3.11'",
-            "version": "==2.18.2"
+            "version": "==2.18.4"
         },
         "idna": {
             "hashes": [
@@ -1560,12 +1560,12 @@
         },
         "openai": {
             "hashes": [
-                "sha256:22f2ba6f6796d271c46354776e5e044b76b69cac5795724a9d5c4e2604cb9ea7",
-                "sha256:9d2a0b6f23b3cd28a0f37b4e4c3423c329d4b503eeb6d753bd37fbdcbfaa2ad4"
+                "sha256:04d08c01d7ed55cee7adb92476b4832f17f153e361acd8c7beb7f719cde89201",
+                "sha256:7f19d5b371e35f9b95d78b1c2102ce50081dae78ff322d920bdc5b1a9de25eb8"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.10'",
-            "version": "==3.75.0"
+            "version": "==3.76.1"
         },
         "opentelemetry-api": {
             "hashes": [
@@ -2678,20 +2678,20 @@
         },
         "httpcore2": {
             "hashes": [
-                "sha256:102fedc5041ea203b7776445c5a3a41566d8225b030a4bb33cd9c7486645cd5e",
-                "sha256:7efa2a2bb6ee1c499859276252e65083b7ac434f9781a96c9a6d7178b9eec252"
+                "sha256:a794e9d7aecebfa87b67cb0d1b4db07eb307ffb7775c6c95c7f9de2e7b1c791d",
+                "sha256:cd1679a427a9ae15145b8c5489d38f1a2e3eaf800c6172ad5047c4eb0fececf9"
             ],
             "markers": "python_version >= '3.11'",
-            "version": "==2.18.1"
+            "version": "==2.18.2"
         },
         "httpx2": {
             "hashes": [
-                "sha256:72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372",
-                "sha256:f88c9d269efd0b6ee4a8e646a58d2729e91deca8573c99b735de5c9623cb58d6"
+                "sha256:2efbda213d2f2d3dc92516b7269b18f038fde2abdaaec9a57f14fa169fee22db",
+                "sha256:fd5a5442460e9ee9ca8c20cb8a804353a6405b53ede0deb63eecc530e357acc9"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.11'",
-            "version": "==2.18.1"
+            "version": "==2.18.2"
         },
         "identify": {
             "hashes": [
@@ -2703,11 +2703,11 @@
         },
         "idna": {
             "hashes": [
-                "sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb",
-                "sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7"
+                "sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed",
+                "sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4"
             ],
             "markers": "python_version >= '3.10'",
-            "version": "==3.21"
+            "version": "==3.22"
         },
         "nodeenv": {
             "hashes": [
