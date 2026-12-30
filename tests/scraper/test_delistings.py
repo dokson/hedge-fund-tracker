@@ -106,6 +106,7 @@ class TestDelistedStocks(unittest.TestCase):
         self.otc = OTC
         self.index = INDEX
         self.isins = {"NYSE:ELSE": "US0000001010"}
+        self.names = {}
         _read_notice.cache_clear()
         for patcher in (
             patch("app.database.DB_FOLDER", folder.name),
@@ -129,9 +130,12 @@ class TestDelistedStocks(unittest.TestCase):
 
     def _tradingview(self, _url, **_kwargs):
         """
-        TradingView's symbols with their ISIN.
+        TradingView's symbols with their name and ISIN.
         """
-        data = [{"s": symbol, "d": [isin]} for symbol, isin in self.isins.items()]
+        data = [
+            {"s": symbol, "d": [self.names.get(symbol), isin]}
+            for symbol, isin in self.isins.items()
+        ]
         return SimpleNamespace(ok=True, json=lambda: {"data": data})
 
     def _sec_document(self, url):
@@ -254,6 +258,19 @@ class TestDelistedStocks(unittest.TestCase):
             with self.subTest(lagging=data is still_ours), patch.dict(SEC_TICKERS, data=data):
                 update_delisted_stocks()
                 self.assertEqual(load_stocks().set_index("Ticker").loc["AAA", "Listing"], "")
+
+    def test_a_name_the_exchange_cuts_short_does_not_hide_the_market(self):
+        """
+        XRPI is "XRP ETF" in the directory; TradingView's full name tells it is ours, and that
+        a symbol another fund took over is not.
+        """
+        self.files["nasdaqlisted"] = NASDAQ.replace("Alpha Inc. - Common Stock", "XRP ETF")
+        self.isins = {"NASDAQ:AAA": "US0000001010"}
+        for name, market in (("Alpha Inc.", "NASDAQ:AAA"), ("Beacon Tactical Risk ETF", "")):
+            with self.subTest(name=name):
+                self.names = {"NASDAQ:AAA": name}
+                update_delisted_stocks()
+                self.assertEqual(load_stocks().set_index("Ticker").loc["AAA", "Listing"], market)
 
     def test_the_cusip_decides_the_market(self):
         """

@@ -9,9 +9,11 @@ from app.database import clean_stocks, get_funds_missing_quarters, sort_stocks
 from app.database.filing_anomalies import check_filings
 from app.scraper.delistings import update_delisted_stocks
 from app.scraper.sec_scraper import SubmissionSnapshot
+from app.stocks.ticker_changes import apply_ticker_changes
 from app.utils.github import raised_alerts
 from app.utils.run_summary import (
     FetchRunSummary,
+    markdown_safe,
     render_markdown,
     render_missing_quarters_markdown,
     write_step_summary,
@@ -28,6 +30,11 @@ if __name__ == "__main__":
     nq = run_fetch_nq_filings(snapshot=snapshot)
     del snapshot
     print("::endgroup::✅ Non-Quarterly filings fetched successfully.")
+
+    print("::group::🔁 Applying ticker changes")
+    # Before the sort and the delisting check, which gives the new symbols their market.
+    renamed = apply_ticker_changes()["applied"]
+    print("::endgroup::✅ Ticker changes applied.")
 
     print("::notice title=Stocks Database Maintenance::🧹 Cleaning stocks database...")
     clean_stocks()
@@ -56,6 +63,9 @@ if __name__ == "__main__":
             )
         )
     )
+    if renamed:
+        lines = [f"- {markdown_safe('{old} → {new} ({companyName})'.format(**r))}" for r in renamed]
+        write_step_summary("## Ticker changes applied\n\n" + "\n".join(lines))
     if delisted:
         write_step_summary("## Newly delisted\n\n" + ", ".join(sorted(delisted)))
     write_step_summary(render_anomalies_markdown(anomalies))

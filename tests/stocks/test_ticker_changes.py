@@ -26,6 +26,7 @@ def _stocks_df(rows: list[tuple[str, str, str]]) -> pd.DataFrame:
     return df.set_index("CUSIP")
 
 
+@patch(f"{_MODULE}.fetch_charted_symbols", new=lambda: {"NKX": None, "AJNMY": None})
 @patch(f"{_MODULE}.OpenFIGI")
 @patch(f"{_MODULE}.load_stocks")
 class TestDetectStaleTickers(unittest.TestCase):
@@ -77,11 +78,12 @@ class TestDetectStaleTickers(unittest.TestCase):
     def test_ignores_cosmetic_symbol_differences(self, mock_load, mock_figi):
         """
         Bond descriptors, share-class separators, X-wrapped fund aliases
-        and W/WS warrant suffixes do not identify a different security.
+        and the W/WS warrant and R/RT right suffixes do not identify a different security.
         """
         cases = (
             (("TKR", "TKR 2.5 03/01/27", "Northwind Maritime Group Ltd"), ("STEM.A", "STEM/A")),
             (("ABC", "XABCX", "Nuveen Example Municipal Fund"), ("DEFWS", "DEFW")),
+            (("GHI", "XGHIX", "Nuveen Example Income Fund"), ("ACMERT", "ACME-R")),
         )
         for (tracked, listed, company), (acme, acme_listing) in cases:
             with self.subTest(tracked=tracked, acme=acme):
@@ -93,6 +95,23 @@ class TestDetectStaleTickers(unittest.TestCase):
                     "C2": {"ticker": acme_listing, "name": "ACME LOGISTICS INC"},
                 }
                 self.assertEqual(detect_stale_tickers()["candidates"], [])
+
+    def test_a_symbol_that_does_not_trade_never_replaces_one_that_does(self, mock_load, mock_figi):
+        """
+        OpenFIGI answers a fund's net asset value symbol, or the one of a replaced receipt. A
+        stock whose own symbol is gone still takes the new one.
+        """
+        name = "Northwind Maritime Group Ltd"
+        for tracked, listed, proposed in (
+            ("NKX", "XNCMX", []),
+            ("AJNMY", "AJINY", []),
+            ("CPAC", "CPACY", ["CPACY"]),
+        ):
+            with self.subTest(tracked=tracked):
+                mock_load.return_value = _stocks_df([("C1", tracked, name)])
+                mock_figi.map_cusips.return_value = {"C1": {"ticker": listed, "name": name}}
+                found = [c["newTicker"] for c in detect_stale_tickers()["candidates"]]
+                self.assertEqual(found, proposed)
 
     def test_ignores_unresolved_cusips(self, mock_load, mock_figi):
         """

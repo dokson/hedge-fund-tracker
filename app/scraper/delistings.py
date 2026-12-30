@@ -92,6 +92,16 @@ class ListedSymbol(NamedTuple):
     etf: bool
 
 
+class ChartedSymbol(NamedTuple):
+    """
+    A symbol as TradingView spells it ("NYSE:DOW"), with the security's name and ISIN.
+    """
+
+    listing: str
+    name: str
+    isin: str
+
+
 class QuotedSymbol(NamedTuple):
     """
     The issuer the SEC gives a quoted symbol.
@@ -222,15 +232,14 @@ def fetch_otc_symbols(today: date) -> set[str]:
     return traded
 
 
-def fetch_cusip_listings() -> dict[str, str]:
+def fetch_charted_symbols() -> dict[str, ChartedSymbol]:
     """
-    TradingView's symbol for each CUSIP, read inside the ISIN it gives ("US" + CUSIP + a check
-    digit). Foreign ISINs hold no CUSIP: they are national numbers that match none of ours.
+    Every US symbol on TradingView, exchange and OTC market alike.
 
     Raises:
         DelistingSourceError: when TradingView's list is unavailable or incomplete.
     """
-    query = {"columns": ["isin"], "range": [0, 50_000]}
+    query = {"columns": ["description", "isin"], "range": [0, 50_000]}
     try:
         response = browser_post(_SYMBOLS_URL, json=query, timeout=30)
         found = response.json()["data"] if response.ok else []
@@ -238,20 +247,36 @@ def fetch_cusip_listings() -> dict[str, str]:
         raise DelistingSourceError("TradingView's symbol list is unavailable") from exc
     if len(found) < _MIN_SYMBOLS:
         raise DelistingSourceError(f"TradingView listed only {len(found)} symbols")
-    return {isin[2:11]: entry["s"] for entry in found if len(isin := entry["d"][0] or "") == 12}
+    return {
+        entry["s"].partition(":")[2]: ChartedSymbol(
+            entry["s"], entry["d"][0] or "", entry["d"][1] or ""
+        )
+        for entry in found
+    }
 
 
 def _with_cusip_listings(listings: dict[str, str], delisted: set[str]) -> dict[str, str]:
     """
     Each ticker's market, corrected where TradingView knows its CUSIP under another symbol: a
-    ticker can name two securities, a CUSIP cannot.
+    ticker can name two securities, a CUSIP cannot. Its name fills in a market still missing:
+    the exchange calls XRPI only "XRP ETF", and its CUSIP changed.
     """
-    by_cusip = fetch_cusip_listings()
+    charted = fetch_charted_symbols()
+    # An ISIN is "US" + CUSIP + a check digit; a foreign one is a number that matches none of ours.
+    by_cusip = {
+        symbol.isin[2:11]: symbol.listing for symbol in charted.values() if len(symbol.isin) == 12
+    }
     exact: dict[str, list[str]] = {}
-    for cusip, ticker in load_stocks()[["Ticker"]].itertuples(name=None):
-        if isinstance(ticker, str) and ticker not in delisted and cusip in by_cusip:
+    named: dict[str, str] = {}
+    for cusip, ticker, company in load_stocks()[["Ticker", "Company"]].itertuples(name=None):
+        if not isinstance(ticker, str) or ticker in delisted:
+            continue
+        if cusip in by_cusip:
             exact.setdefault(ticker, []).append(by_cusip[cusip])
-    return listings | {
+        symbol = charted.get(ticker)
+        if symbol and _names_issuer(symbol.name, str(company)):
+            named[ticker] = symbol.listing
+    return (named | listings) | {
         ticker: symbols[0]
         for ticker, symbols in exact.items()
         if listings.get(ticker) not in symbols

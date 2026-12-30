@@ -11,7 +11,7 @@ from datetime import date, datetime
 from typing import TypedDict
 
 from app.database import load_stocks, update_ticker
-from app.scraper.delistings import find_moved_tickers
+from app.scraper.delistings import fetch_charted_symbols, find_moved_tickers
 from app.stocks.classification import resolve_industry
 from app.stocks.libraries.nasdaq import Nasdaq
 from app.stocks.libraries.openfigi import OpenFIGI
@@ -25,7 +25,7 @@ logger = get_logger(__name__)
 # NASDAQ's feed carries years of history, and symbols get reassigned to new
 # issuers once freed. Beyond this age a reported change is far more likely to
 # describe the ticker's previous occupant than a rename of what we track — the
-# filings-fetch job runs several times a day, so genuine changes are seen fresh.
+# filings-fetch job applies them nightly, so genuine changes are seen fresh.
 _MAX_CHANGE_AGE_DAYS = 90
 
 # NASDAQ and OpenFIGI rename a deleted line to digits plus "D" (e.g. 2703355D): never a
@@ -255,11 +255,13 @@ def detect_applicable_ticker_changes() -> TickerChangeReport:
 def _is_cosmetic_variant(db_symbol: str, figi_symbol: str) -> bool:
     """
     Detects provider-convention differences that are the same security:
-    FIGI's X-wrapped aliases for listed funds and W/WS warrant suffixes.
+    FIGI's X-wrapped aliases for listed funds, and the W/WS warrant and R/RT right
+    suffixes.
     """
     if (
         figi_symbol.strip("X") in (db_symbol, db_symbol.strip("X"))
         or figi_symbol == f"X{db_symbol}"
+        or (figi_symbol.endswith("R") and db_symbol == f"{figi_symbol}T")
     ):
         return True
 
@@ -281,11 +283,17 @@ def detect_stale_tickers() -> StaleTickerReport:
     covers its own recent window, so older renames never appear there. A row
     is a candidate only when OpenFIGI maps the CUSIP to a different symbol
     AND the FIGI record names the same company (a reused CUSIP with a new
-    issuer is never proposed).
+    issuer is never proposed). Nor is a symbol that does not trade in place of one
+    that does: OpenFIGI gives a closed-end fund's net asset value symbol (XNCMX for
+    NKX) and keeps the old one of a replaced receipt (AJINY for AJNMY).
+
+    Raises:
+        DelistingSourceError: when TradingView's symbol list is unavailable.
 
     Shape: ``{"checked": int, "resolved": int, "candidates": [{"cusip",
     "oldTicker", "newTicker", "company", "figiName"}, ...]}``.
     """
+    trading = {_norm_symbol(symbol) for symbol in fetch_charted_symbols()}
     stocks = load_stocks()
     # Plain per-CUSIP dicts: repeated scalar .loc would go quadratic on 10k+
     # rows and returns a Series (not a value) if the index ever has dupes.
@@ -300,6 +308,8 @@ def detect_stale_tickers() -> StaleTickerReport:
         db_ticker = tickers.get(cusip, "")
         figi_norm, db_norm = _norm_symbol(figi_ticker), _norm_symbol(normalize_ticker(db_ticker))
         if figi_norm == db_norm or _is_cosmetic_variant(db_norm, figi_norm):
+            continue
+        if db_norm in trading and figi_norm not in trading:
             continue
         company = companies.get(cusip, "")
         figi_name = record.get("name") or ""

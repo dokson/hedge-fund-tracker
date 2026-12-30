@@ -29,7 +29,7 @@ class Nasdaq(PriceProvider):
             data = browser_get(Nasdaq.SYMBOL_CHANGE_URL).json().get("data")
             if not data:
                 return []
-            return data.get("symbolChangeHistoryTable", {}).get("rows", [])
+            return data.get("symbolChangeHistoryTable", {}).get("rows") or []
         except Exception:
             # Don't fail the caller (admin endpoint / CLI) on a NASDAQ hiccup, but
             # don't swallow it silently either — surface it for diagnosis.

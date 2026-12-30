@@ -585,10 +585,15 @@ def _run_figi_reconciliation():
         if input("Continue anyway? (y/N): ").strip().lower() != "y":
             return
 
+    from app.scraper.delistings import DelistingSourceError
     from app.stocks.ticker_changes import detect_stale_tickers
 
     print("Reconciling all CUSIPs against OpenFIGI (about a minute with an API key)...")
-    result = detect_stale_tickers()
+    try:
+        result = detect_stale_tickers()
+    except DelistingSourceError as exc:
+        print(f"🚨 Check skipped, try again later: {exc}.")
+        return
     print(
         f"Checked {result['checked']} rows ({result['resolved']} resolved by OpenFIGI): "
         f"{len(result['candidates'])} stale ticker(s) found."
@@ -621,9 +626,7 @@ def _run_figi_reconciliation():
         print("Nothing selected.")
         return
 
-    updated = sum(
-        update_ticker_for_cusip(c["cusip"], c["newTicker"]) > 0 for c in to_apply
-    )
+    updated = sum(update_ticker_for_cusip(c["cusip"], c["newTicker"]) > 0 for c in to_apply)
     print_centered(f"{updated} of {len(to_apply)} stale ticker(s) updated", "-")
 
 
