@@ -12,7 +12,7 @@ asyncpg = "~=0.32"
 beautifulsoup4 = "~=4.15"
 cryptography = "~=51.0"
 curl-cffi = "~=0.17.1"
-fastapi = "~=0.168"
+fastapi = "~=0.169"
 fastapi-users = { extras = ["sqlalchemy"], version = "~=15.0" }
 fastapi-users-db-sqlalchemy = "~=7.0"
 google-genai = "~=3.12"
