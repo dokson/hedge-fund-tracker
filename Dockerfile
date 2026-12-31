@@ -15,7 +15,7 @@ RUN npm run build
 
 # ── Stage 2: Python dependencies ───────────────────────────────────────────
 # Toolchain stays in this stage, out of the runtime image.
-FROM python:3.14.11-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS python-deps
+FROM python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS python-deps
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIPENV_VENV_IN_PROJECT=1 \
     PIPENV_NOSPIN=1
@@ -32,7 +32,7 @@ RUN --mount=type=bind,source=Pipfile,target=Pipfile \
     pipenv sync
 
 # ── Stage 3: runtime ───────────────────────────────────────────────────────
-FROM python:3.14.11-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS runtime
+FROM python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS runtime
 
 LABEL org.opencontainers.image.title="Hedge Fund Tracker" \
       org.opencontainers.image.description="SEC 13F, 13D/G and Form 4 tracker with AI-assisted stock analysis" \
