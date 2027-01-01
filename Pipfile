@@ -11,7 +11,7 @@ alembic = "~=1.20"
 asyncpg = "~=0.32"
 beautifulsoup4 = "~=4.15"
 cryptography = "~=51.0"
-curl-cffi = "~=0.17.1"
+curl-cffi = "~=0.18.0"
 fastapi = "~=0.170"
 fastapi-users = { extras = ["sqlalchemy"], version = "~=15.0" }
 fastapi-users-db-sqlalchemy = "~=7.0"
